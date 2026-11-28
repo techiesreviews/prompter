@@ -193,9 +193,9 @@ export function heardLink(links, heard, { tailWords = 8 } = {}) {
  * Follow my voice for one open script, fresh, at `line` (the line at the reading line; -1 before the
  * first): `follow` is where the voice is (followStart, then followWords), `final` how many of this speech
  * session's results are final and already followed, `linkKey` and `linkAt` the link the voice last opened
- * by its label ("s:l") and the session's result it was heard in, `skip` how many words of each of the
- * session's results (by its number) were heard before the reader last moved the place (voiceAt) and are
- * never followed.
+ * by its label ("s:l") and the session's result it was heard in, `skip` the words of each of the
+ * session's results (by its number) heard before the reader last moved the place (voiceAt), never
+ * followed (see wordsAfter).
  */
 export function voiceStart(line) {
   return { follow: followStart(line), final: 0, linkKey: "", linkAt: -1, skip: [] };
@@ -212,8 +212,8 @@ export function voiceSession(voice) {
  * row there, `line` (the first on it) to `upTo` (the last). `results` are the session's results heard so
  * far (as voiceStep last had them): the words of those not followed yet (the unfinished phrase, which the
  * speech service sends again with every new word) were said at the old place, so they count as heard and
- * only words said after the move are followed, each result's own words only (the service can finish a
- * phrase shorter than it had it, and the next phrase is all new). `shown` is the line marked as being
+ * only words said after the move are followed, each result's own words only (the service can correct a
+ * phrase or finish it shorter than it had it, and the next phrase is all new). `shown` is the line marked as being
  * read (the followed one when none is): when it is on that row too, nothing has moved and the same
  * state comes back.
  */
@@ -221,7 +221,7 @@ export function voiceAt(voice, line, upTo = line, results = [], shown = voice.fo
   const on = (k) => k >= Math.max(0, line) && k <= Math.max(0, upTo);
   const kept = on(voice.follow.line);
   if (kept && on(shown)) return voice;
-  const skip = results.map((r, i) => (i < voice.final ? 0 : speechWords(r.transcript).length));
+  const skip = results.map((r, i) => (i < voice.final ? [] : speechWords(r.transcript)));
   return { ...voice, follow: kept ? voice.follow : followStart(line), skip };
 }
 
@@ -269,6 +269,21 @@ export function voiceUnheld(results, hold) {
 }
 
 /**
+ * The words of one result, `words`, that came after `heard`, its words when the reader moved the place
+ * (voiceAt). The speech service sends an unfinished phrase again with every new word, and may correct it
+ * on the way: where the heard words still stand as one run, they and any words put in front of them were
+ * said at the old place, and only the words behind them count; where it changed them, none of the result
+ * counts, also once it is finished (the next result is all new).
+ */
+export function wordsAfter(words, heard = []) {
+  if (!heard.length) return words;
+  for (let at = 0; at + heard.length <= words.length; at++) {
+    if (heard.every((word, j) => words[at + j] === word)) return words.slice(at + heard.length);
+  }
+  return [];
+}
+
+/**
  * One speech recognition event, followed. `lines` are the spoken lines' speechWords (as for
  * followWords), `voice` the open script's state (voiceStart or an earlier step), `results` all of this
  * session's results so far, each `{ transcript, isFinal }`. `links` are the link candidates whose label
@@ -287,8 +302,8 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   const words = (i) => speechWords(results[i].transcript);
   const { skip = [] } = voice;
   let { follow, final, linkKey, linkAt } = voice;
-  // The words heard before the reader moved the place come first in each result: left out.
-  const after = (i) => words(i).slice(skip[i] || 0);
+  // The words heard before the reader moved the place are left out of each result.
+  const after = (i) => wordsAfter(words(i), skip[i]);
   for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, after(final));
   let now = follow;
   for (let i = final; i < results.length; i++) now = followWords(lines, now, after(i));
