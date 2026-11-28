@@ -2321,7 +2321,8 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
 for (const type of ["wheel", "touchmove"]) {
-  window.addEventListener(type, () => {
+  window.addEventListener(type, (e) => {
+    if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
