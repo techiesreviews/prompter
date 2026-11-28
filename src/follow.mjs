@@ -274,15 +274,17 @@ export function voiceUnheld(results, hold) {
  * Each result's words, `all` (by its number), without those heard before the reader moved the place,
  * `skip` (voiceAt). The speech service sends an unfinished phrase again with every new word, may correct
  * it on the way, and may move words from one unfinished result into another, so the heard words are looked
- * for as one run over all the results from `skip.from`, starting in one of the results there were at the
- * move: where they still stand, they and any words put in front of them were said at the old place, and only
+ * for as one run over the results from `skip.from`, starting in one of the results there were at the move
+ * and ending at the first finished one from the last of those on (`finals`, by number: the old phrase may
+ * finish as several results, but once finished it never runs on into the next phrase): where they still stand, they and any words put in front of them were said at the old place, and only
  * the words behind them count; where the service changed them, none of the results there were at the move
  * count, also once finished, and a result begun after it is all new (the same words said again in it too).
  */
-function keptWords(all, skip) {
+function keptWords(all, skip, finals) {
   if (!skip) return all;
   const { from, upTo, words: heard } = skip;
-  const joined = all.slice(from).flat();
+  const done = finals.indexOf(true, Math.max(from, upTo - 1));
+  const joined = all.slice(from, done < 0 ? all.length : done + 1).flat();
   const old = all.slice(from, upTo).flat().length; // the run starts in a result there was at the move
   let cut = -1;
   for (let at = 0; cut < 0 && at < old && at + heard.length <= joined.length; at++) {
@@ -316,7 +318,7 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   const { skip = null } = voice;
   let { follow, final, linkKey, linkAt } = voice;
   // The words heard before the reader moved the place are left out.
-  const words = keptWords(results.map((r) => speechWords(r.transcript)), skip);
+  const words = keptWords(results.map((r) => speechWords(r.transcript)), skip, results.map((r) => r.isFinal));
   for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final]);
   let now = follow;
   for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i]);
