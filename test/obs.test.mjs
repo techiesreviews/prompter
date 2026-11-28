@@ -269,6 +269,43 @@ test("no OBS: tries again, then says not found, and keeps looking without stoppi
   l.turn(false);
 });
 
+test("a take OBS stopped while the connection was down never shows as recording while OBS's first answer after the reconnect is on its way", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const shown = []; // what the page could draw at each change after the drop: state and recording
+  let dropped = false;
+  let made = null;
+  const { l, ended } = made = link(obs, { changed: () => { if (dropped) shown.push([made.l.state, made.l.recording]); } });
+  await until(() => l.state === "on");
+  const name = takeName(sceneOf("3 · The fix"), 4);
+  await l.start(name);
+  await until(() => l.recording);
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null); // within the usual wait
+  dropped = true;
+  obs.drop();
+  obs.press(false); // nobody hears it: the connection is down
+  await until(() => l.state === "reconnecting");
+  await until(() => obs.requests("GetRecordStatus").length && obs.clients() === 1); // connected again; OBS's answer is on its way
+  await sleep(150);
+  assert.notEqual(l.state, "on", "not shown as connected before OBS said whether it records");
+  await until(() => l.state === "on" && !l.recording);
+  assert.deepEqual(shown.filter(([state, recording]) => state === "on" && recording), [], "never on and recording after the drop");
+  assert.deepEqual(ended, [name]);
+  // A take recording on when OBS answers: shown as recording again, with its time from OBS's start.
+  obs.answer = null;
+  const two = takeName(sceneOf("3 · The fix"), 5);
+  await l.start(two);
+  await until(() => l.recording);
+  const since = l.since;
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null);
+  obs.drop();
+  await until(() => l.state === "reconnecting");
+  await until(() => l.state === "on");
+  assert.deepEqual([l.recording, l.take], [true, two]);
+  assert.ok(Math.abs(l.since - since) < 100, "the time still counts from when OBS began");
+  l.turn(false);
+});
+
 test("a dropped connection mid-take reconnects by itself and the take goes on", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
@@ -1251,7 +1288,13 @@ test("a take OBS began and stopped before its start went unanswered is over: OBS
 test("a take OBS gives up before it answers the start ends at once, and the next take starts", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
-  const { l, ended, recorded } = link(obs);
+  const order = [];
+  const ended = [];
+  const recorded = [];
+  const { l } = link(obs, {
+    began: (name) => order.push(`began ${name}`),
+    ended: (name, took) => { order.push(`ended ${name}`); ended.push(name); recorded.push(took); },
+  });
   await until(() => l.state === "on");
   obs.startLag = null;
   obs.answer = (type) => (type === "StartRecord" ? { late: 200 } : null);
@@ -1261,6 +1304,7 @@ test("a take OBS gives up before it answers the start ends at once, and the next
   obs.giveUp(); // starting, then stopped, before OBS's answer to the start arrives
   await started;
   assert.deepEqual([ended, recorded, l.pending, l.problem], [[one], [false], "", "start"]);
+  assert.deepEqual(order, [`began ${one}`, `ended ${one}`], "counted before it ended (OBS may have made its file), so the page still has the take to count");
   await until(() => obs.record.format === OWN_FORMAT);
   obs.startLag = 20;
   obs.answer = null;
