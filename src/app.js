@@ -527,6 +527,7 @@ function drawAsk() {
     askBox.focus({ preventScroll: true });
   } else if (!box && was) {
     runAuto(); // auto-scroll, when it is on, goes on
+    voiceCatchUp(); // and so does Follow my voice, when a line heard before the box opened still waits
     // Focus in the box goes off (not to the pill: no ring on it), so Space means auto-scroll again and Enter opens the pill.
     if (askBox.contains(document.activeElement)) document.activeElement.blur();
   }
@@ -1904,8 +1905,9 @@ function keepPlace(change, { redraw = false } = {}) {
     keep = main.querySelector(`[data-k="${keep.dataset.k}"]`);
     if (cur) cur = keep;
   }
-  // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on.)
-  if (cur) reading.bring(cur);
+  // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
+  // ends there, so that scroll is the voice's own, never taken for the reader's.)
+  if (cur) aimVoice(reading.bring(cur));
   else {
     const after = rowsOf();
     const r = after[Math.min(n, after.length - 1)] ?? none();
@@ -1989,7 +1991,7 @@ function endVoiceMove() {
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
-  if (voiceOn && !handScrolling && !voiceScrolling && cur && Number(cur.dataset.k) !== voiceBrought) markLine(Number(cur.dataset.k));
+  if (voiceOn && !handScrolling && !voiceScrolling && !askShowing && cur && Number(cur.dataset.k) !== voiceBrought) markLine(Number(cur.dataset.k));
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
@@ -2008,7 +2010,8 @@ function handEnd() {
   clearTimeout(handTimer);
   if (handHeld || !handScrolling) return;
   handScrolling = false;
-  if (voiceOn) reading.ask({ voice: true }); // the line at the reading line is the one being read
+  // At once, not at the next frame: a word heard in between must already follow on from the new place.
+  if (voiceOn) followLine(); // the line at the reading line is the one being read
 }
 function markLine(k, scroll = true) {
   main.querySelector(".cur")?.classList.remove("cur");
@@ -2020,8 +2023,12 @@ function markLine(k, scroll = true) {
   clearTimeout(voiceScrollTimer);
   voiceScrollTimer = setTimeout(() => { voiceScrolling = false; voiceCatchUp(); }, 2000);
   voiceBrought = k;
+  aimVoice(reading.bring(el, { smooth: !reducedMotion.matches }));
+}
+// Where the voice's own move ends: the scroll top asked for, as far as the page can scroll.
+function aimVoice(top) {
   const view = document.scrollingElement;
-  voiceTarget = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, reading.bring(el, { smooth: !reducedMotion.matches })));
+  voiceTarget = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, top));
 }
 
 function setVoiceButton() {
