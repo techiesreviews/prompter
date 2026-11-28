@@ -2378,8 +2378,10 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
 for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
+    // They scroll themselves, never the script; a wheel turn with no button down there still lets go of
+    // a scrollbar the page never heard released.
+    if (e.target.closest?.(".ask-text, .settings-pop")) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
-    if (e.target.closest?.(".ask-text, .settings-pop")) return; // they scroll themselves, never the script
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
