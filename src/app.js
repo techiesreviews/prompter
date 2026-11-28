@@ -1019,7 +1019,7 @@ function drawRecord() {
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
   if (was !== state) {
     if (state === "off" || state === "connecting") obsTold = "";
-    if ((state === "on" && obsTold !== "on") || ["lost", "password", "wrong"].includes(state)) { obsTold = state; setStatus(`${name}.`); }
+    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) { obsTold = state; setStatus(`${name}.`); }
   }
 
   if (recWrap.hidden === obs.on) { recWrap.hidden = !obs.on; setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it

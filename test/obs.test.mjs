@@ -337,19 +337,19 @@ test("OBS's first answer after a reconnect never comes: the link keeps reconnect
 test("R while OBS's first answer after a reconnect is on its way: the stop goes to OBS at once, and the take ends as recorded", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
-  const { l, ended, recorded } = link(obs);
+  const { l, ended, recorded } = link(obs, { delays: { ...FAST, wait: 2000 } }); // room for a slow first answer
   await until(() => l.state === "on");
   const name = takeName(sceneOf("3 · The fix"), 7);
   await l.start(name);
   await until(() => l.recording);
   const asked = obs.requests("GetRecordStatus").length;
   const stops = obs.requests("StopRecord").length;
-  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null);
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1000 } : null);
   obs.drop();
   await until(() => obs.requests("GetRecordStatus").length > asked && obs.clients() === 1);
   assert.notEqual(l.state, "on");
   assert.equal(await l.stop(), true, "a take of ours is stopped");
-  await until(() => obs.requests("StopRecord").length === stops + 1, 200); // well before OBS's first answer
+  await until(() => obs.requests("StopRecord").length === stops + 1, 500); // well before OBS's first answer
   await until(() => ended.length === 1);
   assert.deepEqual([ended, recorded, obs.record.active], [[name], [true], false]);
   await until(() => l.state === "on" && !l.recording);
@@ -367,6 +367,30 @@ test("R while OBS's first answer after a reconnect is on its way: the stop goes 
   await until(() => ended.length === 2);
   assert.deepEqual([ended[1], obs.record.active], [two, false]);
   await until(() => l.state === "on" && !l.recording && !l.stopping);
+  l.turn(false);
+});
+
+test("a password typed again while OBS records: the link stays connecting (never reconnecting, never shown as recording) until OBS's first answer", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const shown = [];
+  let watching = false;
+  let made = null;
+  const { l } = made = link(obs, { changed: () => { if (watching) shown.push([made.l.state, made.l.recording]); } });
+  await until(() => l.state === "on");
+  await l.start(takeName(sceneOf("3 · The fix"), 9));
+  await until(() => l.recording);
+  const asked = obs.requests("GetRecordStatus").length;
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null);
+  watching = true;
+  l.turn(true, "made-up-test-secret");
+  await until(() => obs.requests("GetRecordStatus").length > asked);
+  await sleep(150);
+  assert.equal(l.state, "connecting", "still connecting while OBS's first answer is on its way");
+  await until(() => l.state === "on");
+  assert.equal(l.recording, true, "OBS still records the take");
+  assert.deepEqual([...new Set(shown.map(([state]) => state))], ["connecting", "on"], "never reconnecting");
+  assert.equal(shown.findIndex(([state, recording]) => state === "on" && recording), shown.findIndex(([state]) => state === "on"), "on and recording together, once OBS answered");
   l.turn(false);
 });
 
