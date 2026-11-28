@@ -2011,20 +2011,22 @@ function voiceCatchUp() {
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
 // "scrollend", never while the scrollbar is held) words heard mark their line but do not move the page; then
 // following goes on from the line at the reading line. Where the browser says when a scroll ends and the
-// page did scroll, that end is waited for (a scrollbar the page hears no press on may be held still for a
-// while), with 10 s as a last resort; otherwise (no scroll came, as a wheel at the top) half a second after
-// the last sign.
+// page did scroll, that end is waited for however long (a scrollbar the page hears no press on may be held
+// still for a while), or the pointer moving with no button down half a second after the last scroll;
+// otherwise (no scroll came, as a wheel at the top) half a second after the last sign.
 let handScrolling = false;
 let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
 let handMoved = false; // the page scrolled during this scroll by hand
 let handTimer = 0;
+let handScrolledAt = -Infinity; // when the page last scrolled by hand
 function handScroll(moved = false) {
   endVoiceMove();
   if (!handScrolling) handMoved = false;
   handScrolling = true;
   handMoved ||= moved;
+  if (moved) handScrolledAt = performance.now();
   clearTimeout(handTimer);
-  handTimer = setTimeout(handEnd, SCROLLEND && handMoved ? 10000 : 500);
+  if (!(SCROLLEND && handMoved)) handTimer = setTimeout(handEnd, 500);
 }
 function handEnd() {
   clearTimeout(handTimer);
@@ -2044,6 +2046,8 @@ function markLine(k, scroll = true) {
   voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
   voiceBrought = k;
   aimVoice(reading.bring(el, { smooth: !reducedMotion.matches }));
+  // Already there (the next line on the same row, or the page at its end): no scroll comes, nothing waits.
+  if (Math.abs(window.scrollY - voiceTarget) <= 2) endVoiceMove();
 }
 // 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
 // scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
@@ -2370,8 +2374,8 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
 for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
-    if (e.target.closest?.(".ask-text, .settings-pop")) return; // they scroll themselves, never the script
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
+    if (e.target.closest?.(".ask-text, .settings-pop")) return; // they scroll themselves, never the script
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
@@ -2394,7 +2398,11 @@ document.addEventListener("pointerdown", (e) => {
 }, { passive: true, capture: true });
 window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });
 window.addEventListener("pointercancel", handLetGo, { passive: true, capture: true });
-window.addEventListener("pointermove", (e) => { if (handHeld && !e.buttons) handLetGo(); }, { passive: true, capture: true });
+window.addEventListener("pointermove", (e) => {
+  if (e.buttons) return;
+  if (handHeld) handLetGo();
+  else if (handScrolling && performance.now() - handScrolledAt > 500) handEnd(); // a scrollbar let go unheard
+}, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
   if (handHeld) return; // the thumb is still held: the place comes when it is let go

@@ -184,7 +184,7 @@ const LINKS = [
 
 test("voice step: each final result is followed once; interim words are tried and dropped", () => {
   const v0 = voiceStart(0);
-  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, skip: [] });
+  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, skip: null });
   const first = voiceStep(lines, v0, [said("writing scripts takes too long"), said("reading them", false)]);
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
@@ -295,14 +295,14 @@ test("voice step: in a new session the remembered label reopens its link when an
 
 test("voice session: a new session counts its results from 0 and keeps the place and the link", () => {
   const v = { follow: { line: 4, word: 1, heard: [], moved: true }, final: 6, linkKey: "0:1", linkAt: 5 };
-  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, skip: [] });
+  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, skip: null });
   assert.equal(v.final, 6, "not changed in place");
 });
 
 test("voice at the reading line: a new line starts there, the same line keeps the place in it", () => {
   const v = { follow: { line: 4, word: 2, heard: [{ w: "sam", used: true }], moved: true }, final: 2, linkKey: "0:0", linkAt: 1 };
   assert.equal(voiceAt(v, 4), v, "still on the followed line: unchanged");
-  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), skip: [] });
+  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), skip: null });
   assert.deepEqual(voiceAt(v, -1).follow, followStart(0), "before the first line counts as the first");
   assert.equal(voiceAt({ ...v, follow: followStart(0) }, -1).follow.line, 0);
   // Several lines on the row at the reading line (TOOLS-486): the followed one among them stays.
@@ -322,13 +322,13 @@ test("voice at the reading line: words heard before a hand scroll never move the
   assert.equal(reading.final, 1);
   const moved = voiceAt(reading, 3, 3, before);
   assert.deepEqual(moved.follow, followStart(3));
-  assert.deepEqual(moved.skip, [[], ["you", "answer", "not", "recite", "short"]], "the five words of the unfinished result count as heard");
+  assert.deepEqual(moved.skip, { from: 1, upTo: 2, words: ["you", "answer", "not", "recite", "short"] }, "the five words of the unfinished result count as heard");
   // The same phrase goes on with one word: all of it names lines 7 and 8, but only "lines" came after the scroll.
   const goesOn = [said("one question keeps you focused"), said("you answer not recite short lines", false)];
   const on = voiceStep(lines, moved, goesOn);
   assert.equal(on.line, -1, "nothing heard after the scroll matches line 3: the page stays");
   // Without that, the whole phrase was followed again from line 3 and pulled the page back to line 8.
-  assert.equal(voiceStep(lines, { ...moved, skip: [] }, goesOn).line, 8);
+  assert.equal(voiceStep(lines, { ...moved, skip: null }, goesOn).line, 8);
   // The phrase ends (final): only its new words are followed, and the next words read from line 3 move on.
   const done = voiceStep(lines, on.voice, [said("one question keeps you focused"), said("you answer not recite short lines")]);
   assert.deepEqual([done.line, done.voice.final], [-1, 2]);
@@ -339,14 +339,14 @@ test("voice at the reading line: words heard before a hand scroll never move the
 test("voice at the reading line: a hand scroll skips only the words not yet followed", () => {
   const results = [said("writing scripts takes too long"), said("reading them", false)];
   const v = voiceStep(lines, voiceStart(0), results).voice;
-  assert.deepEqual(voiceAt(v, 5, 5, results).skip, [[], ["reading", "them"]], "final results were followed already: only the unfinished one's words");
-  assert.deepEqual(voiceAt(v, 5, 5, [said("writing scripts takes too long")]).skip, [[]], "nothing unfinished: nothing skipped");
-  assert.deepEqual(voiceAt(v, 5).skip, [], "no results given: nothing skipped");
+  assert.deepEqual(voiceAt(v, 5, 5, results).skip, { from: 1, upTo: 2, words: ["reading", "them"] }, "final results were followed already: only the unfinished one's words");
+  assert.equal(voiceAt(v, 5, 5, [said("writing scripts takes too long")]).skip, null, "nothing unfinished: nothing skipped");
+  assert.equal(voiceAt(v, 5).skip, null, "no results given: nothing skipped");
   assert.equal(voiceAt(v, 1, 1, results), v, "still on the followed line: unchanged, nothing skipped");
   // Each result keeps its own skipped words; a new speech session starts with none.
   const two = voiceAt(v, 5, 5, [...results, said("today a calmer", false)]);
-  assert.deepEqual(two.skip, [[], ["reading", "them"], ["today", "a", "calmer"]]);
-  assert.deepEqual(voiceSession(two).skip, [], "a new session numbers its results from 0: nothing of the old one comes again");
+  assert.deepEqual(two.skip, { from: 1, upTo: 3, words: ["reading", "them", "today", "a", "calmer"] });
+  assert.equal(voiceSession(two).skip, null, "a new session numbers its results from 0: nothing of the old one comes again");
   const later = voiceStep(lines, two, [said("writing scripts takes too long"), said("reading them"), said("today a calmer way now one question")]);
   assert.equal(later.voice.final, 3);
   assert.equal(later.line, 5, "the words after the skipped ones are followed from the new place");
@@ -361,7 +361,7 @@ test("voice at the reading line: back on the followed line, the words that marke
   assert.equal(v.line, 2, "the unfinished phrase (all of line 1) marked line 2 while line 0 is still the one followed");
   const back = voiceAt(v.voice, 0, 0, results, 2);
   assert.equal(back.follow, v.voice.follow, "the place in the followed line is kept");
-  assert.deepEqual(back.skip, [["reading", "them", "looks", "stiff"]]);
+  assert.deepEqual(back.skip, { from: 0, upTo: 1, words: ["reading", "them", "looks", "stiff"] });
   assert.equal(voiceStep(lines, back, results).line, -1, "the same phrase again does not move the page");
   assert.equal(voiceStep(lines, back, [said("reading them looks stiff today", false)]).line, -1, "one new word alone does not either");
   assert.equal(voiceAt(v.voice, 0, 0, results, 0), v.voice, "the marked line is the followed one: unchanged");
@@ -376,7 +376,7 @@ test("voice at the reading line: a skipped phrase finished shorter never swallow
   assert.equal(shorter.line, -1);
   const next = [said("writing scripts takes too long"), said("reading them looks"), said("one question each")];
   const read = voiceStep(lines, shorter.voice, next);
-  assert.deepEqual(read.voice.follow, voiceStep(lines, { ...shorter.voice, skip: [] }, next).voice.follow, "the next phrase is followed in full");
+  assert.deepEqual(read.voice.follow, voiceStep(lines, { ...shorter.voice, skip: null }, next).voice.follow, "the next phrase is followed in full");
   assert.ok(read.line >= 5, `it moves on from line 5 (${read.line})`);
 });
 
@@ -399,6 +399,21 @@ test("voice at the reading line: a phrase corrected after the hand scroll never 
   assert.deepEqual([done.line, done.voice.final], [-1, 2], "finished as changed: still nothing followed from it");
   const next = voiceStep(lines, done.voice, [said("one question keeps you focused"), said("you answered not recite short lines"), said("hi im sam welcome the big")]);
   assert.equal(next.line, 4, "the next phrase goes on from the new place");
+});
+
+// TOOLS-466 review: the speech service can send one unfinished phrase as two results and later move words
+// from one into the other. Words left out per result then let old words through from the new place, and
+// dropped the new word that took their place.
+test("voice at the reading line: words the speech service moves between results after a hand scroll never come back", () => {
+  const before = [said("one question keeps you focused"), said("you answer not", false), said("recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  const merged = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  assert.equal(voiceStep(lines, moved, merged).line, -1, "the old words moved into one result: the page stays");
+  const plus = [said("one question keeps you focused"), said("you answer not recite short", false), said("lines hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, moved, plus).line, 4, "only the words said after the scroll go on, from the new place");
+  // Changed old words drop only the results there were at the scroll: a later one is all new.
+  const changed = [said("one question keeps you focused"), said("you answered not", false), said("recite short", false), said("hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, moved, changed).line, 4, "a result begun after the scroll is followed in full");
 });
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
