@@ -301,9 +301,10 @@ function oldEnd(all, skip) {
 }
 
 /**
- * How many of a newer result's first words, `result`, belong to the heard words, `words`: up to the end of
- * the last run of two or more of them that stands there too (the service may have corrected a word or put
- * one in front), or, with none, the run that goes on where the results before it stop (`at`). 0 when none.
+ * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of them at
+ * its front (two or more, or one going on where the results before it stop, `at`; maybe after one word the
+ * service put in front), on over single corrected, added or dropped words while two or more match again
+ * behind them. 0 when its front has none: heard words further on in it, also a common pair, are new.
  */
 function heardLead(result, words, at) {
   const run = (i, p) => {
@@ -311,11 +312,19 @@ function heardLead(result, words, at) {
     while (i + k < result.length && words[p + k] === result[i + k]) k++;
     return k;
   };
-  let lead = run(0, at);
-  for (let i = 0; i < result.length; i++) {
+  let lead = 0;
+  for (let i = 0; i < Math.min(2, result.length); i++) {
     for (let p = 0; p < words.length; p++) {
       const k = run(i, p);
-      if (k >= 2) lead = Math.max(lead, i + k);
+      if (k < (i === 0 && p === at ? 1 : 2)) continue;
+      let e = i + k;
+      let q = p + k;
+      for (let gap; (gap = [[1, 1], [1, 0], [0, 1]].find(([de, dq]) => run(e + de, q + dq) >= 2)); ) {
+        const n = run(e + gap[0], q + gap[1]);
+        e += gap[0] + n;
+        q += gap[1] + n;
+      }
+      lead = Math.max(lead, e);
     }
   }
   return lead;
