@@ -311,6 +311,36 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // A scrollbar the page hears no press on, dragged the same way as the voice's own move and held short of
+  // where that move was going: the move is over there, and a line read meanwhile does not move the page
+  // under the held thumb once the move's 2 s are up; the page waits for the thumb to be let go.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      const heldAt = await page.evaluate(async (t) => {
+        window.__holdEnd = true; // the thumb is still held: no scrollend yet
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        const from = scrollY;
+        window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+        window.scrollTo({ top: scrollY + 1, behavior: "instant" }); // the thumb takes over, the same way, and stops
+        return scrollY;
+      }, spoken(5));
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the thumb stopped the voice's move short of where it was going");
+      const here = await atLine(page);
+      await say(page, spoken(6)); // Golf read while the thumb is held
+      await page.waitForTimeout(2300); // past the voice's move's 2 s
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "a drag the voice's way held short: the line read meanwhile does not move the page under the thumb");
+      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
+      await goesOnFromHere(page, here, "a drag the voice's way held short");
+      ok("Follow my voice: a scrollbar the page hears no press on, dragged the voice's way and held short of where its move was going, is not moved by a line read meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
   // A wheel turn up at the very top scrolls nothing, so no scroll end comes: half a second on, the page
   // follows the voice again.
   {

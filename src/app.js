@@ -2027,9 +2027,17 @@ function markLine(k, scroll = true) {
   if (!scroll) return;
   voiceScrolling = true;
   clearTimeout(voiceScrollTimer);
-  voiceScrollTimer = setTimeout(() => { voiceScrolling = false; voiceCatchUp(); }, 2000);
+  voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
   voiceBrought = k;
   aimVoice(reading.bring(el, { smooth: !reducedMotion.matches }));
+}
+// 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
+// scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
+// and the page waits for its end. Where it was going, a line read meanwhile is brought now.
+function voiceMoveLate() {
+  if (Math.abs(window.scrollY - voiceTarget) > 2) { handScroll(true); return; }
+  voiceScrolling = false;
+  voiceCatchUp();
 }
 // Where the voice's own move ends: the scroll top asked for, as far as the page can scroll.
 function aimVoice(top) {
@@ -2348,6 +2356,7 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
 for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
+    if (e.target.closest?.(".ask-text, .settings-pop")) return; // they scroll themselves, never the script
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
     handScroll();
     if (voiceOn) reading.ask({ voice: true });

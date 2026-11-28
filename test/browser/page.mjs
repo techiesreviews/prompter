@@ -2159,7 +2159,9 @@ export async function run({ browser, base, mode, dist, out }) {
     for (let i = 0; i <= 3; i++) await k.evaluate((t) => window.__speech.say(t), catchSpoken(i));
     await k.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, CATCH[4]);
     await catchSettle();
-    await agentCall(catchToken, "push_suggestions", { items: [{ kind: "point", text: "Name the one thing that matters." }] });
+    // A long cue, so its own text scrolls.
+    const longCue = "Name the one thing that matters, then say why it matters to the people watching tonight, give one example from your own week, say what you would do differently next time, and ask the audience what they would pick themselves before you move on to the next part of the show.";
+    await agentCall(catchToken, "push_suggestions", { items: [{ kind: "point", text: longCue }] });
     await k.locator(".ask-pill").waitFor();
     await k.evaluate(async ([t, next]) => {
       window.__speech.say(t); // Echo read: the voice moves on to Foxtrot...
@@ -2172,6 +2174,14 @@ export async function run({ browser, base, mode, dist, out }) {
     await k.waitForTimeout(2300); // past the voice's own move, also its 2 s fallback
     await catchSettle();
     assert.equal(await catchAt(), CATCH[5], "the cue box shows: the page does not catch up under it");
+    // Scrolling the long cue's text with the wheel moves neither the script nor the line waiting for the box.
+    const scriptAt = await k.evaluate(() => scrollY);
+    const cueBox = await k.locator(".ask-text").boundingBox();
+    await k.mouse.move(cueBox.x + cueBox.width / 2, cueBox.y + cueBox.height / 2);
+    await k.mouse.wheel(0, 200);
+    await k.waitForTimeout(800); // past the half second a scroll by hand would last
+    assert.equal(await k.evaluate(() => scrollY), scriptAt, "the wheel over the cue's text does not scroll the script");
+    await k.mouse.move(12, 12);
     await k.mouse.click(12, 12); // a tap beside closes the box
     await k.locator(".ask-box").waitFor({ state: "hidden" });
     await catchSettle();
@@ -2179,7 +2189,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await catchSettle();
     assert.deepEqual([await catchAt(), await k.locator(".cur").textContent()], [CATCH[6], CATCH[6]], "the box closed: the page catches up with the line read during the voice's own move");
     await caught.close();
-    ok("Follow my voice: a line read while its own move is still going, when a cue box opens before that move ends, waits for the box and is brought to the reading line once it closes");
+    ok("Follow my voice: a line read while its own move is still going, when a cue box opens before that move ends, waits for the box (also while the cue’s own text is scrolled with the wheel) and is brought to the reading line once it closes");
   }
 
   // ---- Links open at the point where they are talked about ----
