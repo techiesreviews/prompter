@@ -624,6 +624,22 @@ test("voice at the reading line: an old phrase finished with a word left out let
   }
 });
 
+// TOOLS-466 review: the last word corrected when the old phrase finished: it has ended all the same.
+test("voice at the reading line: an old phrase finished with its last word corrected lets the same sentence said again go on", () => {
+  const two = ["Bright lights shine.", "Camera stays steady.", "Then we start."].map(speechWords);
+  const one = [said("bright lights shine", false)];
+  const moved = voiceAt(voiceStep(two, voiceStart(1), one).voice, 0, 0, one);
+  assert.ok(moved.skip);
+  const fixed = voiceStep(two, moved, [said("bright lights shined")]);
+  assert.equal(fixed.line, -1);
+  for (const final of [false, true]) {
+    const again = [said("bright lights shined"), said("bright lights shine", final)];
+    for (const [how, step] of [["apart", voiceStep(two, fixed.voice, again)], ["together", voiceStep(two, moved, again)]]) {
+      assert.equal(final ? step.voice.follow.line : step.line, 1, `${how}, ${final ? "final" : "unfinished"}: on to line 1`);
+    }
+  }
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
