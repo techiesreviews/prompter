@@ -579,6 +579,34 @@ test("voice at the reading line: an old result split and corrected after a hand 
 
 // TOOLS-466 review: a new phrase after an old one finished shorter than it was heard is followed, also when
 // it has two of the old phrase's words in a row further on.
+// TOOLS-466 review: the old phrase finished (corrected) in the same event as a new phrase begins is followed
+// just as when the two come in separate events.
+test("voice at the reading line: an old phrase finishing in the same event as a new one begins lets the new one go on", () => {
+  const one = [said("reading them looks stiff", false)];
+  // Heard while the page was on line 0, then scrolled to line 1 (Reading them looks stiff) to say it again.
+  const moved = voiceAt(voiceStep(lines, voiceStart(0), one).voice, 1, 1, one);
+  assert.ok(moved.skip);
+  const apart = voiceStep(lines, voiceStep(lines, moved, [said("reading those looks stiff")]).voice, [said("reading those looks stiff"), said("reading them looks stiff", false)]);
+  const together = voiceStep(lines, moved, [said("reading those looks stiff"), said("reading them looks stiff", false)]);
+  assert.ok(apart.line >= 2, `apart: followed (${apart.line})`);
+  assert.equal(together.line, apart.line, "together: the same");
+});
+
+// TOOLS-466 review: a newer result once taken for the rest of the old phrase stays part of it when the
+// service corrects its first words.
+test("voice at the reading line: a split-off rest corrected at its front after a hand scroll stays left out", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
+  assert.equal(split.line, -1);
+  const fixed = voiceStep(lines, split.voice, [said("you answered not"), said("recited shorter lines guide your eyes", false)]);
+  assert.equal(fixed.line, -1, "corrected at its front: still left out");
+  const done = voiceStep(lines, fixed.voice, [said("you answered not"), said("recited shorter lines guide your eyes")]);
+  assert.equal(done.line, -1, "and once finished");
+  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recited shorter lines guide your eyes"), said("hi im sam welcome the big", false)]);
+  assert.equal(next.line, 4, "the next phrase goes on from the new place");
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
