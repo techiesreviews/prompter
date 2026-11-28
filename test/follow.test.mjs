@@ -484,6 +484,30 @@ test("voice at the reading line: two results merged and finished corrected after
   assert.equal(voiceStep(lines, moved, again).line, 8, "said again from the new place, it goes on from there");
 });
 
+// TOOLS-466 review: the first of two unfinished results corrected (a word put in front), the second one
+// unchanged: its old words still never move the line.
+test("voice at the reading line: a correction to one result after a hand scroll never lets the old words of the next through", () => {
+  const before = [said("you answer not", false), said("recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  assert.deepEqual(moved.skip, { from: 0, heard: [["you", "answer", "not"], ["recite", "short", "lines", "guide", "your", "eyes"]] });
+  for (const first of ["well you answer not", "you answer"]) {
+    const corrected = [said(first), said("recite short lines guide your eyes", false)];
+    assert.equal(voiceStep(lines, moved, corrected).line, -1, `"${first}": the page stays`);
+  }
+});
+
+// TOOLS-466 review: two unfinished results, the old phrase finished as just the first, and the second one's
+// words said again as a new phrase: once a result has gone, a result in its place is new.
+test("voice at the reading line: a result gone after a hand scroll comes back as a new phrase, followed", () => {
+  const before = [said("reading them", false), said("looks stiff", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 1, 1, before);
+  const shorter = voiceStep(lines, moved, [said("reading them")]);
+  assert.equal(shorter.line, -1, "the old phrase, finished shorter, is still not followed");
+  assert.deepEqual(shorter.voice.skip, { from: 0, heard: [["reading", "them", "looks", "stiff"]] }, "the gone result's words go with the one before");
+  const next = voiceStep(lines, shorter.voice, [said("reading them"), said("looks stiff today", false)]);
+  assert.equal(next.line, 2, "the new phrase is followed from the new place");
+});
+
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   for (const name of ["followWords", "heardLink", "followStart"]) {
