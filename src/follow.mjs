@@ -334,17 +334,18 @@ function heardLead(result, words, at) {
 
 /**
  * How far into the heard words, `words`, the words `done` go: just after the last of them found there in
- * order (each within a few words of the one before, so a corrected, added or left-out word is passed over).
- * With none found there, their number.
+ * order (each within a few words of the one before, so a corrected, added or left-out word is passed over),
+ * plus one for each word behind it (a corrected last word stands for the heard one). With none found there,
+ * their number.
  */
 function heardUpTo(done, words) {
   let q = 0;
-  let hit = false;
-  for (const word of done) {
+  let after = done.length;
+  done.forEach((word, i) => {
     const p = words.indexOf(word, q);
-    if (p >= 0 && p - q <= 3) { q = p + 1; hit = true; }
-  }
-  return hit ? q : Math.min(done.length, words.length);
+    if (p >= 0 && p - q <= 3) { q = p + 1; after = done.length - i - 1; }
+  });
+  return Math.min(q + after, words.length);
 }
 
 /**
