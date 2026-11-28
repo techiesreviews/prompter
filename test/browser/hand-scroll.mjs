@@ -285,7 +285,8 @@ export async function run({ browser, base, out }) {
   }
 
   // A scrollbar the page hears no press on, held still for a while (the browser says the scroll has ended
-  // only once it is let go): words heard meanwhile never move the page.
+  // only once it is let go), also longer than 10 s: words heard meanwhile never move the page. Let go, the
+  // browser's scrollend may never reach the page either; the mouse moving with no button down ends it.
   {
     const { context, page } = await start();
     try {
@@ -300,14 +301,15 @@ export async function run({ browser, base, out }) {
       const here = await atLine(page);
       assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
       const heldAt = await page.evaluate(() => scrollY);
-      await page.waitForTimeout(900); // held still for well over half a second
+      await page.waitForTimeout(10500); // held still for longer than 10 s
       await say(page, spoken(index(here)));
       await say(page, spoken(index(here) + 1));
       await settle(page);
       assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar held still with no press heard: words heard do not move the page");
-      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
+      await page.evaluate(() => { window.__holdEnd = false; }); // let go, and no scrollend reaches the page
+      await page.mouse.move(700, 520);
       await goesOnFromHere(page, here, "the scrollbar held still with no press heard");
-      ok("Follow my voice: a scrollbar the page hears no press on, held still for a while, is not moved by words heard meanwhile; it goes on from the line at the reading line");
+      ok("Follow my voice: a scrollbar the page hears no press on, held still for over 10 s, is not moved by words heard meanwhile; let go, it goes on from the line at the reading line");
     } finally { await context.close(); }
   }
 
@@ -338,6 +340,38 @@ export async function run({ browser, base, out }) {
       await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
       await goesOnFromHere(page, here, "a drag the voice's way held short");
       ok("Follow my voice: a scrollbar the page hears no press on, dragged the voice's way and held short of where its move was going, is not moved by a line read meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // Paragraphs: the next line read is on the same row, so the voice's move asks for no scroll at all. The
+  // line after it, on the next row, is brought at once, never only once 2 s are up.
+  {
+    const { context, page } = await start();
+    try {
+      await page.evaluate(() => {
+        const r = document.querySelector('input[name="layout"][value="paragraphs"]');
+        r.checked = true;
+        r.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const k = await page.evaluate((lines) => {
+        const top = (i) => [...document.querySelectorAll(".script [data-k]")].find((el) => el.textContent === lines[i]).getBoundingClientRect().top;
+        for (let i = 1; i + 2 < lines.length; i++) if (top(i) === top(i + 1) && top(i + 2) > top(i + 1)) return i;
+        return -1;
+      }, LINES);
+      assert.ok(k > 0, "in Paragraphs two lines share a row and the next starts a new one");
+      await readTo(page, k - 1); // the voice marks line k and brings its row to the reading line
+      await settle(page);
+      const before = await page.evaluate(() => scrollY);
+      await say(page, spoken(k)); // line k + 1, on the same row: nothing to scroll
+      await page.waitForTimeout(80);
+      await say(page, spoken(k + 1)); // line k + 2, on the next row
+      await marked(page, LINES[k + 2], "the line on the next row is the one being read");
+      await page.waitForTimeout(1200);
+      const early = await page.evaluate(() => scrollY);
+      await settle(page);
+      assert.ok(early > before, "the next row is on its way to the reading line well before 2 s");
+      assert.equal(early, await page.evaluate(() => scrollY), "the next row reached the reading line well before 2 s");
+      ok("Follow my voice: in Paragraphs, a line read on the same row asks for no scroll and the next row comes at once");
     } finally { await context.close(); }
   }
 
