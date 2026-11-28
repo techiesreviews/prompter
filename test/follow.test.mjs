@@ -430,6 +430,21 @@ test("voice at the reading line: a phrase finished with a correction after a han
   assert.equal(voiceStep(lines, after.voice, again).line, 8, "the same words said again from the new place go on from there");
 });
 
+// TOOLS-466 review: the phrase heard at the scroll finished shorter, and the words it dropped are said again
+// as a new phrase from the new place: they are followed, never taken for the old phrase's words.
+test("voice at the reading line: a phrase finished shorter after a hand scroll never takes words from the next one", () => {
+  // "Reading them looks stiff." heard and "Hi, I'm Sam. Welcome." too, unfinished, when the reader scrolls to
+  // Sam's line to say it properly.
+  const before = [said("reading them looks stiff hi im sam welcome", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(1), before).voice, 3, 3, before);
+  assert.deepEqual(moved.skip, { from: 0, upTo: 1, words: ["reading", "them", "looks", "stiff", "hi", "im", "sam", "welcome"] });
+  const shorter = [said("reading them looks stiff")];
+  const after = voiceStep(lines, moved, shorter);
+  assert.equal(after.line, -1, "the old phrase, finished shorter, is still not followed");
+  const again = [...shorter, said("hi im sam welcome", false)];
+  assert.equal(voiceStep(lines, after.voice, again).line, 4, "the new phrase is followed in full from the new place: Sam's line read, on to the next");
+});
+
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   for (const name of ["followWords", "heardLink", "followStart"]) {
