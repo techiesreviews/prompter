@@ -397,6 +397,22 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // A wheel turned up at the top scrolls nothing, then the mouse moves at once: the scroll by hand still
+  // lasts half a second after that wheel turn, so a line read in that moment does not move the page.
+  {
+    const { context, page } = await start();
+    try {
+      const top = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, -240);
+      await page.mouse.move(700, 520);
+      await say(page, spoken(0)); // the voice marks line 1, which would move the page
+      await page.waitForTimeout(250);
+      assert.equal(await page.evaluate(() => scrollY), top, "a mouse move right after the wheel turn does not end the scroll by hand");
+      await settle(page);
+      ok("Follow my voice: a mouse move right after a wheel turn at the top does not end the scroll by hand early");
+    } finally { await context.close(); }
+  }
+
   // Reduced motion: the voice's own move is a jump, at the place before its scroll event comes. That jump is
   // never taken for a scroll by hand, so the rest of the phrase still moves the page on.
   {

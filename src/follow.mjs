@@ -213,8 +213,7 @@ export function voiceSession(voice) {
  * speech service sends again with every new word) were said at the old place, so they count as heard and
  * only words said after the move are followed (the service can correct a phrase, finish it shorter than it
  * had it, or move words between its unfinished results, and the next phrase is all new). `skip` keeps them
- * as one run, `words`, from result `from` (the first not followed), and `upTo`, how many results there
- * were. `shown` is the line marked as being
+ * by result, `heard`, from result `from` (the first not followed). `shown` is the line marked as being
  * read (the followed one when none is): when it is on that row too, nothing has moved and the same
  * state comes back.
  */
@@ -222,8 +221,8 @@ export function voiceAt(voice, line, upTo = line, results = [], shown = voice.fo
   const on = (k) => k >= Math.max(0, line) && k <= Math.max(0, upTo);
   const kept = on(voice.follow.line);
   if (kept && on(shown)) return voice;
-  const words = results.slice(voice.final).flatMap((r) => speechWords(r.transcript));
-  const skip = words.length ? { from: voice.final, upTo: results.length, words } : null;
+  const heard = results.slice(voice.final).map((r) => speechWords(r.transcript));
+  const skip = heard.some((words) => words.length) ? { from: voice.final, heard } : null;
   return { ...voice, follow: kept ? voice.follow : followStart(line), skip };
 }
 
@@ -271,28 +270,41 @@ export function voiceUnheld(results, hold) {
 }
 
 /**
+ * Where `heard` stands in `words` as one run: how many words up to its end, or -1.
+ */
+function runEnd(words, heard, from = 0, before = words.length) {
+  for (let at = from; at < before && at + heard.length <= words.length; at++) {
+    if (heard.every((word, j) => words[at + j] === word)) return at + heard.length;
+  }
+  return -1;
+}
+
+/**
  * Each result's words, `all` (by its number), without those heard before the reader moved the place,
  * `skip` (voiceAt). The speech service sends an unfinished phrase again with every new word, may correct
- * it on the way, and may move words from one unfinished result into another, so the heard words are looked
- * for as one run over the results from `skip.from`, starting in one of the results there were at the move
- * and ending at the first finished one from the last of those on (`finals`, by number: the old phrase may
- * finish as several results, but once finished it never runs on into the next phrase): where they still stand, they and any words put in front of them were said at the old place, and only
- * the words behind them count; where the service changed them, none of the results there were at the move
- * count, also once finished, and a result begun after it is all new (the same words said again in it too).
+ * it on the way, and may move words from one unfinished result into another. So the heard words are first
+ * looked for as one run over the results from `skip.from`, starting in one of the results there were at
+ * the move and ending at the first finished one from the last of those on (`finals`, by number: the old
+ * phrase may finish as several results, but once finished it never runs on into the next phrase). Where
+ * that run still stands, it and any words put in front of it were said at the old place, and only the
+ * words behind it count. Otherwise each of those results is looked at on its own, the same way: where the
+ * service changed its words, none of it counts, also once finished. A result begun after the move is all
+ * new (the same words said again in it too).
  */
 function keptWords(all, skip, finals) {
   if (!skip) return all;
-  const { from, upTo, words: heard } = skip;
+  const { from, heard } = skip;
+  const upTo = from + heard.length;
   const done = finals.indexOf(true, Math.max(from, upTo - 1));
   const joined = all.slice(from, done < 0 ? all.length : done + 1).flat();
-  const old = all.slice(from, upTo).flat().length; // the run starts in a result there was at the move
-  let cut = -1;
-  for (let at = 0; cut < 0 && at < old && at + heard.length <= joined.length; at++) {
-    if (heard.every((word, j) => joined[at + j] === word)) cut = at + heard.length;
-  }
+  let cut = runEnd(joined, heard.flat(), 0, all.slice(from, upTo).flat().length);
   return all.map((words, i) => {
-    if (i < from) return words;
-    if (cut < 0) return i < upTo ? [] : words;
+    if (i < from || i >= upTo && cut < 0) return words;
+    if (cut < 0) {
+      if (!heard[i - from].length) return words;
+      const end = runEnd(words, heard[i - from]);
+      return end < 0 ? [] : words.slice(end);
+    }
     const drop = Math.min(cut, words.length);
     cut -= drop;
     return words.slice(drop);
