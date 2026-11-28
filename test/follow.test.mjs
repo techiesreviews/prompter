@@ -454,6 +454,23 @@ test("voice at the reading line: a correction in one result after a hand scroll 
   assert.equal(voiceStep(lines, moved, on).line, 6, "the words after \"today a calmer\" go on from the new place");
 });
 
+// TOOLS-466 review: two unfinished results finished as one shorter one, and the same words said again as
+// a new phrase from the new place: they are followed, never taken for the old phrase's words.
+test("voice at the reading line: two results finished as one after a hand scroll leave the next phrase whole", () => {
+  const before = [said("reading them", false), said("looks stiff", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 1, 1, before);
+  assert.deepEqual(moved.skip, { from: 0, heard: [["reading", "them"], ["looks", "stiff"]] });
+  const shorter = [said("reading them")];
+  const after = voiceStep(lines, moved, shorter);
+  assert.equal(after.line, -1, "the old phrase, finished shorter, is still not followed");
+  const again = [...shorter, said("reading them", false), said("looks stiff", false)];
+  assert.equal(voiceStep(lines, after.voice, again).line, 2, "the new phrase is followed in full from the new place");
+  // An old phrase finished as several results stays one phrase: none of its words come back.
+  const split = [said("reading them"), said("looks stiff")];
+  assert.equal(voiceStep(lines, moved, split).line, -1, "finished as two results: still nothing followed");
+  assert.equal(voiceStep(lines, moved, [said("reading them"), said("looks stiff today a calmer way now one question each", false)]).line, 6, "the words behind it go on from the new place");
+});
+
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   for (const name of ["followWords", "heardLink", "followStart"]) {

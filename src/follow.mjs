@@ -282,32 +282,37 @@ function runEnd(words, heard, from = 0, before = words.length) {
 /**
  * Each result's words, `all` (by its number), without those heard before the reader moved the place,
  * `skip` (voiceAt). The speech service sends an unfinished phrase again with every new word, may correct
- * it on the way, and may move words from one unfinished result into another. So the heard words are first
- * looked for as one run over the results from `skip.from`, starting in one of the results there were at
- * the move and ending at the first finished one from the last of those on (`finals`, by number: the old
- * phrase may finish as several results, but once finished it never runs on into the next phrase). Where
- * that run still stands, it and any words put in front of it were said at the old place, and only the
- * words behind it count. Otherwise each of those results is looked at on its own, the same way: where the
- * service changed its words, none of it counts, also once finished. A result begun after the move is all
- * new (the same words said again in it too).
+ * it on the way, move words from one unfinished result into another, and finish it as several results or
+ * as fewer, shorter ones. The old phrase runs from result `skip.from` to the first finished one (`finals`,
+ * by number), and on past it only into a result there was at the move that goes on with the heard words;
+ * a result after that is a new phrase, all of it followed (the same words said again in it too). In the
+ * old phrase the heard words are first looked for as one run, starting in one of the results there were at
+ * the move: where it still stands, it and any words put in front of it were said at the old place, and
+ * only the words behind it count. Otherwise each of those results is looked at on its own, the same way:
+ * where the service changed its words, none of it counts, also once finished. A result begun after the
+ * move is all new.
  */
 function keptWords(all, skip, finals) {
   if (!skip) return all;
   const { from, heard } = skip;
   const upTo = from + heard.length;
-  const done = finals.indexOf(true, Math.max(from, upTo - 1));
-  const joined = all.slice(from, done < 0 ? all.length : done + 1).flat();
-  let cut = runEnd(joined, heard.flat(), 0, all.slice(from, upTo).flat().length);
-  return all.map((words, i) => {
-    if (i < from || i >= upTo && cut < 0) return words;
+  const words = heard.flat();
+  let done = finals.indexOf(true, from);
+  while (done >= 0 && done + 1 < Math.min(upTo, all.length) && all[done + 1][0] === words[all.slice(from, done + 1).flat().length]) {
+    done = finals.indexOf(true, done + 1);
+  }
+  const end = done < 0 ? all.length : done + 1;
+  let cut = runEnd(all.slice(from, end).flat(), words, 0, all.slice(from, Math.min(upTo, end)).flat().length);
+  return all.map((result, i) => {
+    if (i < from || i >= end || i >= upTo && cut < 0) return result;
     if (cut < 0) {
-      if (!heard[i - from].length) return words;
-      const end = runEnd(words, heard[i - from]);
-      return end < 0 ? [] : words.slice(end);
+      if (!heard[i - from].length) return result;
+      const at = runEnd(result, heard[i - from]);
+      return at < 0 ? [] : result.slice(at);
     }
-    const drop = Math.min(cut, words.length);
+    const drop = Math.min(cut, result.length);
     cut -= drop;
-    return words.slice(drop);
+    return result.slice(drop);
   });
 }
 
