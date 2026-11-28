@@ -2011,9 +2011,11 @@ function voiceCatchUp() {
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
 // "scrollend", never while the scrollbar is held) words heard mark their line but do not move the page; then
 // following goes on from the line at the reading line. Where the browser says when a scroll ends and the
-// page did scroll, that end is waited for however long (a scrollbar the page hears no press on may be held
-// still for a while), or the pointer moving with no button down half a second after the last scroll;
-// otherwise (no scroll came, as a wheel at the top) half a second after the last sign.
+// page did scroll, that end is waited for (a scrollbar the page hears no press on may be held still for a
+// while), or the pointer moving with no button down half a second after the last scroll, with 10 s after
+// the last scroll as a last resort (a thumb held still that long cannot be told from one let go whose
+// scrollend never came, and following must never stay stuck); otherwise (no scroll came, as a wheel at the
+// top) half a second after the last sign.
 let handScrolling = false;
 let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
 let handMoved = false; // the page scrolled during this scroll by hand
@@ -2026,7 +2028,7 @@ function handScroll(moved = false) {
   handMoved ||= moved;
   if (moved) handScrolledAt = performance.now();
   clearTimeout(handTimer);
-  if (!(SCROLLEND && handMoved)) handTimer = setTimeout(handEnd, 500);
+  handTimer = setTimeout(handEnd, SCROLLEND && handMoved ? 10000 : 500);
 }
 function handEnd() {
   clearTimeout(handTimer);
@@ -2045,9 +2047,10 @@ function markLine(k, scroll = true) {
   clearTimeout(voiceScrollTimer);
   voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
   voiceBrought = k;
+  const was = window.scrollY; // with reduced motion the move is a jump, done before bring returns
   aimVoice(reading.bring(el, { smooth: !reducedMotion.matches }));
   // Already there (the next line on the same row, or the page at its end): no scroll comes, nothing waits.
-  if (Math.abs(window.scrollY - voiceTarget) <= 2) endVoiceMove();
+  if (Math.abs(was - voiceTarget) <= 2) endVoiceMove();
 }
 // 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
 // scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
