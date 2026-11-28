@@ -2012,7 +2012,7 @@ function voiceCatchUp() {
 // "scrollend", never while the scrollbar is held) words heard mark their line but do not move the page; then
 // following goes on from the line at the reading line. Where the browser says when a scroll ends and the
 // page did scroll, that end is waited for (a scrollbar the page hears no press on may be held still for a
-// while), or the pointer moving with no button down half a second after the last scroll, with 10 s after
+// while), or the pointer moving with no button down half a second after its last sign, with 10 s after
 // the last scroll as a last resort (a thumb held still that long cannot be told from one let go whose
 // scrollend never came, and following must never stay stuck); otherwise (no scroll came, as a wheel at the
 // top) half a second after the last sign.
@@ -2020,13 +2020,13 @@ let handScrolling = false;
 let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
 let handMoved = false; // the page scrolled during this scroll by hand
 let handTimer = 0;
-let handScrolledAt = -Infinity; // when the page last scrolled by hand
+let handSignAt = -Infinity; // the last sign of the scroll by hand (a wheel turn, a touch, a key, a scroll)
 function handScroll(moved = false) {
   endVoiceMove();
   if (!handScrolling) handMoved = false;
   handScrolling = true;
   handMoved ||= moved;
-  if (moved) handScrolledAt = performance.now();
+  handSignAt = performance.now();
   clearTimeout(handTimer);
   handTimer = setTimeout(handEnd, SCROLLEND && handMoved ? 10000 : 500);
 }
@@ -2404,7 +2404,7 @@ window.addEventListener("pointercancel", handLetGo, { passive: true, capture: tr
 window.addEventListener("pointermove", (e) => {
   if (e.buttons) return;
   if (handHeld) handLetGo();
-  else if (handScrolling && performance.now() - handScrolledAt > 500) handEnd(); // a scrollbar let go unheard
+  else if (handScrolling && performance.now() - handSignAt > 500) handEnd(); // a scrollbar let go unheard
 }, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
