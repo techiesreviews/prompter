@@ -197,11 +197,13 @@ export async function run({ browser, base, out }) {
       await settle(page);
       const here = await atLine(page);
       assert.ok(index(here) > 7, `the scrollbar went further down (${here})`);
-      // The thumb is still held, well over a second on: Golf read at the old place moves the voice on, not the page.
-      await page.waitForTimeout(1200);
-      await say(page, spoken(6));
+      // The thumb is still held (a browser may end the scroll before it is let go), well over half a second
+      // on: the place is not taken yet, so reading the line there does not move the page on to the next one.
+      const heldAt = await page.evaluate(() => { window.dispatchEvent(new Event("scrollend")); return scrollY; });
+      await page.waitForTimeout(800);
+      await say(page, spoken(index(here)));
       await settle(page);
-      assert.equal(await atLine(page), here, "the scrollbar, still held: words of the old place do not pull the page back");
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar, still held: words heard do not move the page");
       await page.evaluate(() => {
         const root = document.documentElement;
         const up = { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 };
@@ -214,6 +216,52 @@ export async function run({ browser, base, out }) {
       assert.equal(await atLine(page), here, "the scrollbar: words of the old place do not pull the page back");
       await goesOnFromHere(page, here, "the scrollbar");
       ok("Follow my voice: after a scrollbar drag during the voice's own move, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears no press on (overlay scrollbars, Firefox): a scroll away from where the
+  // voice's own move is going is the reader's.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t); // the voice moves on to Golf, smoothly...
+        window.scrollBy({ top: -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight), behavior: "smooth" }); // ...the thumb dragged up
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next); // Golf read at the old place while the drag still moves
+      }, [spoken(5), spoken(6)]);
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the unheard scrollbar went back up to an earlier line, words heard during it did not pull it back (${here})`);
+      await marked(page, here, "a scrollbar with no press: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "a scrollbar with no press");
+      ok("Follow my voice: after a scrollbar drag the page hears no press for, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar press whose release the page never hears: a press on the script lets go of it, and
+  // Follow my voice moves the page again.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 }));
+        window.scrollBy(0, 2 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      await page.waitForTimeout(700); // held well past the half second a scroll by hand waits for its end
+      // A press on the script (already read, no link there), with no release or move heard either.
+      await page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 })));
+      await page.waitForTimeout(200);
+      const here = await atLine(page);
+      await marked(page, here, "a press that was never let go: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "a press that was never let go");
+      ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice");
     } finally { await context.close(); }
   }
 
@@ -250,11 +298,13 @@ export async function run({ browser, base, out }) {
   {
     const { context, page } = await start();
     try {
+      // No room under the script, so the page cannot scroll as far as the voice's move asks.
+      await page.evaluate(() => { document.querySelector(".script").style.paddingBottom = "0px"; });
       await readTo(page, 18); // the voice is on the last line, Tango
       await settle(page);
       await page.waitForTimeout(300);
+      assert.ok(await page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1), "the page went as far down as it can");
       assert.equal(await cur(page), LINES[19], "the end of the script: the voice's own move keeps the line it marked");
-      assert.equal(await atLine(page), LINES[19], "the end of the script: the last line is at the reading line");
       ok("Follow my voice: at the end of the script its own move is never taken for a scroll by hand");
     } finally { await context.close(); }
   }
