@@ -631,6 +631,22 @@ export async function run({ browser, base, mode, out }) {
     await until(page, () => document.querySelector(".rec-light").dataset.state === "idle");
     ok("OBS back by itself after \"OBS not found\", still recording and slow to say so: \"connected\" is read out once it has");
 
+    // The same, with the take stopped in OBS while it was away and R pressed meanwhile: OBS back and the
+    // take's end come in one moment, and both are read out (neither hides the other).
+    since = await takeRecords("next");
+    const saidBack = await page.evaluate(() => window.said.length);
+    await obs.stop();
+    await tagIs(page, "OBS not found", 9000);
+    await obsBack(since);
+    obs.record.active = false; // OBS stopped it while the page could not reach it
+    await page.keyboard.press("r"); // the stop waits, and the page looks for OBS again at once
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "idle", null, 8000);
+    await page.waitForTimeout(300);
+    const both = await page.evaluate((n) => window.said.slice(n), saidBack);
+    assert.ok(both.some((t) => t.includes("OBS link: connected.")), `"connected" is read out (${JSON.stringify(both)})`);
+    assert.ok(both.some((t) => /Stopped scene 3, take \d+\./.test(t)), `the take's end is read out (${JSON.stringify(both)})`);
+    ok("OBS back after \"OBS not found\" with the take already stopped: \"connected\" and the take's end are both read out");
+
     // OBS takes a start and is slow to begin: the light waits, dim, and says Starting; the red dot, the
     // timer and "Recording" come only once OBS says it records.
     const dotLook = () => page.locator(".rec-dot").evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el).boxShadow, getComputedStyle(el).animationName]);

@@ -120,6 +120,7 @@ const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
 let recTimer = 0; // the timer's tick while OBS records
 let obsTold = ""; // the OBS link's state last read out ("on", or a trouble), so "connected" is read out once after each
+let obsJustSaid = ""; // that read-out, while still in the same moment: a take ending then is read out with it, never over it
 // The line under the Camera cues list: the words last read out, and the read-out still due.
 const layoutsSay = { said: "", timer: 0 };
 
@@ -1019,7 +1020,12 @@ function drawRecord() {
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
   if (was !== state) {
     if (state === "off" || state === "connecting") obsTold = "";
-    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) { obsTold = state; setStatus(`${name}.`); }
+    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
+      obsTold = state;
+      obsJustSaid = `${name}.`;
+      setTimeout(() => { obsJustSaid = ""; }, 0);
+      setStatus(obsJustSaid);
+    }
   }
 
   if (recWrap.hidden === obs.on) { recWrap.hidden = !obs.on; setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
@@ -1193,7 +1199,8 @@ function takeEnded(name, recorded = true) {
   takeOf.delete(name);
   drawRecord();
   if (!t) return;
-  setStatus(recorded ? `Stopped ${t.say}, take ${t.take}.` : t.stop ? "Take called off." : `OBS didn’t start recording ${t.say}, take ${t.take}.`);
+  // OBS back (drawn just now) and the take's end in one moment: one read-out with both, as the status line keeps only the last.
+  setStatus((obsJustSaid ? `${obsJustSaid} ` : "") + (recorded ? `Stopped ${t.say}, take ${t.take}.` : t.stop ? "Take called off." : `OBS didn’t start recording ${t.say}, take ${t.take}.`));
 }
 
 // A take started here stops before the reader moves to another scene (one still starting, once it has;
