@@ -297,33 +297,6 @@ export async function run({ browser, base, mode, out }) {
     await obsUntil(() => !obs.record.active, "R stops it after the reconnect");
     ok("a dropped connection mid-take reconnects by itself, the light still shows the recording, and R stops it");
 
-    // Dropped mid-take, and OBS stops while the connection is down (it quit and came back, say): once
-    // back, the light never shows the recording again before OBS has said how things are, however long
-    // its first answer takes. Watched from the moment the page knows the connection went.
-    await page.keyboard.press("r");
-    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
-    await obsUntil(() => obs.record.active, "OBS records before the drop");
-    const backFrom = obs.connections;
-    obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1500 } : null);
-    obs.drop();
-    obs.press(false); // nobody hears it: the connection is down
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state !== "on");
-    await page.evaluate(() => {
-      window.__claimed = [];
-      window.__look = setInterval(() => {
-        const l = document.querySelector(".rec-light").dataset.state;
-        const b = document.querySelector(".big-toggle.obs").dataset.recording;
-        const s = document.querySelector(".dock .settings-btn").getAttribute("aria-label");
-        if (["recording", "stopping"].includes(l) || b === "true" || s.includes("OBS recording")) window.__claimed.push({ l, b, s });
-      }, 20);
-    });
-    await obsUntil(() => obs.connections > backFrom, "the page connects again", 8000);
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state === "on" && document.querySelector(".rec-light").dataset.state === "idle", null, 8000);
-    const claimed = await page.evaluate(() => { clearInterval(window.__look); return window.__claimed; });
-    obs.answer = null;
-    assert.deepEqual(claimed, [], "neither the light nor Settings says OBS records while its first answer is on its way");
-    ok("OBS stops while the connection is down: back again, the light and Settings never say it records before OBS has answered, then the light is ready for the next take");
-
     // Space on the light reached by keyboard presses it (a take), never auto-scroll.
     await tagIs(page, "S1 · T1");
     await page.locator(".rec-light").focus();
@@ -610,6 +583,33 @@ export async function run({ browser, base, mode, out }) {
     await until(page, (n) => window.said.includes(`Stopped scene 3, take ${n}.`), waitingTake);
     await obsUntil(() => !obs.record.active, "the take stopped");
     ok("a start OBS does not answer keeps the take's name in OBS: the light says \"OBS didn’t start recording\" and that R calls the take off, OBS is asked again, and when OBS begins after all the file is scene-03-last-part-take-NN and R stops it");
+
+    // Dropped mid-take, and OBS stops while the connection is down (it quit and came back, say): once
+    // back, the light never shows the recording again before OBS has said how things are, however long
+    // its first answer takes. Watched from the moment the page knows the connection went.
+    await page.keyboard.press("r");
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await obsUntil(() => obs.record.active, "OBS records before the drop");
+    const backFrom = obs.connections;
+    obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1500 } : null);
+    obs.drop();
+    obs.press(false); // nobody hears it: the connection is down
+    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state !== "on");
+    await page.evaluate(() => {
+      window.__claimed = [];
+      window.__look = setInterval(() => {
+        const l = document.querySelector(".rec-light").dataset.state;
+        const b = document.querySelector(".big-toggle.obs").dataset.recording;
+        const s = document.querySelector(".dock .settings-btn").getAttribute("aria-label");
+        if (["recording", "stopping"].includes(l) || b === "true" || s.includes("OBS recording")) window.__claimed.push({ l, b, s });
+      }, 20);
+    });
+    await obsUntil(() => obs.connections > backFrom, "the page connects again", 8000);
+    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state === "on" && document.querySelector(".rec-light").dataset.state === "idle", null, 8000);
+    const claimed = await page.evaluate(() => { clearInterval(window.__look); return window.__claimed; });
+    obs.answer = null;
+    assert.deepEqual(claimed, [], "neither the light nor Settings says OBS records while its first answer is on its way");
+    ok("OBS stops while the connection is down: back again, the light and Settings never say it records before OBS has answered, then the light is ready for the next take");
 
     // OBS takes a start and is slow to begin: the light waits, dim, and says Starting; the red dot, the
     // timer and "Recording" come only once OBS says it records.
