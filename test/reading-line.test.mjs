@@ -165,4 +165,6 @@ test("bring: scrolls so the reading line falls LINE_INSET px into the element, o
   line.bring(el, { smooth: true });
   line.bring(el, { at: 30 });
   assert.deepEqual(view.calls, [{ top: 1202 }, { top: 1202, behavior: "smooth" }, { top: 1230 }]);
+  assert.deepEqual([line.topFor(el), line.topFor(el, 30)], [1202, 1230], "topFor names the same scroll top without scrolling");
+  assert.equal(view.calls.length, 3);
 });

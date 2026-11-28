@@ -2047,10 +2047,11 @@ function markLine(k, scroll = true) {
   clearTimeout(voiceScrollTimer);
   voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
   voiceBrought = k;
-  const was = window.scrollY; // with reduced motion the move is a jump, done before bring returns
-  aimVoice(reading.bring(el, { smooth: !reducedMotion.matches }));
-  // Already there (the next line on the same row, or the page at its end): no scroll comes, nothing waits.
-  if (Math.abs(was - voiceTarget) <= 2) endVoiceMove();
+  aimVoice(reading.topFor(el));
+  // Already there (the next line on the same row, or the page at its end): nothing scrolls, nothing waits. A
+  // scroll of a pixel or two would come after the move had ended and be taken for one by hand.
+  if (Math.abs(window.scrollY - voiceTarget) <= 2) { endVoiceMove(); return; }
+  reading.bring(el, { smooth: !reducedMotion.matches });
 }
 // 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
 // scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
