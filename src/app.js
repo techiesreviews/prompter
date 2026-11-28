@@ -2334,15 +2334,17 @@ window.addEventListener("scroll", () => {
   if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
   handScroll();
 }, { passive: true });
-// The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go.
+// The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go:
+// its release, the window losing focus, or any sign that no button is held any more (a press elsewhere,
+// the pointer moving with no button down), so a release the page never hears cannot keep it held.
+const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); };
 document.addEventListener("pointerdown", (e) => {
   const root = document.documentElement;
-  handHeld = e.target === root && e.clientX >= root.clientWidth;
-  if (handHeld) handScroll();
+  if (e.target === root && e.clientX >= root.clientWidth) { handHeld = true; handScroll(); } else handLetGo();
 }, { passive: true, capture: true });
-const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); };
 window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });
 window.addEventListener("pointercancel", handLetGo, { passive: true, capture: true });
+window.addEventListener("pointermove", (e) => { if (handHeld && !e.buttons) handLetGo(); }, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
