@@ -1966,19 +1966,30 @@ function goSection(delta) {
 // the followed line, or on another line of its row, the place in it is kept.
 // What was heard before (voiceHeard) is never followed from the new place.
 function voiceFromReadingLine(at) {
-  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine, voiceHeard);
-  markLine(at.line < 0 ? -1 : scripts.now.voice.follow.line, false); // above the first line: none marked yet
+  const shown = main.querySelector(".cur");
+  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine, voiceHeard, shown ? Number(shown.dataset.k) : undefined);
+  voiceBrought = at.line < 0 ? -1 : scripts.now.voice.follow.line; // above the first line: none marked yet
+  markLine(voiceBrought, false);
 }
 
 // The line being read is pure white (CSS); the lines after it stay white.
 // The prompter's own scroll is over at its "scrollend" where it was going (voiceTarget), when the reader
-// takes over (handScroll), or after 2 s if none comes.
+// takes over (handScroll), or after 2 s if none comes. Where the browser says when a scroll ends, a line
+// heard while that move is still going is marked but waits (a scrollbar the page hears no press on can be
+// dragged the same way meanwhile): the move ends where it was going and then brings it (voiceCatchUp);
+// it ends anywhere else and the place comes from the reading line.
+const SCROLLEND = "onscrollend" in window;
 let voiceScrolling = false;
 let voiceScrollTimer = 0;
 let voiceTarget = NaN;
+let voiceBrought = -1; // the line the voice last brought to the reading line, or found there
 function endVoiceMove() {
   voiceScrolling = false;
   clearTimeout(voiceScrollTimer);
+}
+function voiceCatchUp() {
+  const cur = main.querySelector(".cur");
+  if (voiceOn && !handScrolling && !voiceScrolling && cur && Number(cur.dataset.k) !== voiceBrought) markLine(Number(cur.dataset.k));
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
@@ -2007,7 +2018,8 @@ function markLine(k, scroll = true) {
   if (!scroll) return;
   voiceScrolling = true;
   clearTimeout(voiceScrollTimer);
-  voiceScrollTimer = setTimeout(() => { voiceScrolling = false; }, 2000);
+  voiceScrollTimer = setTimeout(() => { voiceScrolling = false; voiceCatchUp(); }, 2000);
+  voiceBrought = k;
   const view = document.scrollingElement;
   voiceTarget = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, reading.bring(el, { smooth: !reducedMotion.matches })));
 }
@@ -2096,7 +2108,8 @@ function onVoiceResult(e) {
   script.voice = voice;
   const cur = main.querySelector(".cur");
   // While the reader scrolls, the line is marked but the page is not moved: the place comes from the scroll.
-  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line, !handScrolling);
+  // While the voice's own move goes on, the line waits for it to end (voiceCatchUp).
+  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line, !handScrolling && !(SCROLLEND && voiceScrolling));
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
@@ -2351,7 +2364,7 @@ window.addEventListener("scrollend", () => {
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
   const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
   endVoiceMove();
-  if (ours) return;
+  if (ours) { voiceCatchUp(); return; }
   handScrolling = true;
   handEnd();
 });

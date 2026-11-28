@@ -124,7 +124,7 @@ export async function run({ browser, base, out }) {
       await page.mouse.wheel(0, -240);
       await settle(page);
       const here = await atLine(page);
-      assert.ok(index(here) < 2, `the wheel went back up to an earlier line (${here})`);
+      assert.ok(index(here) >= 0 && index(here) < 2, `the wheel went back up to an earlier line (${here})`);
       await marked(page, here, "after the hand scroll, the line at the reading line is the one being read");
       // The same phrase goes on with one more word: its words were said at Delta, before the scroll.
       await say(page, "delta lakes reflect bright", true);
@@ -238,6 +238,49 @@ export async function run({ browser, base, out }) {
       await marked(page, here, "a scrollbar with no press: the line at the reading line is the one being read");
       await goesOnFromHere(page, here, "a scrollbar with no press");
       ok("Follow my voice: after a scrollbar drag the page hears no press for, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // The same unheard scrollbar dragged the way the voice's own move is going, stopping short of it, with a
+  // line read meanwhile: the voice waits for its move to end instead of moving the page under the drag.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t); // two lines read at once: the voice moves on two lines, smoothly...
+        window.scrollBy({ top: 0.5 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight), behavior: "smooth" }); // ...the thumb dragged half a line down
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next); // the next line read while the drag still moves
+      }, [`${spoken(5)} ${spoken(6)}`, spoken(7)]);
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 7, `the drag that stopped short is where the page stays, words heard during it did not move the page on (${here})`);
+      await marked(page, here, "a drag the voice's way: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "a drag the voice's way");
+      ok("Follow my voice: a scrollbar dragged the way the voice is going, with no press heard, is not overtaken by words heard during it");
+    } finally { await context.close(); }
+  }
+
+  // Lines read quickly, the next while the voice's own move is still going: it waits for that move to end
+  // where it was going, then the page catches up with it.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t);
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next);
+      }, [spoken(5), spoken(6)]);
+      await marked(page, LINES[7], "the line after the two read is the one being read");
+      await settle(page);
+      await page.waitForTimeout(300);
+      await settle(page);
+      assert.equal(await atLine(page), LINES[7], "the page caught up with the line read during the voice's own move");
+      ok("Follow my voice: a line read while its own move is still going is brought to the reading line once that move ends");
     } finally { await context.close(); }
   }
 
