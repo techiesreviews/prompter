@@ -15,6 +15,8 @@ export const REACHES = {
   // /mcp and the relay, the scene at the reading line, R with Follow my voice on (its speech stand-in comes
   // from the page suite), and geometry the fonts decide.
   "record-light": either(/^(src\/(page\.html|app\.js|core\.mjs|obs\.mjs|settings\.mjs|reading-line\.mjs|next-up\.mjs|suggestions\.mjs|wire\.mjs|relay-link\.mjs|worker\.mjs|mcp\.mjs|relay\.mjs|token\.mjs|guard\.mjs|limiter\.mjs|speech\.mjs|follow\.mjs)$|fonts\/|scripts\/build\.mjs$|wrangler\.jsonc$|test\/obs-standin\.mjs$|test\/browser\/(record-light|page)\.mjs$)/, RUNNER),
+  // Follow my voice after a scroll by hand (its speech stand-in comes from the page suite).
+  "hand-scroll": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|follow\.mjs|speech\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/(hand-scroll|page)\.mjs$)/, RUNNER),
   "*": either(/^(src\/(?!.*\.md$)|test\/browser\/)/, RUNNER),
 };
 
