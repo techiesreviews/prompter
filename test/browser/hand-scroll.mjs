@@ -241,9 +241,17 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
-  // A scrollbar press whose release the page never hears: a press on the script lets go of it, and
-  // Follow my voice moves the page again.
-  {
+  // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
+  // button down, the window losing focus or a wheel turn lets go of it, and Follow my voice moves the
+  // page again.
+  const letGo = {
+    // A press on the script (already read, no link there), with no release or move heard either.
+    "a press on the script": (page) => page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 }))),
+    "a mouse move with no button down": (page) => page.mouse.move(700, 500),
+    "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+    "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await settle(page); await page.waitForTimeout(700); },
+  };
+  for (const [how, release] of Object.entries(letGo)) {
     const { context, page } = await start();
     try {
       await readTo(page, 4);
@@ -255,15 +263,14 @@ export async function run({ browser, base, out }) {
       });
       await settle(page);
       await page.waitForTimeout(700); // held well past the half second a scroll by hand waits for its end
-      // A press on the script (already read, no link there), with no release or move heard either.
-      await page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 })));
+      await release(page);
       await page.waitForTimeout(200);
       const here = await atLine(page);
-      await marked(page, here, "a press that was never let go: the line at the reading line is the one being read");
-      await goesOnFromHere(page, here, "a press that was never let go");
-      ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice");
+      await marked(page, here, `a press never let go, then ${how}: the line at the reading line is the one being read`);
+      await goesOnFromHere(page, here, `a press never let go, then ${how}`);
     } finally { await context.close(); }
   }
+  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn lets it go)");
 
   // A clicker (Page Up: the section before) while a phrase is still being heard.
   {
