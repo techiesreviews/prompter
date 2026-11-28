@@ -117,10 +117,11 @@ export function readingLine({
         onLook(look(), wants);
       });
     },
-    /** Scroll so the line falls `at` px into `el` (smoothly with `smooth`). */
+    /** Scroll so the line falls `at` px into `el` (smoothly with `smooth`); returns the scroll top asked for. */
     bring(el, { at = LINE_INSET, smooth = false } = {}) {
       const top = el.getBoundingClientRect().top + view.scrollY - y + at;
       view.scrollTo(smooth ? { top, behavior: "smooth" } : { top });
+      return top;
     },
   };
 }

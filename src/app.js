@@ -463,6 +463,7 @@ let askTimer = 0;
 let askShowing = false; // the box is on screen
 let askSaid = ""; // the cue last read out, so moving to another reads that one
 let askNewest = ""; // the newest cue the pill showed, so a new one nudges it
+let voiceHeard = []; // this session's results as last heard, for voiceAt: words heard before the reader moves the place are never followed
 let voiceHold = VOICE_FREE; // what this session heard while the box showed, and until the next pause after (voiceHeld in src/follow.mjs): never followed
 
 const askLive = () => live && liveLink.state === "on" && ask.shown();
@@ -765,6 +766,7 @@ const LINE_STEPS = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }; // 
 const TAP_SLOP = 8; // px a finger or pen may drift and still tap
 const CLICK_SLOP = 2; // the same for a mouse, so it can still move the line a few px
 const LINE_KEYS = [...Object.keys(LINE_STEPS), "Home", "End"];
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End"]; // the browser's own scrolling (the page leaves them to it)
 let lineFrac = LINE.fallback;
 // Scrolling asks for a look; the frame's one look moves the section, its link and the cues, and
 // Follow my voice when a wheel, touch or scroll end asked for it.
@@ -1870,7 +1872,7 @@ function rowBoxes(el) {
 }
 
 // Line height, paragraph spacing and layout: the row at the reading line stays there.
-// Only while Follow my voice's own move is in progress (until its scrollend, the reader's wheel or touch, or 2 s if none comes)
+// Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
 // does the line being read go to the reading line instead.
 // `redraw`: change() draws the script again (Text only), so only a spoken line is kept, found again by its data-k.
 function keepPlace(change, { redraw = false } = {}) {
@@ -1948,6 +1950,7 @@ function setLayout(name, keep = true) {
 
 function goSection(delta) {
   stopTake(); // as the chosen mockup does: the next scene is a new take
+  endVoiceMove(); // the reader's own jump: the voice's move is over
   const els = main.querySelectorAll(".section");
   const target = els[Math.min(els.length - 1, Math.max(0, scripts.now.active + delta))];
   if (!target) return;
@@ -1961,15 +1964,33 @@ function goSection(delta) {
 // Scrolled by hand, a section jump or the line moved: follow on from the line
 // at the reading line (from the look `at`), marked there without scrolling. Still on
 // the followed line, or on another line of its row, the place in it is kept.
+// What was heard before (voiceHeard) is never followed from the new place.
 function voiceFromReadingLine(at) {
-  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine);
+  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine, voiceHeard);
   markLine(at.line < 0 ? -1 : scripts.now.voice.follow.line, false); // above the first line: none marked yet
 }
 
 // The line being read is pure white (CSS); the lines after it stay white.
-// The prompter's own scroll is over at its "scrollend", the reader's wheel or touch, or after 2 s if none comes.
+// The prompter's own scroll is over at its "scrollend" where it was going (voiceTarget), when the reader
+// takes over (handScroll), or after 2 s if none comes.
 let voiceScrolling = false;
 let voiceScrollTimer = 0;
+let voiceTarget = NaN;
+function endVoiceMove() {
+  voiceScrolling = false;
+  clearTimeout(voiceScrollTimer);
+}
+// The reader scrolls by hand (wheel, touch, keys, scrollbar; a section jump ends the move itself): the
+// voice's move is over, and until that scroll ends (its "scrollend", or 1 s if none comes) words heard
+// do not move the page; after it, following goes on from the line at the reading line.
+let handScrolling = false;
+let handTimer = 0;
+function handScroll() {
+  endVoiceMove();
+  handScrolling = true;
+  clearTimeout(handTimer);
+  handTimer = setTimeout(() => { handScrolling = false; }, 1000);
+}
 function markLine(k, scroll = true) {
   main.querySelector(".cur")?.classList.remove("cur");
   const el = main.querySelector(`[data-k="${k}"]`);
@@ -1979,7 +2000,8 @@ function markLine(k, scroll = true) {
   voiceScrolling = true;
   clearTimeout(voiceScrollTimer);
   voiceScrollTimer = setTimeout(() => { voiceScrolling = false; }, 2000);
-  reading.bring(el, { smooth: !reducedMotion.matches });
+  const view = document.scrollingElement;
+  voiceTarget = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, reading.bring(el, { smooth: !reducedMotion.matches })));
 }
 
 function setVoiceButton() {
@@ -2011,7 +2033,7 @@ function newRecognition(local) {
 }
 const voiceKeeper = Recognition && speechKeeper({
   make: newRecognition,
-  onSession() { scripts.now.voice = voiceSession(scripts.now.voice); voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
+  onSession() { scripts.now.voice = voiceSession(scripts.now.voice); voiceHeard = []; voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
   onResult: onVoiceResult,
   onReconnecting(on) { if (on) showToast(RECONNECTING); else hideToast(); },
   onLocalFailed() { voiceLocal = false; }, // its language pack went away: ask again next time
@@ -2061,6 +2083,8 @@ function onVoiceResult(e) {
   const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
   if (hold !== voiceHold) { voiceHold = hold; return; }
   const results = voiceUnheld(heard, voiceHold);
+  voiceHeard = results;
+  if (handScrolling) return; // the reader is scrolling: these words wait, and the place comes from the scroll
   const { voice, line, link } = voiceStep(script.voiceLines, script.voice, results, { links: voiceLinkCandidates(), shownUrl: script.shownUrl });
   script.voice = voice;
   const cur = main.querySelector(".cur");
@@ -2284,17 +2308,27 @@ document.addEventListener("mousemove", (e) => {
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
 window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
-// Scrolling by hand while following the voice: continue from where the reader looks.
-// Keyboard and scrollbar scrolling end in "scrollend"; the prompter's own voice
-// scrolling is ignored. A wheel or touch move ends the voice move at once.
-for (const type of ["wheel", "touchmove", "scrollend"]) {
+// Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
+// A wheel, touch, scroll key or scrollbar press ends the voice's move at once; every scroll ends in
+// "scrollend", and only one that ends where the voice's own move was going is the voice's.
+for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, () => {
-    if (type === "scrollend" && voiceScrolling) { voiceScrolling = false; clearTimeout(voiceScrollTimer); return; }
-    // The reader's own hand takes over: the voice move is over, even if the browser sends no scrollend.
-    if (type !== "scrollend") { voiceScrolling = false; clearTimeout(voiceScrollTimer); }
-    if (voiceOn && !voiceScrolling) reading.ask({ voice: true });
+    handScroll();
+    if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
 }
+// The page's own scrollbar (its pointer lands on the root, right of the page's width).
+document.addEventListener("pointerdown", (e) => {
+  const root = document.documentElement;
+  if (e.target === root && e.clientX >= root.clientWidth) handScroll();
+}, { passive: true });
+window.addEventListener("scrollend", () => {
+  const ours = voiceScrolling && !handScrolling && Math.abs(scrollY - voiceTarget) <= 2;
+  endVoiceMove();
+  handScrolling = false;
+  clearTimeout(handTimer);
+  if (voiceOn && !ours) reading.ask({ voice: true });
+});
 clockBtn.addEventListener("click", startClock);
 autoBtn.addEventListener("click", toggleAuto);
 // The button shows whether it is on; the first turn-on waits for the notice's Turn on.
@@ -2408,6 +2442,7 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") { e.preventDefault(); toggleAuto(); }
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
+  else if (SCROLL_KEYS.includes(k)) handScroll(); // the browser scrolls: the reader takes over from the voice
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));
