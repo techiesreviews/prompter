@@ -284,8 +284,8 @@ function runEnd(words, heard, from = 0, before = words.length) {
  * `skip` (voiceAt). The speech service sends an unfinished phrase again with every new word, may correct
  * it on the way, move words from one unfinished result into another, and finish it as several results or
  * as fewer, shorter ones. The old phrase runs from result `skip.from` to the first finished one (`finals`,
- * by number), and on past it only into a result there was at the move that goes on with the heard words;
- * a result after that is a new phrase, all of it followed (the same words said again in it too). In the
+ * by number), and on past it only into a result there was at the move that still starts with its own heard
+ * words; a result after that is a new phrase, all of it followed (the same words said again in it too). In the
  * old phrase the heard words are first looked for as one run, starting in one of the results there were at
  * the move: where it still stands, it and any words put in front of it were said at the old place, and
  * only the words behind it count. Otherwise each of those results is looked at on its own, the same way:
@@ -298,7 +298,7 @@ function keptWords(all, skip, finals) {
   const upTo = from + heard.length;
   const words = heard.flat();
   let done = finals.indexOf(true, from);
-  while (done >= 0 && done + 1 < Math.min(upTo, all.length) && all[done + 1][0] === words[all.slice(from, done + 1).flat().length]) {
+  while (done >= 0 && done + 1 < Math.min(upTo, all.length) && all[done + 1][0] === heard[done + 1 - from][0]) {
     done = finals.indexOf(true, done + 1);
   }
   const end = done < 0 ? all.length : done + 1;
@@ -317,6 +317,18 @@ function keptWords(all, skip, finals) {
 }
 
 /**
+ * The skipped words, `skip`, once there are `count` results: a result gone (its words moved into one
+ * before it, or the phrase finished shorter) gives its words to the last one still there, and a result
+ * later in its place is new. With none of them left, nothing is skipped.
+ */
+function skipLeft(skip, count) {
+  if (!skip || count >= skip.from + skip.heard.length) return skip;
+  const left = count - skip.from;
+  if (left <= 0) return null;
+  return { from: skip.from, heard: [...skip.heard.slice(0, left - 1), skip.heard.slice(left - 1).flat()] };
+}
+
+/**
  * One speech recognition event, followed. `lines` are the spoken lines' speechWords (as for
  * followWords), `voice` the open script's state (voiceStart or an earlier step), `results` all of this
  * session's results so far, each `{ transcript, isFinal }`. `links` are the link candidates whose label
@@ -332,7 +344,7 @@ function keptWords(all, skip, finals) {
  * main screen shows something else (heard while it is already there, its echo stays quiet too).
  */
 export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } = {}) {
-  const { skip = null } = voice;
+  const skip = skipLeft(voice.skip ?? null, results.length);
   let { follow, final, linkKey, linkAt } = voice;
   // The words heard before the reader moved the place are left out.
   const words = keptWords(results.map((r) => speechWords(r.transcript)), skip, results.map((r) => r.isFinal));
