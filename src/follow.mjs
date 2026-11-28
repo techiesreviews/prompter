@@ -283,28 +283,29 @@ function runEnd(words, heard, from = 0, before = words.length) {
  * Where the phrase heard at the move, `skip` (voiceAt), ends now: the number of the first result after it.
  * Until every result has finished, each result there was at the move belongs to it, however the speech
  * service corrects, moves or finishes its words (taking a new phrase there for the old one only waits; the
- * other way round would pull the page back), and so does a newer one that goes on with the heard words
- * where the results before it stop or has two or more of them in a row (the service split it, maybe
- * correcting it too: heardLead); once taken for it, it stays part of it (`skip.joined`, voiceStep), also
- * when the service corrects its front later. The end is kept (`skip.end`, voiceStep) once the results there
- * were at the move have finished with as many words as were heard (or one of them is gone: the service
- * finished the old phrase as fewer results), or, when they finished shorter, once the newer results that go
- * on with the rest have finished too with as many: a result after that is a new phrase, also one that goes
- * on with the same words, so a phrase said again is not lost.
+ * other way round would pull the page back), and so does a newer one whose front goes on with the rest of
+ * the heard words, where the results before it stop (the service split it, maybe correcting it too:
+ * heardLead); once taken for it, it stays part of it (`skip.joined`, voiceStep), also when the service
+ * corrects its front later. The end is kept (`skip.end`, voiceStep) once the results there were at the move
+ * have finished up to the last heard word (heardUpTo; a word left out or corrected inside does not leave a
+ * rest), or one of them is gone (the service finished the old phrase as fewer results), or, when they
+ * finished before the last heard word, once the newer results that go on with the rest have finished up to
+ * it too: a result after that is a new phrase, also one that goes on with the same words, so a phrase said
+ * again is not lost.
  */
 function oldEnd(all, skip) {
   if (skip.end !== undefined) return skip.end;
   const { from, heard } = skip;
   const words = heard.flat();
   let end = Math.min(Math.max(from + heard.length, skip.joined ?? 0), all.length);
-  while (end < all.length && heardLead(all[end], words, all.slice(from, end).flat().length)) end++;
+  while (end < all.length && heardLead(all[end], words, heardUpTo(all.slice(from, end).flat(), words))) end++;
   return end;
 }
 
 /**
- * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of them at
- * its front (two or more, or one going on where the results before it stop, `at`; maybe after one word the
- * service put in front), on over single corrected, added or dropped words while two or more match again
+ * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of the rest
+ * of them at its front (from where the results before it stop, `at`, heardUpTo, give or take a word: two or
+ * more, or one right there; maybe after one word the service put in front), on over single corrected, added or dropped words while two or more match again
  * behind them. 0 when its front has none: heard words further on in it, also a common pair, are new.
  */
 function heardLead(result, words, at) {
@@ -315,7 +316,7 @@ function heardLead(result, words, at) {
   };
   let lead = 0;
   for (let i = 0; i < Math.min(2, result.length); i++) {
-    for (let p = 0; p < words.length; p++) {
+    for (let p = Math.max(0, at - 1); p < words.length; p++) {
       const k = run(i, p);
       if (k < (i === 0 && p === at ? 1 : 2)) continue;
       let e = i + k;
@@ -329,6 +330,21 @@ function heardLead(result, words, at) {
     }
   }
   return lead;
+}
+
+/**
+ * How far into the heard words, `words`, the words `done` go: just after the last of them found there in
+ * order (each within a few words of the one before, so a corrected, added or left-out word is passed over).
+ * With none found there, their number.
+ */
+function heardUpTo(done, words) {
+  let q = 0;
+  let hit = false;
+  for (const word of done) {
+    const p = words.indexOf(word, q);
+    if (p >= 0 && p - q <= 3) { q = p + 1; hit = true; }
+  }
+  return hit ? q : Math.min(done.length, words.length);
 }
 
 /**
@@ -365,7 +381,7 @@ function keptWords(all, skip) {
   return all.map((result, i) => {
     if (i < from || i >= end) return result;
     if (i >= upTo && cut < 0) {
-      const lead = heardLead(result, heard.flat(), all.slice(from, i).flat().length);
+      const lead = heardLead(result, heard.flat(), heardUpTo(all.slice(from, i).flat(), heard.flat()));
       return result.slice(lead || i >= (skip.joined ?? 0) ? lead : lastRunEnd(result, heard.flat()));
     }
     if (cut < 0) {
@@ -415,11 +431,11 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   // The old phrase (oldEnd): its end is kept once it has finished, and a newer result taken for its rest stays so.
   if (skip && skip.end === undefined) {
     const upTo = skip.from + skip.heard.length;
-    const count = skip.heard.flat().length;
     const gone = results.length < was.from + was.heard.length;
     const end = oldEnd(all, skip);
-    if (results[upTo - 1].isFinal && (gone || all.slice(skip.from, upTo).flat().length >= count)) skip = { ...skip, end: upTo };
-    else if (end > upTo && results[end - 1].isFinal && all.slice(skip.from, end).flat().length >= count) skip = { ...skip, end };
+    const heard = skip.heard.flat();
+    if (results[upTo - 1].isFinal && (gone || heardUpTo(all.slice(skip.from, upTo).flat(), heard) >= heard.length)) skip = { ...skip, end: upTo };
+    else if (end > upTo && results[end - 1].isFinal && heardUpTo(all.slice(skip.from, end).flat(), heard) >= heard.length) skip = { ...skip, end };
     else if (end > Math.max(upTo, skip.joined ?? 0)) skip = { ...skip, joined: end };
   }
   // The words heard before the reader moved the place are left out.

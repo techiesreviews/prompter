@@ -607,6 +607,23 @@ test("voice at the reading line: a split-off rest corrected at its front after a
   assert.equal(next.line, 4, "the next phrase goes on from the new place");
 });
 
+// TOOLS-466 review: an old phrase finished with a word left out inside it has ended; the same phrase said
+// again after it is followed, not taken for its rest.
+test("voice at the reading line: an old phrase finished with a word left out lets the same phrase said again go on", () => {
+  const one = [said("hi im sam welcome", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(5), one).voice, 3, 3, one);
+  assert.ok(moved.skip);
+  const fixed = voiceStep(lines, moved, [said("hi sam welcome")]);
+  assert.equal(fixed.line, -1);
+  for (const final of [false, true]) {
+    const again = [said("hi sam welcome"), said("hi im sam welcome", final)];
+    const apart = voiceStep(lines, fixed.voice, again);
+    assert.ok((final ? apart.voice.follow.line : apart.line) >= 4, `apart, ${final ? "final" : "unfinished"}: followed (${apart.line})`);
+    const together = voiceStep(lines, moved, again);
+    assert.ok((final ? together.voice.follow.line : together.line) >= 4, `together, ${final ? "final" : "unfinished"}: followed (${together.line})`);
+  }
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
