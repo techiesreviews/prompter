@@ -640,6 +640,28 @@ test("voice at the reading line: an old phrase finished with its last word corre
   }
 });
 
+// TOOLS-466 review: the rest split off with its first two words corrected, in the first event after the move.
+test("voice at the reading line: a rest split off with its front corrected at once after a hand scroll stays left out", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const split = voiceStep(lines, moved, [said("you answered not"), said("recited shorter lines guide your eyes", false)]);
+  assert.equal(split.line, -1);
+  const done = voiceStep(lines, split.voice, [said("you answered not"), said("recited shorter lines guide your eyes")]);
+  assert.equal(done.line, -1, "once finished too");
+  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recited shorter lines guide your eyes"), said("hi im sam welcome the big", false)]);
+  assert.equal(next.line, 4, "the next phrase goes on from the new place");
+});
+
+// TOOLS-466 review: the old phrase finished with its last heard word changed and the next phrase taken at
+// first for its rest: once the service corrects it to words the old phrase never had, it is followed.
+test("voice at the reading line: a new phrase starting like the old one's last word is followed after the old one finished", () => {
+  const one = [said("one question keeps you focus it", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 7, 7, one);
+  const first = voiceStep(lines, moved, [said("one question keeps you focused"), said("it", false)]);
+  const fixed = voiceStep(lines, first.voice, [said("one question keeps you focused"), said("you answer not recite", false)]);
+  assert.ok(fixed.line >= 7, `the new phrase is followed (${fixed.line})`);
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
