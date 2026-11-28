@@ -281,11 +281,12 @@ test("a take OBS stopped while the connection was down never shows as recording 
   await l.start(name);
   await until(() => l.recording);
   obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null); // within the usual wait
+  const asked = obs.requests("GetRecordStatus").length;
   dropped = true;
   obs.drop();
   obs.press(false); // nobody hears it: the connection is down
   await until(() => l.state === "reconnecting");
-  await until(() => obs.requests("GetRecordStatus").length && obs.clients() === 1); // connected again; OBS's answer is on its way
+  await until(() => obs.requests("GetRecordStatus").length > asked && obs.clients() === 1); // connected again; OBS's answer is on its way
   await sleep(150);
   assert.notEqual(l.state, "on", "not shown as connected before OBS said whether it records");
   await until(() => l.state === "on" && !l.recording);
@@ -303,6 +304,69 @@ test("a take OBS stopped while the connection was down never shows as recording 
   await until(() => l.state === "on");
   assert.deepEqual([l.recording, l.take], [true, two]);
   assert.ok(Math.abs(l.since - since) < 100, "the time still counts from when OBS began");
+  l.turn(false);
+});
+
+test("OBS's first answer after a reconnect never comes: the link keeps reconnecting, asks again after the usual wait, and is on once OBS answers", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const shown = [];
+  let dropped = false;
+  let made = null;
+  const { l, ended } = made = link(obs, { changed: () => { if (dropped) shown.push([made.l.state, made.l.recording]); } });
+  await until(() => l.state === "on");
+  const name = takeName(sceneOf("3 · The fix"), 6);
+  await l.start(name);
+  await until(() => l.recording);
+  const asked = obs.requests("GetRecordStatus").length;
+  let silent = 1; // the first ask after the reconnect is never answered
+  obs.answer = (type) => (type === "GetRecordStatus" && silent-- > 0 ? { silent: true } : null);
+  dropped = true;
+  obs.drop();
+  obs.press(false);
+  await until(() => obs.requests("GetRecordStatus").length === asked + 1);
+  await sleep(FAST.wait / 2);
+  assert.equal(l.state, "reconnecting", "still reconnecting while OBS has not answered");
+  await until(() => obs.requests("GetRecordStatus").length >= asked + 2, 3 * FAST.wait); // asked again after the usual wait
+  await until(() => l.state === "on" && !l.recording);
+  assert.deepEqual(shown.filter(([state, recording]) => state === "on" && recording), [], "never on and recording after the drop");
+  assert.deepEqual(ended, [name]);
+  l.turn(false);
+});
+
+test("R while OBS's first answer after a reconnect is on its way: the stop goes to OBS at once, and the take ends as recorded", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, ended, recorded } = link(obs);
+  await until(() => l.state === "on");
+  const name = takeName(sceneOf("3 · The fix"), 7);
+  await l.start(name);
+  await until(() => l.recording);
+  const asked = obs.requests("GetRecordStatus").length;
+  const stops = obs.requests("StopRecord").length;
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null);
+  obs.drop();
+  await until(() => obs.requests("GetRecordStatus").length > asked && obs.clients() === 1);
+  assert.notEqual(l.state, "on");
+  assert.equal(await l.stop(), true, "a take of ours is stopped");
+  await until(() => obs.requests("StopRecord").length === stops + 1, 200); // well before OBS's first answer
+  await until(() => ended.length === 1);
+  assert.deepEqual([ended, recorded, obs.record.active], [[name], [true], false]);
+  await until(() => l.state === "on" && !l.recording);
+  // And the same while OBS stopped the take during the drop: the take ends, nothing records.
+  obs.answer = null;
+  const two = takeName(sceneOf("3 · The fix"), 8);
+  await l.start(two);
+  await until(() => l.recording);
+  const asked2 = obs.requests("GetRecordStatus").length;
+  obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 300 } : null);
+  obs.drop();
+  obs.press(false);
+  await until(() => obs.requests("GetRecordStatus").length > asked2 && obs.clients() === 1);
+  assert.equal(await l.stop(), true);
+  await until(() => ended.length === 2);
+  assert.deepEqual([ended[1], obs.record.active], [two, false]);
+  await until(() => l.state === "on" && !l.recording && !l.stopping);
   l.turn(false);
 });
 

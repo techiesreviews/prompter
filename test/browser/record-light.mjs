@@ -611,6 +611,24 @@ export async function run({ browser, base, mode, out }) {
     assert.deepEqual(claimed, [], "neither the light nor Settings says OBS records while its first answer is on its way");
     ok("OBS stops while the connection is down: back again, the light and Settings never say it records before OBS has answered, then the light is ready for the next take");
 
+    // OBS goes away mid-take until the light says not found, and comes back by itself still recording,
+    // slow to say so: once it has, "connected" is read out once, so a screen reader hears it is back.
+    since = await takeRecords("next");
+    const saidFrom = await page.evaluate(() => window.said.length);
+    await obs.stop();
+    await tagIs(page, "OBS not found", 9000);
+    await obsBack(since);
+    obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1000 } : null);
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording", null, 16000);
+    obs.answer = null;
+    await page.waitForTimeout(300);
+    const backSaid = await page.evaluate((n) => window.said.slice(n).filter((t) => t.startsWith("OBS link:")), saidFrom);
+    assert.deepEqual(backSaid, ["OBS link: OBS not found.", "OBS link: connected."], "not found, then connected, each read out once");
+    await page.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "R stops the take once OBS is back");
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "idle");
+    ok("OBS back by itself after \"OBS not found\", still recording and slow to say so: \"connected\" is read out once it has");
+
     // OBS takes a start and is slow to begin: the light waits, dim, and says Starting; the red dot, the
     // timer and "Recording" come only once OBS says it records.
     const dotLook = () => page.locator(".rec-dot").evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el).boxShadow, getComputedStyle(el).animationName]);
