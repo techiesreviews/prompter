@@ -503,9 +503,21 @@ test("voice at the reading line: a result gone after a hand scroll comes back as
   const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 1, 1, before);
   const shorter = voiceStep(lines, moved, [said("reading them")]);
   assert.equal(shorter.line, -1, "the old phrase, finished shorter, is still not followed");
-  assert.deepEqual(shorter.voice.skip, { from: 0, heard: [["reading", "them", "looks", "stiff"]] }, "the gone result's words go with the one before");
+  assert.deepEqual(shorter.voice.skip, { from: 0, heard: [["reading", "them", "looks", "stiff"]], end: 1 }, "the gone result's words go with the one before, and the finished phrase ends there");
   const next = voiceStep(lines, shorter.voice, [said("reading them"), said("looks stiff today", false)]);
   assert.equal(next.line, 2, "the new phrase is followed from the new place");
+});
+
+// TOOLS-466 review: one unfinished result at the scroll, split by the speech service into a finished first
+// part and an unfinished rest: the rest is still the old phrase, and only words behind it count.
+test("voice at the reading line: one result split in two after a hand scroll never lets its old words through", () => {
+  const before = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  const split = [said("you answer not"), said("recite short lines guide your eyes", false)];
+  const after = voiceStep(lines, moved, split);
+  assert.equal(after.line, -1, "the old words, split, do not move the page");
+  const on = [said("you answer not"), said("recite short lines guide your eyes hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, after.voice, on).line, 4, "the words behind them go on from the new place");
 });
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
