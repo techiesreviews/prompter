@@ -117,9 +117,13 @@ export function readingLine({
         onLook(look(), wants);
       });
     },
+    /** The scroll top that puts the line `at` px into `el`. */
+    topFor(el, at = LINE_INSET) {
+      return el.getBoundingClientRect().top + view.scrollY - y + at;
+    },
     /** Scroll so the line falls `at` px into `el` (smoothly with `smooth`); returns the scroll top asked for. */
     bring(el, { at = LINE_INSET, smooth = false } = {}) {
-      const top = el.getBoundingClientRect().top + view.scrollY - y + at;
+      const top = this.topFor(el, at);
       view.scrollTo(smooth ? { top, behavior: "smooth" } : { top });
       return top;
     },
