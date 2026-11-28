@@ -1980,16 +1980,24 @@ function endVoiceMove() {
   voiceScrolling = false;
   clearTimeout(voiceScrollTimer);
 }
-// The reader scrolls by hand (wheel, touch, keys, scrollbar; a section jump ends the move itself): the
-// voice's move is over, and until that scroll ends (its "scrollend", or 1 s if none comes) words heard
-// mark their line but do not move the page; after it, following goes on from the line at the reading line.
+// The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
+// move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
+// "scrollend", half a second after its last sign if none comes, never while the scrollbar is held) words
+// heard mark their line but do not move the page; then following goes on from the line at the reading line.
 let handScrolling = false;
+let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
 let handTimer = 0;
 function handScroll() {
   endVoiceMove();
   handScrolling = true;
   clearTimeout(handTimer);
-  handTimer = setTimeout(() => { handScrolling = false; }, 1000);
+  handTimer = setTimeout(handEnd, 500);
+}
+function handEnd() {
+  clearTimeout(handTimer);
+  if (handHeld || !handScrolling) return;
+  handScrolling = false;
+  if (voiceOn) reading.ask({ voice: true }); // the line at the reading line is the one being read
 }
 function markLine(k, scroll = true) {
   main.querySelector(".cur")?.classList.remove("cur");
@@ -2309,25 +2317,40 @@ document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom 
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
 window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
-// A wheel, touch, scroll key or scrollbar press ends the voice's move at once; every scroll ends in
-// "scrollend", and only one that ends where the voice's own move was going is the voice's.
+// A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
+// that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
+// overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
 for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, () => {
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
 }
-// The page's own scrollbar (its pointer lands on the root, right of the page's width).
+let scrollWas = window.scrollY;
+window.addEventListener("scroll", () => {
+  const was = scrollWas;
+  scrollWas = window.scrollY;
+  if (!voiceOn) return;
+  if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
+  handScroll();
+}, { passive: true });
+// The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go.
 document.addEventListener("pointerdown", (e) => {
   const root = document.documentElement;
-  if (e.target === root && e.clientX >= root.clientWidth) handScroll();
-}, { passive: true });
+  handHeld = e.target === root && e.clientX >= root.clientWidth;
+  if (handHeld) handScroll();
+}, { passive: true, capture: true });
+const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); };
+window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });
+window.addEventListener("pointercancel", handLetGo, { passive: true, capture: true });
+window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
-  const ours = voiceScrolling && !handScrolling && Math.abs(scrollY - voiceTarget) <= 2;
+  if (handHeld) return; // the thumb is still held: the place comes when it is let go
+  const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
   endVoiceMove();
-  handScrolling = false;
-  clearTimeout(handTimer);
-  if (voiceOn && !ours) reading.ask({ voice: true });
+  if (ours) return;
+  handScrolling = true;
+  handEnd();
 });
 clockBtn.addEventListener("click", startClock);
 autoBtn.addEventListener("click", toggleAuto);
