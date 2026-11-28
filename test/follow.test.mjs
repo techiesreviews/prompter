@@ -577,6 +577,32 @@ test("voice at the reading line: an old result split and corrected after a hand 
   assert.equal(voiceStep(lines, first.voice, [said("you answered not"), said("hi im sam welcome the big", false)]).line, 4, "a new phrase instead is followed");
 });
 
+// TOOLS-466 review: a new phrase after an old one finished shorter than it was heard is followed, also when
+// it has two of the old phrase's words in a row further on.
+test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
+  const one = [said("one question keeps you focus it", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const start = voiceStep(lines, moved, [said("one question keeps you focused"), said("hi im sam welcome the big idea", false)]);
+  assert.ok(start.line >= 4, `followed from the new place (${start.line})`);
+  const grown = voiceStep(lines, start.voice, [said("one question keeps you focused"), said("hi im sam welcome the big idea one question", false)]);
+  assert.ok(grown.line >= 4, `still followed as it grows (${grown.line})`);
+  const done = voiceStep(lines, grown.voice, [said("one question keeps you focused"), said("hi im sam welcome the big idea one question")]);
+  assert.ok(done.voice.follow.line >= 4, `and once finished (${done.voice.follow.line})`);
+});
+
+test("voice at the reading line: a new sentence sharing a common pair with an old one finished shorter is followed", () => {
+  const cam = ["Today we are testing the camera.", "It sits on a small arm.", "See how close we are.", "The light stays soft."].map(speechWords);
+  const one = [said("today we are testing the camera", false)];
+  const moved = voiceAt(voiceStep(cam, voiceStart(0), one).voice, 2, 2, one);
+  for (const final of [false, true]) {
+    const step = voiceStep(cam, moved, [said("today we test the camera"), said("see how close we are", final)]);
+    assert.ok(step.line >= 2 && (final ? step.voice.follow.line : step.line) >= 2, `followed from the new place (${final ? "final" : "interim"}: ${step.line})`);
+    assert.notEqual(step.line, -1);
+  }
+  const more = voiceStep(cam, moved, [said("today we test the camera"), said("see how close we are the light", false)]);
+  assert.equal(more.line, 3, "and on to the next line");
+});
+
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   for (const name of ["followWords", "heardLink", "followStart"]) {
