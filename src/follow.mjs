@@ -281,21 +281,19 @@ function runEnd(words, heard, from = 0, before = words.length) {
 
 /**
  * Where the phrase heard at the move, `skip` (voiceAt), ends now: the number of the first result after it.
- * The speech service may finish it as several results or as fewer, shorter ones. It runs from result
- * `skip.from` to the first finished one (`finals`, by number), and on past it into a result there was at
- * the move that still starts with its own heard words, or into a newer one that goes on with the heard
- * words where the results before it stop (the service split it). Once every result was finished, its end
- * is kept (`skip.end`): a result after that is a new phrase, also one that goes on with the same words.
+ * Until every result has finished, each result there was at the move belongs to it, however the speech
+ * service corrects, moves or finishes its words (taking a new phrase there for the old one only waits; the
+ * other way round would pull the page back), and so does a newer one that goes on with the heard words
+ * where the results before it stop (the service split it). Once every result was finished, its end is kept
+ * (`skip.end`, voiceStep): a result after that is a new phrase, also one that goes on with the same words.
  */
-function oldEnd(all, skip, finals) {
+function oldEnd(all, skip) {
   if (skip.end !== undefined) return skip.end;
   const { from, heard } = skip;
-  const upTo = from + heard.length;
   const words = heard.flat();
-  const goesOn = (i) => all[i][0] === (i < upTo ? heard[i - from][0] : words[all.slice(from, i).flat().length]);
-  let done = finals.indexOf(true, from);
-  while (done >= 0 && done + 1 < all.length && goesOn(done + 1)) done = finals.indexOf(true, done + 1);
-  return done < 0 ? all.length : done + 1;
+  let end = Math.min(from + heard.length, all.length);
+  while (end < all.length && all[end].length && all[end][0] === words[all.slice(from, end).flat().length]) end++;
+  return end;
 }
 
 /**
@@ -308,11 +306,11 @@ function oldEnd(all, skip, finals) {
  * count. Otherwise each of those results is looked at on its own, the same way: where the service changed
  * its words, none of it counts, also once finished. A result begun after the move is all new.
  */
-function keptWords(all, skip, finals) {
+function keptWords(all, skip) {
   if (!skip) return all;
   const { from, heard } = skip;
   const upTo = from + heard.length;
-  const end = oldEnd(all, skip, finals);
+  const end = oldEnd(all, skip);
   let cut = runEnd(all.slice(from, end).flat(), heard.flat(), 0, all.slice(from, Math.min(upTo, end)).flat().length);
   return all.map((result, i) => {
     if (i < from || i >= end || i >= upTo && cut < 0) return result;
@@ -359,10 +357,15 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   let { follow, final, linkKey, linkAt } = voice;
   // The words heard before the reader moved the place are left out.
   const all = results.map((r) => speechWords(r.transcript));
-  const finals = results.map((r) => r.isFinal);
-  const words = keptWords(all, skip, finals);
-  // Every result finished: the old phrase's end is kept from now on.
-  if (skip && skip.end === undefined && results.length > skip.from && finals.at(-1)) skip = { ...skip, end: oldEnd(all, skip, finals) };
+  const words = keptWords(all, skip);
+  // Every result finished: the old phrase's end is kept from now on, unless what finished is only the first
+  // part of the heard words with every result still there (the rest may come in a later result).
+  if (skip && skip.end === undefined && results.length > skip.from && results.at(-1).isFinal) {
+    const heard = skip.heard.flat();
+    const done = all.slice(skip.from).flat();
+    const part = done.length < heard.length && done.every((word, j) => word === heard[j]);
+    if (!part || skip !== voice.skip) skip = { ...skip, end: oldEnd(all, skip) };
+  }
   for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final]);
   let now = follow;
   for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i]);

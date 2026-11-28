@@ -431,8 +431,9 @@ test("voice at the reading line: a phrase finished with a correction after a han
 });
 
 // TOOLS-466 review: the phrase heard at the scroll finished shorter, and the words it dropped are said again
-// as a new phrase from the new place: they are followed, never taken for the old phrase's words.
-test("voice at the reading line: a phrase finished shorter after a hand scroll never takes words from the next one", () => {
+// as a new phrase from the new place: they cannot be told from the rest of the old phrase, so they wait,
+// and the words behind them go on from the new place.
+test("voice at the reading line: a phrase finished shorter after a hand scroll lets the words behind the old ones go on", () => {
   // "Reading them looks stiff." heard and "Hi, I'm Sam. Welcome." too, unfinished, when the reader scrolls to
   // Sam's line to say it properly.
   const before = [said("reading them looks stiff hi im sam welcome", false)];
@@ -441,8 +442,12 @@ test("voice at the reading line: a phrase finished shorter after a hand scroll n
   const shorter = [said("reading them looks stiff")];
   const after = voiceStep(lines, moved, shorter);
   assert.equal(after.line, -1, "the old phrase, finished shorter, is still not followed");
+  // Finished as the first part of what was heard, the rest may still come in a later result: the same
+  // words there are taken for the old phrase (the page waits rather than jump), and only words behind them count.
   const again = [...shorter, said("hi im sam welcome", false)];
-  assert.equal(voiceStep(lines, after.voice, again).line, 4, "the new phrase is followed in full from the new place: Sam's line read, on to the next");
+  assert.equal(voiceStep(lines, after.voice, again).line, -1, "the words the old phrase had wait");
+  const on = [...shorter, said("hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, after.voice, on).line, 4, "the words behind them go on from the new place");
 });
 
 // TOOLS-466 review: one unfinished result corrected, another one unchanged and going on: the new words
@@ -479,9 +484,10 @@ test("voice at the reading line: two results merged and finished corrected after
   const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 7, 7, before);
   assert.deepEqual(moved.skip, { from: 2, heard: [["short", "lines"], ["guide"]] });
   const merged = [...before.slice(0, 2), said("short lines guided")];
-  assert.equal(voiceStep(lines, moved, merged).line, -1, "the old phrase, corrected, is still not followed");
+  const after = voiceStep(lines, moved, merged);
+  assert.equal(after.line, -1, "the old phrase, corrected, is still not followed");
   const again = [...merged, said("you answer not recite short lines guide", false)];
-  assert.equal(voiceStep(lines, moved, again).line, 8, "said again from the new place, it goes on from there");
+  assert.equal(voiceStep(lines, after.voice, again).line, 8, "said again from the new place, it goes on from there");
 });
 
 // TOOLS-466 review: the first of two unfinished results corrected (a word put in front), the second one
@@ -518,6 +524,36 @@ test("voice at the reading line: one result split in two after a hand scroll nev
   assert.equal(after.line, -1, "the old words, split, do not move the page");
   const on = [said("you answer not"), said("recite short lines guide your eyes hi im sam welcome the big", false)];
   assert.equal(voiceStep(lines, after.voice, on).line, 4, "the words behind them go on from the new place");
+});
+
+// TOOLS-466 review: a result there was at the scroll, still unfinished, with its first word changed: still
+// the old phrase until every result has finished.
+test("voice at the reading line: a changed first word in an old result after a hand scroll never lets its words through", () => {
+  const before = [said("you answer not", false), said("recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  const changed = voiceStep(lines, moved, [said("you answer not"), said("please recite short lines guide your eyes", false)]);
+  assert.equal(changed.line, -1, "the corrected old words do not move the page");
+  const done = voiceStep(lines, changed.voice, [said("you answer not"), said("please recite short lines guide your eyes")]);
+  assert.equal(done.line, -1);
+  const next = voiceStep(lines, done.voice, [said("you answer not"), said("please recite short lines guide your eyes"), said("hi im sam welcome the big", false)]);
+  assert.equal(next.line, 4, "the next phrase goes on from the new place");
+});
+
+// TOOLS-466 review: words moved from one old result into the one before, or put in front of one, and an
+// old phrase finished as its first part with the rest in a later event: still the old phrase.
+test("voice at the reading line: old words moved, put in front or finished in parts after a hand scroll never move the line", () => {
+  const two = [said("you answer not", false), said("recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), two).voice, 3, 3, two);
+  assert.equal(voiceStep(lines, moved, [said("you answer not recite"), said("short lines guide your eyes", false)]).line, -1, "a word moved into the result before");
+  assert.equal(voiceStep(lines, moved, [said("you answer not"), said("well recite short lines guide your eyes", false)]).line, -1, "a word put in front");
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const movedOne = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const first = voiceStep(lines, movedOne, [said("you answer not")]);
+  assert.equal(first.line, -1);
+  const rest = voiceStep(lines, first.voice, [said("you answer not"), said("recite short lines guide your eyes", false)]);
+  assert.equal(rest.line, -1, "the rest in a later event is still the old phrase");
+  const on = voiceStep(lines, rest.voice, [said("you answer not"), said("recite short lines guide your eyes hi im sam welcome the big", false)]);
+  assert.equal(on.line, 4, "the words behind it go on from the new place");
 });
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
