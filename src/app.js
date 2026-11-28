@@ -119,6 +119,7 @@ const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); }
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
 let recTimer = 0; // the timer's tick while OBS records
+let obsTold = ""; // the OBS link's state last read out ("on", or a trouble), so "connected" is read out once after each
 // The line under the Camera cues list: the words last read out, and the read-out still due.
 const layoutsSay = { said: "", timer: 0 };
 
@@ -1014,8 +1015,12 @@ function drawRecord() {
   obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
   obsPass.hidden = !obs.on;
   updateSettingsBtn();
-  // Read out once: connected (not when it comes back from a missed try), not found and the password troubles.
-  if (was !== state && ((state === "on" && was !== "reconnecting") || ["lost", "password", "wrong"].includes(state))) setStatus(`${name}.`);
+  // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
+  // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
+  if (was !== state) {
+    if (state === "off" || state === "connecting") obsTold = "";
+    if ((state === "on" && obsTold !== "on") || ["lost", "password", "wrong"].includes(state)) { obsTold = state; setStatus(`${name}.`); }
+  }
 
   if (recWrap.hidden === obs.on) { recWrap.hidden = !obs.on; setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
   const scene = sceneHere();
@@ -1135,6 +1140,8 @@ async function toggleTake() {
   }
   if (obs.state === "lost") { obs.retry(); return; }
   if (obs.state === "password" || obs.state === "wrong") { askObsPassword(); return; }
+  // Not on (also the moment after a reconnect while OBS's first answer is on its way): no new take, and
+  // a recording begun in OBS itself is not stopped from here until OBS has said it still records.
   if (!up) return;
   const scene = sceneHere();
   if (!scene) return;
