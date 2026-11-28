@@ -2492,8 +2492,8 @@ document.addEventListener("keydown", (e) => {
   const k = e.key;
   // Esc also closes the rail the mouse alone opened (focus elsewhere), until the mouse leaves and comes back.
   if (k === "Escape" && !recRail.hidden && recRail.matches(":hover") && !recRail.hasAttribute("data-shut") && !document.querySelector(":popover-open")) { recRail.dataset.shut = ""; return; }
-  // A focused slider keeps its arrow keys; every other shortcut still works.
-  if (e.target.matches?.("input[type=range]") && k.startsWith("Arrow")) return;
+  // A focused slider keeps its arrow keys, Home and End (they change it, never scroll the page); every other shortcut still works.
+  if (e.target.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
   // The focused reading line keeps its keys (arrows, Page Up/Down, Home, End).
   if (e.target.closest(".line-handle") && LINE_KEYS.includes(k)) return;
   // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.

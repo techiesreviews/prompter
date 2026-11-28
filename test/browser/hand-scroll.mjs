@@ -341,6 +341,29 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // Home or End on a Settings slider changes that setting, never scrolls the page: pressed during the voice's
+  // own move, the line being read still comes to the reading line.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => { document.querySelector("#settings").showPopover(); document.querySelector("#line-height").focus(); });
+      await page.evaluate(async (t) => {
+        const from = scrollY;
+        window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+      }, spoken(5));
+      await page.keyboard.press("End"); // before that move ends
+      assert.equal(await page.locator("#line-height").inputValue(), "200", "End moved the slider to its end");
+      await settle(page);
+      await page.waitForTimeout(700);
+      await settle(page);
+      assert.deepEqual([await atLine(page), await cur(page)], [LINES[6], LINES[6]], "End on a slider during the voice's move: the line being read comes to the reading line");
+      ok("Follow my voice: Home or End on a Settings slider during the voice's own move changes the setting and still brings the line being read to the reading line");
+    } finally { await context.close(); }
+  }
+
   // A wheel turn up at the very top scrolls nothing, so no scroll end comes: half a second on, the page
   // follows the voice again.
   {
