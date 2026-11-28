@@ -1995,16 +1995,22 @@ function voiceCatchUp() {
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
-// "scrollend", half a second after its last sign if none comes, never while the scrollbar is held) words
-// heard mark their line but do not move the page; then following goes on from the line at the reading line.
+// "scrollend", never while the scrollbar is held) words heard mark their line but do not move the page; then
+// following goes on from the line at the reading line. Where the browser says when a scroll ends and the
+// page did scroll, that end is waited for (a scrollbar the page hears no press on may be held still for a
+// while), with 10 s as a last resort; otherwise (no scroll came, as a wheel at the top) half a second after
+// the last sign.
 let handScrolling = false;
 let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
+let handMoved = false; // the page scrolled during this scroll by hand
 let handTimer = 0;
-function handScroll() {
+function handScroll(moved = false) {
   endVoiceMove();
+  if (!handScrolling) handMoved = false;
   handScrolling = true;
+  handMoved ||= moved;
   clearTimeout(handTimer);
-  handTimer = setTimeout(handEnd, 500);
+  handTimer = setTimeout(handEnd, SCROLLEND && handMoved ? 10000 : 500);
 }
 function handEnd() {
   clearTimeout(handTimer);
@@ -2353,7 +2359,7 @@ window.addEventListener("scroll", () => {
   scrollWas = window.scrollY;
   if (!voiceOn) return;
   if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
-  handScroll();
+  handScroll(true);
 }, { passive: true });
 // The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go:
 // its release, the window losing focus, or any sign that no button is held any more (a press elsewhere,
