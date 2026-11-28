@@ -284,6 +284,37 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // A word heard in the same moment the scrollbar is let go (before the next frame): it already follows on
+  // from the line at the reading line, never from the place the phrase began.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await say(page, "foxtrot meadows bloom", true); // a phrase begun at the old place
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        const down = { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 };
+        root.dispatchEvent(new PointerEvent("pointerdown", down));
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      await page.evaluate((t) => {
+        const root = document.documentElement;
+        root.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 }));
+        window.__speech.say(t, true); // the phrase goes on in the same moment
+      }, "foxtrot meadows bloom golf islands"); // from the old place, the next line
+      await settle(page);
+      assert.equal(await atLine(page), here, "a word heard as the scrollbar is let go does not pull the page back");
+      await say(page, "foxtrot meadows bloom golf islands"); // the phrase ends
+      await settle(page);
+      await goesOnFromHere(page, here, "words heard as the scrollbar is let go");
+      ok("Follow my voice: a word heard in the same moment the scrollbar is let go follows on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
   // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
   // button down, the window losing focus or a wheel turn lets go of it, and Follow my voice moves the
   // page again.

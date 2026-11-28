@@ -2122,6 +2122,64 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual([await c.locator(".ask-pill").isHidden(), await autoState()], [true, "true"], "gone quiet: no box, no pill, scrolling goes on");
     await cued.close();
     ok("the Producer's cues with Follow my voice: words heard while the box shows (split or not), and the rest of a phrase begun then, also when it comes late and split, are never followed, and following goes on after the first pause once the phrase has ended; voice turned on while a cue shows keeps auto-scroll off until voice goes off, and voice going off while it shows lets scrolling wait for the box; the box and pill hide by themselves two minutes after the last push, and auto-scroll goes on");
+
+    // A line read while Follow my voice's own move is still going waits for that move to end (TOOLS-466).
+    // When a cue box opens meanwhile, the page does not catch up under the box: it waits, and catches up
+    // once the box closes.
+    const CATCH = ["Alpha rivers cross the valley.", "Bravo mountains stand alone.", "Charlie forests hide small birds.", "Delta lakes reflect bright clouds.", "Echo canyons repeat every shout.", "Foxtrot meadows bloom each spring.", "Golf islands drift far away.", "Hotel bridges join both banks.", "India deserts burn at noon.", "Juliet glaciers carve deep grooves.", "Kilo volcanoes sleep for ages.", "Lima harbours shelter fishing boats."];
+    const catchSpoken = (n) => CATCH[n].toLowerCase().replace(/[^a-z ]/g, "");
+    const { token: catchToken } = await (await fetch(`${base}/api/agent-token`, { method: "POST" })).json();
+    const caught = await browser.newContext(DESKTOP);
+    await caught.addInitScript(SPEECH_STUB);
+    await caught.addInitScript(([t]) => { if (!localStorage.getItem("prompter-agent")) localStorage.setItem("prompter-agent", JSON.stringify({ token: t, createdAt: Date.now() })); }, [catchToken]);
+    const k = await caught.newPage();
+    watch(k, "catch-up under a cue");
+    await k.goto(await makeLink(`### **INTRO · 00:00**\n\n${CATCH.join("\n")}\n`, "lex", base));
+    await k.locator(".section").first().waitFor();
+    await k.evaluate(() => document.fonts.ready);
+    assert.equal((await agentRpc(catchToken, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } })).status, 200);
+    await k.waitForFunction(() => document.querySelector(".open-btn").dataset.dot === "on");
+    await viaSettings(k, ".voice");
+    await k.locator('[data-action="voice-ok"]').click();
+    await k.keyboard.press("Escape");
+    await k.mouse.move(683, 500);
+    // The spoken line that has reached the reading line, and until the page stops scrolling.
+    const catchAt = () => k.evaluate(() => {
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4)?.textContent ?? null;
+    });
+    const catchSettle = async () => {
+      for (let last = NaN, n = 0; n < 40; n++) {
+        await k.waitForTimeout(120);
+        const y = await k.evaluate(() => scrollY);
+        if (y === last) return;
+        last = y;
+      }
+    };
+    for (let i = 0; i <= 3; i++) await k.evaluate((t) => window.__speech.say(t), catchSpoken(i));
+    await k.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, CATCH[4]);
+    await catchSettle();
+    await agentCall(catchToken, "push_suggestions", { items: [{ kind: "point", text: "Name the one thing that matters." }] });
+    await k.locator(".ask-pill").waitFor();
+    await k.evaluate(async ([t, next]) => {
+      window.__speech.say(t); // Echo read: the voice moves on to Foxtrot...
+      await new Promise((r) => setTimeout(r, 60));
+      window.__speech.say(next); // ...and Foxtrot is read while that move still goes on
+      document.querySelector(".ask-pill").click(); // the cue box opens before the move ends
+    }, [catchSpoken(4), catchSpoken(5)]);
+    await k.locator(".ask-box").waitFor();
+    await catchSettle();
+    await k.waitForTimeout(2300); // past the voice's own move, also its 2 s fallback
+    await catchSettle();
+    assert.equal(await catchAt(), CATCH[5], "the cue box shows: the page does not catch up under it");
+    await k.mouse.click(12, 12); // a tap beside closes the box
+    await k.locator(".ask-box").waitFor({ state: "hidden" });
+    await catchSettle();
+    await k.waitForTimeout(300);
+    await catchSettle();
+    assert.deepEqual([await catchAt(), await k.locator(".cur").textContent()], [CATCH[6], CATCH[6]], "the box closed: the page catches up with the line read during the voice's own move");
+    await caught.close();
+    ok("Follow my voice: a line read while its own move is still going, when a cue box opens before that move ends, waits for the box and is brought to the reading line once it closes");
   }
 
   // ---- Links open at the point where they are talked about ----
