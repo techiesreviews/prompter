@@ -284,6 +284,51 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // A scrollbar the page hears no press on, held still for a while (the browser says the scroll has ended
+  // only once it is let go): words heard meanwhile never move the page.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => {
+        window.__holdEnd = true; // the thumb is still held: no scrollend yet
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      const heldAt = await page.evaluate(() => scrollY);
+      await page.waitForTimeout(900); // held still for well over half a second
+      await say(page, spoken(index(here)));
+      await say(page, spoken(index(here) + 1));
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar held still with no press heard: words heard do not move the page");
+      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
+      await goesOnFromHere(page, here, "the scrollbar held still with no press heard");
+      ok("Follow my voice: a scrollbar the page hears no press on, held still for a while, is not moved by words heard meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A wheel turn up at the very top scrolls nothing, so no scroll end comes: half a second on, the page
+  // follows the voice again.
+  {
+    const { context, page } = await start();
+    try {
+      assert.equal(await page.evaluate(() => scrollY), 0, "the script opens at the top");
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(800);
+      assert.equal(await page.evaluate(() => scrollY), 0, "a wheel up at the top scrolls nothing");
+      await say(page, spoken(0));
+      await say(page, spoken(1));
+      await marked(page, LINES[2], "reading the first lines marks the third");
+      await settle(page);
+      assert.equal(await atLine(page), LINES[2], "a wheel turn that scrolled nothing does not stop the page following the voice");
+      ok("Follow my voice: a wheel turn that scrolls nothing (at the top) does not stop the page following the voice");
+    } finally { await context.close(); }
+  }
+
   // A word heard in the same moment the scrollbar is let go (before the next frame): it already follows on
   // from the line at the reading line, never from the place the phrase began.
   {
