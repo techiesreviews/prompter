@@ -619,7 +619,9 @@ export async function run({ browser, base, mode, out }) {
     await tagIs(page, "OBS not found", 9000);
     await obsBack(since);
     obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1000 } : null);
-    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording", null, 16000);
+    await obsUntil(() => obs.requests("GetRecordStatus").length > 0, "the page is back and asks OBS how things are", 16000);
+    await tagIs(page, "Reconnecting to OBS…"); // while OBS's answer is on its way: never recording yet
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording", null, 4000);
     obs.answer = null;
     await page.waitForTimeout(300);
     const backSaid = await page.evaluate((n) => window.said.slice(n).filter((t) => t.startsWith("OBS link:")), saidFrom);
