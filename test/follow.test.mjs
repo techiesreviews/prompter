@@ -416,6 +416,20 @@ test("voice at the reading line: words the speech service moves between results 
   assert.equal(voiceStep(lines, moved, changed).line, 4, "a result begun after the scroll is followed in full");
 });
 
+// TOOLS-466 review: once the phrase heard at the scroll has finished, corrected, the words it had are
+// never looked for in a later phrase: read again from the new place, they are followed in full.
+test("voice at the reading line: a phrase finished with a correction after a hand scroll leaves the next phrase whole", () => {
+  // Reading line 8 aloud, still unfinished, when the reader scrolls back to line 7 to say it again.
+  const before = [said("one question keeps you focused"), said("you answer not recite"), said("short lines guide", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 7, 7, before);
+  assert.deepEqual(moved.skip, { from: 2, upTo: 3, words: ["short", "lines", "guide"] });
+  const corrected = [...before.slice(0, 2), said("short lines guided")];
+  const after = voiceStep(lines, moved, corrected);
+  assert.equal(after.line, -1, "the corrected old phrase is still not followed");
+  const again = [...corrected, said("you answer not recite short lines guide", false)];
+  assert.equal(voiceStep(lines, after.voice, again).line, 8, "the same words said again from the new place go on from there");
+});
+
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   for (const name of ["followWords", "heardLink", "followStart"]) {

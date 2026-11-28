@@ -274,17 +274,18 @@ export function voiceUnheld(results, hold) {
  * Each result's words, `all` (by its number), without those heard before the reader moved the place,
  * `skip` (voiceAt). The speech service sends an unfinished phrase again with every new word, may correct
  * it on the way, and may move words from one unfinished result into another, so the heard words are looked
- * for as one run over all the results from `skip.from`: where they still stand, they and any words put in
- * front of them were said at the old place, and only the words behind them count; where the service
- * changed them, none of the results there were at the move count, also once finished, and a result begun
- * after it is all new.
+ * for as one run over all the results from `skip.from`, starting in one of the results there were at the
+ * move: where they still stand, they and any words put in front of them were said at the old place, and only
+ * the words behind them count; where the service changed them, none of the results there were at the move
+ * count, also once finished, and a result begun after it is all new (the same words said again in it too).
  */
 function keptWords(all, skip) {
   if (!skip) return all;
   const { from, upTo, words: heard } = skip;
   const joined = all.slice(from).flat();
+  const old = all.slice(from, upTo).flat().length; // the run starts in a result there was at the move
   let cut = -1;
-  for (let at = 0; cut < 0 && at + heard.length <= joined.length; at++) {
+  for (let at = 0; cut < 0 && at < old && at + heard.length <= joined.length; at++) {
     if (heard.every((word, j) => joined[at + j] === word)) cut = at + heard.length;
   }
   return all.map((words, i) => {
