@@ -58,8 +58,8 @@ export async function run({ browser, base, out }) {
   };
 
   // A fresh tab with the script open and Follow my voice on, the mouse resting over the script.
-  const start = async () => {
-    const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const start = async ({ reducedMotion = "no-preference" } = {}) => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion });
     await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
     await context.addInitScript(SPEECH_STUB);
     const page = await context.newPage();
@@ -285,8 +285,7 @@ export async function run({ browser, base, out }) {
   }
 
   // A scrollbar the page hears no press on, held still for a while (the browser says the scroll has ended
-  // only once it is let go), also longer than 10 s: words heard meanwhile never move the page. Let go, the
-  // browser's scrollend may never reach the page either; the mouse moving with no button down ends it.
+  // only once it is let go): words heard meanwhile never move the page.
   {
     const { context, page } = await start();
     try {
@@ -301,15 +300,38 @@ export async function run({ browser, base, out }) {
       const here = await atLine(page);
       assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
       const heldAt = await page.evaluate(() => scrollY);
-      await page.waitForTimeout(10500); // held still for longer than 10 s
+      await page.waitForTimeout(900); // held still for well over half a second
       await say(page, spoken(index(here)));
       await say(page, spoken(index(here) + 1));
       await settle(page);
       assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar held still with no press heard: words heard do not move the page");
-      await page.evaluate(() => { window.__holdEnd = false; }); // let go, and no scrollend reaches the page
-      await page.mouse.move(700, 520);
+      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
       await goesOnFromHere(page, here, "the scrollbar held still with no press heard");
-      ok("Follow my voice: a scrollbar the page hears no press on, held still for over 10 s, is not moved by words heard meanwhile; let go, it goes on from the line at the reading line");
+      ok("Follow my voice: a scrollbar the page hears no press on, held still for a while, is not moved by words heard meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears neither a press nor a release for, and whose scrollend never reaches the page:
+  // the mouse moving with no button down ends the scroll by hand, and with no mouse at all, 10 s after the
+  // last scroll does. (A thumb held still that long cannot be told from one let go: the page goes on.)
+  for (const mouse of [true, false]) {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => {
+        document.addEventListener("scrollend", (e) => e.stopImmediatePropagation(), true); // never reaches the page
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      if (mouse) {
+        await page.waitForTimeout(700);
+        await page.mouse.move(700, 520); // let go, and the mouse moves on
+      } else await page.waitForTimeout(10500); // let go, the hand off the mouse
+      await goesOnFromHere(page, here, `a scrollbar let go with no scrollend (${mouse ? "the mouse moves" : "no mouse"})`);
+      ok(`Follow my voice: a scrollbar let go with no release and no scrollend heard goes on from the line at the reading line (${mouse ? "the mouse moves" : "no mouse, after 10 s"})`);
     } finally { await context.close(); }
   }
 
@@ -372,6 +394,31 @@ export async function run({ browser, base, out }) {
       assert.ok(early > before, "the next row is on its way to the reading line well before 2 s");
       assert.equal(early, await page.evaluate(() => scrollY), "the next row reached the reading line well before 2 s");
       ok("Follow my voice: in Paragraphs, a line read on the same row asks for no scroll and the next row comes at once");
+    } finally { await context.close(); }
+  }
+
+  // Reduced motion: the voice's own move is a jump, at the place before its scroll event comes. That jump is
+  // never taken for a scroll by hand, so the rest of the phrase still moves the page on.
+  {
+    const { context, page } = await start({ reducedMotion: "reduce" });
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(async ([one, two]) => {
+        window.__holdEnd = true; // the jump's scrollend comes late
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        const from = scrollY;
+        window.__speech.say(one, true); // Foxtrot heard, not finished: the page jumps to Golf
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+        for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r)); // its scroll event has come
+        window.__speech.say(two, true); // the same phrase goes on through Golf before the jump's scrollend
+        window.__holdEnd = false;
+        window.dispatchEvent(new Event("scrollend"));
+      }, [spoken(5), `${spoken(5)} ${spoken(6)}`]);
+      await marked(page, LINES[7], "the rest of the phrase marks the line after Golf");
+      await settle(page);
+      assert.equal(await atLine(page), LINES[7], "with reduced motion the voice's jump is not a scroll by hand: the page goes on");
+      ok("Follow my voice: with reduced motion its own jump is never taken for a scroll by hand");
     } finally { await context.close(); }
   }
 
