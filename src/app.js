@@ -1982,7 +1982,7 @@ function endVoiceMove() {
 }
 // The reader scrolls by hand (wheel, touch, keys, scrollbar; a section jump ends the move itself): the
 // voice's move is over, and until that scroll ends (its "scrollend", or 1 s if none comes) words heard
-// do not move the page; after it, following goes on from the line at the reading line.
+// mark their line but do not move the page; after it, following goes on from the line at the reading line.
 let handScrolling = false;
 let handTimer = 0;
 function handScroll() {
@@ -2084,11 +2084,11 @@ function onVoiceResult(e) {
   if (hold !== voiceHold) { voiceHold = hold; return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
-  if (handScrolling) return; // the reader is scrolling: these words wait, and the place comes from the scroll
   const { voice, line, link } = voiceStep(script.voiceLines, script.voice, results, { links: voiceLinkCandidates(), shownUrl: script.shownUrl });
   script.voice = voice;
   const cur = main.querySelector(".cur");
-  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line);
+  // While the reader scrolls, the line is marked but the page is not moved: the place comes from the scroll.
+  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line, !handScrolling);
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
