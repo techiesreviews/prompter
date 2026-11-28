@@ -511,7 +511,7 @@ export async function run({ browser, base, out }) {
   }
 
   // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
-  // button down, the window losing focus or a wheel turn lets go of it, and Follow my voice moves the
+  // button down, the window losing focus or a wheel turn (also over Settings) lets go of it, and Follow my voice moves the
   // page again.
   const letGo = {
     // A press on the script (already read, no link there), with no release or move heard either.
@@ -519,6 +519,13 @@ export async function run({ browser, base, out }) {
     "a mouse move with no button down": (page) => page.mouse.move(700, 500),
     "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
     "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await settle(page); await page.waitForTimeout(700); },
+    // Settings scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
+    "a wheel turn over the open Settings": (page) => page.evaluate(() => {
+      const pop = document.querySelector("#settings");
+      pop.showPopover();
+      pop.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40, buttons: 0 }));
+      pop.hidePopover();
+    }),
   };
   for (const [how, release] of Object.entries(letGo)) {
     const { context, page } = await start();
@@ -539,7 +546,7 @@ export async function run({ browser, base, out }) {
       await goesOnFromHere(page, here, `a press never let go, then ${how}`);
     } finally { await context.close(); }
   }
-  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn lets it go)");
+  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Settings, lets it go)");
 
   // A clicker (Page Up: the section before) while a phrase is still being heard.
   {
