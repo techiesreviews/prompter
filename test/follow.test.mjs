@@ -825,6 +825,18 @@ test("voice at the reading line: a link label finished before a hand scroll open
   const again = voiceStep(lines, quiet.voice, [...one, said("another"), said("annual report", false)], { links: report });
   assert.equal(again.link?.url, "https://report.test/", "said again after the scroll, it opens");
   assert.equal(voiceSession(moved).linkFrom, 0, "a new session numbers its results from 0 again");
+  // A label begun before the scroll and ended after it opens nothing either.
+  const half = [said("reading them looks stiff annual")];
+  const cut = voiceAt(voiceStep(lines, voiceStart(1), half).voice, 6, 6, half);
+  assert.equal(voiceStep(lines, cut, [...half, said("report", false)], { links: report }).link, null, "its first word came before the scroll");
+  assert.equal(voiceStep(lines, cut, [...half, said("report"), said("annual report", false)], { links: report }).link?.url, "https://report.test/");
+  // A second scroll in the same session leaves out what was finished before it too.
+  const twice = [...one, said("another")];
+  const later = [...twice, said("short lines annual report")];
+  const second = voiceStep(lines, voiceStep(lines, moved, twice).voice, later).voice;
+  const again2 = voiceAt(second, 2, 2, later);
+  assert.equal(again2.linkFrom, 3);
+  assert.equal(voiceStep(lines, again2, [...later, said("another")], { links: report }).link, null, "the label before the second scroll opens nothing");
 });
 
 // TOOLS-466 second look (PR #77): the speech service split the phrase heard at the scroll and dropped a
@@ -843,6 +855,11 @@ test("voice at the reading line: one old word split off with the word before it 
   const next = voiceStep(wf, done.voice, [said("today we check"), said("wordfence"), said("wordfence it blocks bad", false)], { links });
   assert.equal(next.line, 3, "new speech goes on from the new place");
   assert.equal(next.link?.url, "https://wordfence.test/", "and the label said again opens its link");
+  // The trade-off: a new phrase that starts with that word before the old phrase has ended loses only that
+  // word; the words after it are followed.
+  const on = voiceStep(wf, moved, [said("today we check"), said("wordfence it blocks bad", false)], { links });
+  assert.equal(on.line, 3, "the words after it move the line");
+  assert.equal(on.link, null, "the word taken as old opens nothing");
 });
 
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
