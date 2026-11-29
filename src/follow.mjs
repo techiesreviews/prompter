@@ -309,12 +309,11 @@ function oldEnd(all, skip) {
 /**
  * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of the rest
  * of them at its front, from where the results before it stop (`at`, heardUpTo, give or take a word): two or
- * more, or one right there or one heard word on (the service dropped the word before it), maybe after one
- * word the service put in front or corrected, or three or more
- * within two words of there after two such words; then on over single corrected, added or dropped words
- * while two or more match again behind them. Words match as following matches them (sameWord: a cut-off
- * word, or one letter off in a longer word). 0 when its front has none: heard words further on in it, also a common pair, are
- * new.
+ * more, maybe after one word the service put in front or corrected; or one right there or one heard word on
+ * (the service dropped the word before it); or three or more within two words of there after two such
+ * words; then on over single corrected, added or dropped words while two or more match again behind them.
+ * Words match as following matches them (sameWord: a cut-off word, or one letter off in a longer word).
+ * 0 when its front has none: heard words further on in it, also a common pair, are new.
  */
 function heardLead(result, words, at) {
   const run = (i, p) => {
@@ -464,7 +463,7 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   const was = voice.skip ?? null;
   let skip = skipLeft(was, results.length);
   let { follow, final, linkKey, linkAt } = voice;
-  const linkFrom = Math.min(voice.linkFrom ?? 0, results.length);
+  const linkFrom = voice.linkFrom ?? 0;
   const all = results.map((r) => speechWords(r.transcript));
   // The old phrase (oldEnd): its end is kept once it has finished, and a newer result taken for its rest
   // stays so, with the number of heard words that were still left then (`skip.rest`).
