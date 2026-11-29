@@ -855,11 +855,33 @@ test("voice at the reading line: one old word split off with the word before it 
   const next = voiceStep(wf, done.voice, [said("today we check"), said("wordfence"), said("wordfence it blocks bad", false)], { links });
   assert.equal(next.line, 3, "new speech goes on from the new place");
   assert.equal(next.link?.url, "https://wordfence.test/", "and the label said again opens its link");
-  // The trade-off: a new phrase that starts with that word before the old phrase has ended loses only that
-  // word; the words after it are followed.
+  // The trade-off: a new phrase that starts with that word before the old phrase has ended loses that word
+  // (and any more of its first words that go on with the old phrase); the words after them are followed.
   const on = voiceStep(wf, moved, [said("today we check"), said("wordfence it blocks bad", false)], { links });
   assert.equal(on.line, 3, "the words after it move the line");
   assert.equal(on.link, null, "the word taken as old opens nothing");
+});
+
+// TOOLS-466 review: one common word ("to") where the old phrase finished short is too little to take a new
+// phrase for its rest.
+test("voice at the reading line: a new phrase starting with a common word after the old one finished short is followed", () => {
+  const parts = ["Hi there friends.", "And then we go to the next part.", "Here is the plan.", "To begin with the next slide."].map(speechWords);
+  const one = [said("and then we go to the next part", false)];
+  const moved = voiceAt(voiceStep(parts, voiceStart(1), one).voice, 3, 3, one);
+  const step = voiceStep(parts, moved, [said("and then we go"), said("to begin with the next slide")]);
+  assert.equal(step.line, 3, "followed from the new place");
+  assert.equal(step.voice.follow.word, 6, "all of its words");
+});
+
+// TOOLS-466 review: a label in the phrase heard at the scroll, corrected by the service afterwards.
+test("voice at the reading line: a label in a phrase corrected after a hand scroll opens nothing", () => {
+  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
+  const one = [said("reading them looks stiff annual report", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(1), one).voice, 6, 6, one);
+  for (const final of [false, true]) {
+    const fixed = voiceStep(lines, moved, [said("reading those looks stiff annual report", final)], { links: report });
+    assert.equal(fixed.link, null, `corrected, ${final ? "final" : "unfinished"}: opens nothing`);
+  }
 });
 
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {

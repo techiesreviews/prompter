@@ -309,9 +309,10 @@ function oldEnd(all, skip) {
 /**
  * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of the rest
  * of them at its front, from where the results before it stop (`at`, heardUpTo, give or take a word): two or
- * more, maybe after one word the service put in front or corrected; or one right there or one heard word on
- * (the service dropped the word before it); or three or more within two words of there after two such
- * words; then on over single corrected, added or dropped words while two or more match again behind them.
+ * more, maybe after one word the service put in front or corrected; or one not common word right there or
+ * one heard word on (the service dropped the word before it); or three or more within two words of there
+ * after two such words; then on over single corrected, added or dropped words while two or more match
+ * again behind them.
  * Words match as following matches them (sameWord: a cut-off word, or one letter off in a longer word).
  * 0 when its front has none: heard words further on in it, also a common pair, are new.
  */
@@ -325,7 +326,8 @@ function heardLead(result, words, at) {
   for (let i = 0; i < Math.min(3, result.length); i++) {
     for (let p = Math.max(0, at - 1); p < (i === 2 ? Math.min(at + 3, words.length) : words.length); p++) {
       const k = run(i, p);
-      if (k < (i === 2 ? 3 : i === 0 && (p === at || p === at + 1) ? 1 : 2)) continue;
+      const one = i === 0 && (p === at || p === at + 1) && !commonWord(result[0]);
+      if (k < (i === 2 ? 3 : one ? 1 : 2)) continue;
       let e = i + k;
       let q = p + k;
       for (let gap; (gap = [[1, 1], [1, 0], [0, 1]].find(([de, dq]) => run(e + de, q + dq) >= 2)); ) {
