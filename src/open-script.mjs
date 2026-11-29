@@ -19,7 +19,8 @@ import { voiceStart } from "./follow.mjs";
  * - `ownShown`: the pages this script opened in a window of their own (sites that cut the main screen
  *   off), so none opens a second one by itself, and `ownUrl`, the last of them, marked as showing until
  *   the next page goes to the main screen;
- * - `voiceLines` (speechWords of each spoken line, by data-k) and `voice` (Follow my voice's state, see
+ * - `voiceLines` (speechWords of each spoken line, by data-k), `voiceSections` (the section number of each
+ *   spoken line, by data-k, so a jump into another section takes a longer run) and `voice` (Follow my voice's state, see
  *   voiceStart and voiceStep: where the voice is, the speech results already followed, the link the voice
  *   last opened by its label and the speech result it was heard in);
  * - `cues` (the camera cues by data-cue) and `cueAbove` (those above the reading line; null until the
@@ -44,6 +45,7 @@ export function scriptState({ text = "", saved = null, sections = [] } = {}) {
     ownShown: new Set(),
     ownUrl: "",
     voiceLines: [],
+    voiceSections: [],
     voice: voiceStart(-1),
     cues: [],
     cueAbove: null,
