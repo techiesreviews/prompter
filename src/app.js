@@ -1961,7 +1961,7 @@ function rowBoxes(el) {
 
 // Line height, paragraph spacing and layout: the row at the reading line stays there.
 // Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
-// does the line being read go to the reading line instead.
+// does the row of the next word to say go to the reading line instead.
 // `redraw`: change() draws the script again (Text only), so only a spoken line is kept, found again by its data-k.
 function keepPlace(change, { redraw = false } = {}) {
   // With no voice move in progress, keep what is under the reading line, as with Follow my voice off.
@@ -1983,6 +1983,12 @@ function keepPlace(change, { redraw = false } = {}) {
   const none = () => ({ top: top(), height: 0, letters: top(), spill: 0 });
   const before = rowsOf();
   const n = Math.max(0, before.findIndex((r) => r.top + r.height > y));
+  // The line being read with the row of its next word at the reading line: that row stays there, wherever
+  // the change wraps the word (the page never goes back to a row of the line already read).
+  const isRead = Boolean(cur) || keep === read; // (keep is found again after a redraw)
+  const nextWord = () => (isRead && voiceWord > 0 ? wordRange(keep, voiceWord) : null);
+  const rowOf = (rows, range) => (range ? rows.findIndex((r) => r.top + r.height > (range.getBoundingClientRect().top + range.getBoundingClientRect().bottom) / 2) : -1);
+  const onWord = !cur && rowOf(before, nextWord()) === n;
   const row = before[n] ?? none();
   const inside = row.height > 0 && y >= row.top && y <= row.top + row.height;
   const frac = inside ? (y - row.top) / row.height : 0;
@@ -1994,10 +2000,10 @@ function keepPlace(change, { redraw = false } = {}) {
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
   // ends there, so that scroll is the voice's own, never taken for the reader's.)
-  if (cur) aimVoice(reading.bring(cur));
+  if (cur) aimVoice(reading.bring(nextWord() || cur));
   else {
     const after = rowsOf();
-    const r = after[Math.min(n, after.length - 1)] ?? none();
+    const r = after[onWord ? Math.max(0, rowOf(after, nextWord())) : Math.min(n, after.length - 1)] ?? none();
     // Inside the row: the same share of it, kept clear of the letters of the rows next to it.
     const at = inside
       ? r.top + Math.min(Math.max(frac * r.height, r.spill + 1), r.height - r.spill - 1)

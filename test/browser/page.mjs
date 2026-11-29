@@ -1862,9 +1862,16 @@ export async function run({ browser, base, mode, dist, out }) {
   await v.waitForFunction(() => document.querySelector(".cur")?.textContent === "One question keeps you focused.");
   await v.evaluate(() => window.__speech.say("one question keeps you focused you"));
   await v.waitForFunction(() => document.querySelector(".cur")?.textContent === "You answer, not recite.");
-  // Changing the line height while the voice moves the page on: the line being read goes to the reading line.
-  const curAtLine = () => v.evaluate(() => [document.querySelector(".cur")?.textContent,
-    Math.abs(document.querySelector(".cur").getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top) < 12]);
+  // Changing the line height while the voice moves the page on: the row of the next word to say ("your",
+  // after "short lines guide") goes to the reading line (TOOLS-493; in Paragraphs the line may wrap there).
+  const curAtLine = () => v.evaluate(() => {
+    const cur = document.querySelector(".cur");
+    const text = cur.firstChild;
+    const r = document.createRange();
+    r.setStart(text, text.textContent.indexOf("your"));
+    r.setEnd(text, text.textContent.indexOf("your") + 4);
+    return [cur.textContent, Math.abs(r.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top) < 12];
+  });
   // The move to the next line starts (smooth scroll) in the same moment the line height changes.
   await v.evaluate(() => {
     window.__speech.say("you answer not recite short lines guide");
