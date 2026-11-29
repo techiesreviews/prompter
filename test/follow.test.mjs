@@ -735,6 +735,10 @@ test("voice at the reading line: a split-off rest stays left out when the front 
   assert.equal(split.line, -1);
   const fixed = voiceStep(four, split.voice, [said("we test the camera lights"), said("bright camera lights", false)]);
   assert.equal(fixed.line, -1, "the front finishing corrected moves nothing");
+  for (const final of [false, true]) {
+    const both = voiceStep(four, moved, [said("we test the camera lights"), said("bright camera lights", final)]);
+    assert.equal(both.line, -1, `corrected and split in one event, ${final ? "final" : "unfinished"}: moves nothing`);
+  }
   const done = voiceStep(four, fixed.voice, [said("we test the camera lights"), said("bright camera lights")]);
   assert.equal(done.line, -1, "the rest finishing moves nothing");
   const next = voiceStep(four, done.voice, [said("we test the camera lights"), said("bright camera lights"), said("then we start the show hi there", false)]);
@@ -765,7 +769,28 @@ test("voice at the reading line: a split-off rest finished short still ends the 
   const hi = voiceStep(lines, short.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome")]);
   assert.notEqual(hi.voice.skip?.end, undefined, "the old phrase has ended");
   const next = voiceStep(lines, hi.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome"), said("your eyes see the big idea", false)]);
-  assert.ok(next.line >= 4, "a new phrase starting with the old dropped words is followed");
+  assert.equal(next.line, 5, "a new phrase starting with the old dropped words is followed");
+});
+
+// TOOLS-466 review: a rest taken for the old phrase that the service shortens lets new words behind it through.
+test("voice at the reading line: new words behind a shortened split-off rest are followed", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 4, 4, one);
+  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
+  assert.equal(split.line, -1);
+  for (const final of [false, true]) {
+    const short = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines the big idea", final)]);
+    assert.equal(short.line, 5, `"the big idea" is followed, ${final ? "final" : "unfinished"}`);
+  }
+});
+
+// TOOLS-466 review: a finished rest and a finished new phrase in one event: the new phrase is followed whole.
+test("voice at the reading line: a finished rest and a new phrase in one event end the old phrase", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const r = voiceStep(lines, moved, [said("you answered not"), said("recite short lines"), said("well then so guide your eyes")]);
+  assert.equal(r.voice.skip.end, 2, "the old phrase ends after its rest");
+  assert.equal(r.line, 8, "the new phrase is followed whole");
 });
 
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
