@@ -227,6 +227,18 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let busy = false;
   let naming = null; // the take whose StartRecord is under way (OBS reads its name as it starts)
   let unsure = null; // a take whose StartRecord got no answer: OBS may be recording it, or begin it yet (the page reads it as `maybe`)
+  // The take starting here keeps the naming turn (see named) until OBS has begun it, gave it up or refused
+  // it, or it was called off: OBS reads the take's name only as the recording begins, so another tab's
+  // take name must not land before that. { name, free, armed }: `armed` once its StartRecord is on its way.
+  let holding = null;
+  function letGo(force = false) {
+    const h = holding;
+    if (!h || (!force && (!h.armed || naming === h.name || unsure === h.name))) return;
+    holding = null;
+    h.free();
+  }
+  const setNaming = (name) => { naming = name; letGo(); };
+  const setUnsure = (name) => { unsure = name; letGo(); };
   let unsureWait = 0; // the next look at whether OBS records that take
   let stopAsked = false; // a stop asked while the take was still starting
   let stopAskedAt = 0; // when it was asked
@@ -268,9 +280,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // (Web Locks: nothing stored), so a put-back read just before another tab's take name does not land on
   // it. A turn ends once its work is done and a take's name it sent has been answered by OBS (or the
   // connection went), even when the start gave up on it after the usual wait. `signal` gives up waiting for the
-  // turn (R calls the take off). Without Web Locks, or when the browser refuses them (site data blocked,
-  // a file:// copy), the work runs as before, without a turn.
-  function named(work, signal) {
+  // turn (R calls the take off). `hold`: after work that went well, the turn also waits for the promise it
+  // gives (a take's start: until OBS has begun that take). Without Web Locks, or when the browser refuses
+  // them (site data blocked, a file:// copy), the work runs as before, without a turn.
+  function named(work, signal, hold) {
     if (!locks) return Promise.resolve().then(work);
     return new Promise((done, fail) => {
       let ran = false;
@@ -278,7 +291,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         ran = true;
         const run = Promise.resolve().then(work);
         run.then(done, fail);
-        return run.then(() => renaming, () => renaming);
+        return run.then(async () => { await renaming; await hold?.(); }, () => renaming);
       };
       let asked;
       try { asked = locks.request(`prompter-obs-name ${url}`, signal ? { signal } : {}, turn); } catch (error) { asked = Promise.reject(error); }
@@ -305,16 +318,16 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     cancel(startedWait);
     cancel(unsureWait);
     cancel(checkWait);
-    naming = null;
+    setNaming(null);
     if (stopping) stopping.early = null; // a stop held for a take not begun yet: the next connect says whether OBS records
     stopAsked = false;
     if (!on) {
       stopEnded(false); // a stop still held is let go: turned off, the link leaves OBS as it is
-      unsure = null; // and a take whose start got no answer is given up
+      setUnsure(null); // and a take whose start got no answer is given up
       set({ state: "off", misses: 0, recording: false, pending: "", take: null, maybe: "", problem: "" });
       return;
     }
-    unsure = null;
+    setUnsure(null);
     set({ state: "connecting", misses: 0, maybe: "", problem: "" });
     connect();
   }
@@ -462,7 +475,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       // records in OBS itself): the take has ended, and that recording is left alone. The same for a
       // take OBS had not begun when its stop was asked (`early`); one OBS never began is called off.
       if (!status.outputActive || from > stopping.at + delays.newer) stopEnded(true);
-      else if (stopping.early) { naming = null; cancel(startedWait); stopBegun(false); }
+      else if (stopping.early) { setNaming(null); cancel(startedWait); stopBegun(false); }
       else sendStop();
     }
     if (link.starting) return; // a take begun since: its own answers tell
@@ -473,11 +486,11 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       if (naming) { watchStart(naming); return; }
       if (unsure) { watchUnsure(unsure); return; }
     }
-    naming = null;
+    setNaming(null);
     cancel(startedWait);
     cancel(unsureWait);
     const maybe = unsure;
-    unsure = null;
+    setUnsure(null);
     link.maybe = "";
     if (status.outputActive) {
       // A take whose start got no answer, and OBS records now: that is the take. Not when a stop was
@@ -506,17 +519,17 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         const took = link.pending || null;
         const take = naming ?? link.take ?? took ?? unsure;
         const found = take && take === unsure;
-        if (found) unsure = null;
+        if (found) setUnsure(null);
         set({ recording: true, pending: "", take, since: now(), ...(found ? { maybe: "" } : {}), ...(found || (take && take === took) ? { problem: "" } : {}) });
       }
       count(naming);
-      naming = null;
+      setNaming(null);
       cancel(startedWait);
       putBack();
       stopIfAsked();
       stopBegun(true);
     } else if (outputState === "OBS_WEBSOCKET_OUTPUT_STARTING") {
-      beginning = naming ?? (link.pending || null); // OBS is beginning this take (it may still give it up)
+      beginning = naming ?? (link.pending || null) ?? unsure; // OBS is beginning this take (it may still give it up)
       // OBS may make the take's file from here on, also when it gives the take up before its answer to
       // the start comes: counted now, before any end of the take, so the page never reuses its name.
       count(naming);
@@ -527,11 +540,15 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       const waits = !link.starting && !link.recording && link.pending && !stopping && !stopAsked;
       // The same for the take starting now, before OBS's answer to its start came: that late answer finds it over.
       const gaveUp = link.starting && naming && beginning === naming && !link.recording && !stopping;
-      const never = (waits && beginning === link.pending) || gaveUp;
+      // The same for a take whose start got no answer: OBS began it and gave it up, so it is over, and a
+      // recording OBS begins later (in OBS itself) is never taken for it.
+      const lost = !link.starting && unsure && beginning === unsure && !link.recording && !stopping;
+      const never = (waits && beginning === link.pending) || gaveUp || lost;
       if (waits && !never) return;
-      if (gaveUp) { link.pending = naming; naming = null; }
+      if (gaveUp) { link.pending = naming; setNaming(null); }
+      if (lost) { link.pending = unsure; link.maybe = ""; cancel(unsureWait); setUnsure(null); }
       // A late word about the take before must not undo a stop asked for the one starting now.
-      if (!link.starting) { naming = null; stopAsked = false; }
+      if (!link.starting) { setNaming(null); stopAsked = false; }
       cancel(startedWait);
       stopEnded(true);
       if (never && link.on) set({ problem: "start" });
@@ -546,13 +563,13 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     const held = stopping;
     stopping = null;
     // A stop held for a take OBS took and never began: that take no longer waits for OBS to begin.
-    if (held?.early && naming === held.early) { naming = null; cancel(startedWait); }
+    if (held?.early && naming === held.early) { setNaming(null); cancel(startedWait); }
     // A stop held for a take whose start got no answer: that take is the one over now. It was recorded only
     // when OBS took the stop (it recorded then); when OBS said it does not record, it is called off.
     if (stopped && held?.maybe && !link.take && unsure === held.maybe) {
       if (held.taken) link.take = unsure;
       else link.pending = unsure;
-      unsure = null;
+      setUnsure(null);
       link.maybe = "";
     }
     if (stopped) finish();
@@ -658,7 +675,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       try { status = await recordStatus(); } catch { /* slow to answer: asked again below */ }
       if (naming !== name) return;
       if (status?.outputActive) {
-        naming = null;
+        setNaming(null);
         if (!link.recording) set({ recording: true, pending: "", take: name, since: now() - (Number(status.outputDuration) || 0), problem: "" });
         putBack();
         stopIfAsked();
@@ -666,7 +683,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         return;
       }
       if (status && (stopAsked || stopping?.early === name)) {
-        naming = null;
+        setNaming(null);
         stopAsked = false;
         stopEnded(true);
         putBack();
@@ -787,7 +804,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       // The stop did not get through (the connection dropped, or OBS refused it): no take on top of it.
       if (link.recording || link.pending) throw new Error("OBS still records.");
       // A take before whose start got no answer is given up for this one: its name in OBS is replaced now.
-      if (unsure) { unsure = null; link.maybe = ""; cancel(unsureWait); }
+      if (unsure) { setUnsure(null); link.maybe = ""; cancel(unsureWait); }
       // No put-back from here until this take has started, and one still on its way to OBS lands first.
       // A stop (R again) calls the take off while it waits.
       setting = true;
@@ -805,17 +822,22 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       }
       if (stopAsked) throw new Error("Called off.");
       // In its turn: never between another tab's look at the name and its put-back. R calls it off meanwhile.
+      // The turn is kept until OBS has begun this take (or gave it up, refused or never answered it and it
+      // was given up, or it was called off), so no other tab's take name lands before OBS has read this one.
       const giveUp = new AbortController();
       wake = () => giveUp.abort();
+      letGo(true); // nothing of a take before holds a turn now
+      const begun = new Promise((free) => { holding = { name, free, armed: false }; });
       try {
         await named(() => {
           if (stopAsked) throw new Error("Called off.");
           sent = true;
           return rename(name);
-        }, giveUp.signal);
+        }, giveUp.signal, () => begun);
       } finally { wake = null; }
       if (stopAsked) throw new Error("Called off.");
-      naming = name;
+      if (holding?.name === name) holding.armed = true;
+      setNaming(name);
       setting = false;
       asked = true;
       await request("StartRecord");
@@ -840,7 +862,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       ok = true;
     } catch (error) {
       setting = false;
-      if (naming === name) naming = null;
+      if (naming === name) naming = null; // its turn goes below, unless the take is kept as unsure
       // OBS said it started before its answer was lost, or began and stopped it already (it stays over).
       if (link.take === name || lastEnded === name) { ok = true; if (lastEnded === name) { stopAsked = false; putBack(); } }
       else {
@@ -856,6 +878,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       }
     } finally {
       busy = false;
+      letGo(holding?.name === name && !holding.armed); // a start that never got as far as StartRecord gives its turn up
       set({ starting: "", calledOff: false });
     }
     // Not answered on a connection still up: ask OBS now whether it records that take, and again while
