@@ -1243,7 +1243,7 @@ export async function run({ browser, base, mode, out }) {
     obs.startLag = null; // OBS takes the start and does not begin it
     await rp.keyboard.press("r");
     await obsUntil(() => obs.requests("StartRecord").length === 1, "OBS takes the take's start");
-    await rp.waitForTimeout(300); // its answer is in: OBS took it and has not begun it
+    await until(rp, () => Boolean(localStorage.getItem("prompter-takes"))); // counted once OBS took the start: it has, and has not begun it
     obs.password = `${MADE_UP}-new`;
     await settings(rp);
     await rp.locator(".obs-password").fill(`${MADE_UP}-new`);
