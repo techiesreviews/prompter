@@ -1201,6 +1201,44 @@ test("a password typed again while a stop is held for a take OBS took and had no
   l.turn(false);
 });
 
+test("a password typed again while a stop is held for a take OBS had not begun, and OBS begins it during the reconnect: the held stop stops it, and the take is told only once", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, ended, recorded } = link(obs);
+  await until(() => l.state === "on");
+  obs.startLag = null; // OBS takes the start and has not begun the take
+  const one = takeName(sceneOf("3 · Retyped begun"), 1);
+  assert.equal(await l.start(one), true);
+  const stopped = l.stop(); // held until OBS has begun the take
+  l.turn(true, ""); // the password changed in Settings: the link starts over
+  obs.press(true); // OBS begins it right after the stop was asked
+  await until(() => l.state === "on");
+  await stopped;
+  await until(() => !obs.record.active && !l.stopping);
+  await sleep(2 * FAST.wait);
+  assert.equal(obs.requests("StopRecord").length, 1, "the stop asked goes to OBS once it records");
+  assert.deepEqual([l.recording, l.take, l.stopping], [false, null, false]);
+  assert.deepEqual([ended, recorded], [[one], [false]], "the take was told once, as called off");
+  l.turn(false);
+});
+
+test("without Web Locks the take's name is still asked for again before it goes to OBS, and the name given is the one recorded", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs, { Channel: null, locks: null });
+  await until(() => l.state === "on");
+  const scene = sceneOf("2 · No locks");
+  const asked = [];
+  assert.equal(await l.start(takeName(scene, 1), () => { asked.push(true); return takeName(scene, 2); }), true);
+  await until(() => obs.record.active);
+  assert.equal(asked.length, 1, "asked once");
+  const names = obs.requests("SetProfileParameter").map((r) => r.requestData.parameterValue).filter((v) => /take-/.test(v));
+  assert.deepEqual(names, [takeName(scene, 2)], "only the name given goes to OBS");
+  assert.match(obs.record.path, /scene-02-no-locks-take-02\.mkv$/);
+  await l.stop();
+  l.turn(false);
+});
+
 test("two tabs on the same scene pick take 1 together: when OBS took the first and it is called off, the second records a higher take", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());

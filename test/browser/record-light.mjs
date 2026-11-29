@@ -1224,6 +1224,41 @@ export async function run({ browser, base, mode, out }) {
     ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
   }
 
+  // A password typed again while OBS has taken a take's start and not begun it: the take is given up and read
+  // out as called off (the person's own change), never as OBS's failure; the next take has a new number.
+  obs = await startObsStandin({ port: 4455, password: MADE_UP });
+  const retype = await browser.newContext(DESKTOP);
+  await retype.addInitScript((pw) => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-obs-password", pw); }, MADE_UP);
+  const rp = await retype.newPage();
+  watch(rp);
+  try {
+    await open(rp);
+    await toSection(rp, 2);
+    await tagIs(rp, "S2 · T1");
+    await rp.evaluate(() => {
+      window.said = [];
+      const el = document.querySelector(".status");
+      new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    obs.startLag = null; // OBS takes the start and does not begin it
+    await rp.keyboard.press("r");
+    await obsUntil(() => obs.requests("StartRecord").length === 1, "OBS takes the take's start");
+    await rp.waitForTimeout(300); // its answer is in: OBS took it and has not begun it
+    obs.password = `${MADE_UP}-new`;
+    await settings(rp);
+    await rp.locator(".obs-password").fill(`${MADE_UP}-new`);
+    await rp.keyboard.press("Tab");
+    await closeSettings(rp);
+    await until(rp, () => window.said.some((t) => t.endsWith("Take called off.")));
+    await until(rp, () => document.querySelector(".big-toggle.obs").dataset.state === "on");
+    assert.ok(!(await rp.evaluate(() => window.said.some((t) => t.includes("OBS didn’t")))), "never read out as OBS's failure");
+    assert.equal(await rp.locator(".rec-light").getAttribute("aria-label"), "Record scene 2, take 2", "the next take has a new number: the take given up was counted");
+  } finally {
+    await retype.close();
+    await obs.stop();
+  }
+  ok("a password typed again while OBS has taken a take's start and not begun it: the take is read out as called off, never as OBS's failure, and the next take is take 2");
+
   // Two tabs of this browser (one device, one take book) on the same scene both show take 1. The first
   // tab's start is answered late, so R in the second tab comes before take 1 is counted; that take waits
   // for its turn at OBS's name. OBS takes the first start and does not begin it; R in the first tab calls

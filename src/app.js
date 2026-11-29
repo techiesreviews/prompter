@@ -1260,7 +1260,12 @@ function setObsOn(on) {
 // The password stays on this device, as typed; an empty box forgets it.
 function setObsPassword(value) {
   if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
-  if (obs.on) obs.turn(true, value);
+  if (!obs.on) return;
+  // A take OBS took and had not begun is given up as the link starts over: the person's own change, so read
+  // out as called off, never as OBS's failure.
+  const given = obs.take ? null : takeOf.get(obs.pending);
+  if (given) given.stop = true;
+  obs.turn(true, value);
 }
 
 function connected() { return mainWin && !mainWin.closed; }
