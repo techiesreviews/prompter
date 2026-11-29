@@ -455,6 +455,7 @@ function skipLeft(skip, count) {
  * result it starts in: the speech service can end a result in the middle of a label). That echo of
  * a label never opens its link again: only the label heard in a later result does, and only when the
  * main screen shows something else (heard while it is already there, its echo stays quiet too).
+ * Words heard before the reader moved the place (keptWords) count for neither lines nor labels.
  */
 export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } = {}) {
   const was = voice.skip ?? null;
@@ -482,8 +483,8 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
   let now = follow;
   for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i]);
   const line = now.moved ? now.line : -1;
-  // The words heard from result `i` to the newest.
-  const from = (i) => results.slice(i).map((r) => ` ${r.transcript}`).join("");
+  // The words heard from result `i` to the newest, without those heard before the reader moved the place.
+  const from = (i) => words.slice(i).map((w) => ` ${w.join(" ")}`).join("");
   const said = heardLink(links, from(Math.max(0, results.length - 3)));
   const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, skip }, line, link });
   if (!said) return next();

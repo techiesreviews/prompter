@@ -793,6 +793,22 @@ test("voice at the reading line: a finished rest and a new phrase in one event e
   assert.equal(r.line, 8, "the new phrase is followed whole");
 });
 
+// TOOLS-466 second look (PR #74): a link label heard before a hand scroll never opens its link after it.
+test("voice at the reading line: a link label heard before a hand scroll opens nothing until said again", () => {
+  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
+  const one = [said("reading them looks stiff annual report", false)];
+  const start = voiceStep(lines, voiceStart(1), one);
+  assert.equal(start.link, null, "no link there yet");
+  const moved = voiceAt(start.voice, 6, 6, one);
+  for (const final of [false, true]) {
+    const old = voiceStep(lines, moved, [said("reading them looks stiff annual report", final)], { links: report });
+    assert.equal(old.link, null, `the old words open nothing, ${final ? "final" : "unfinished"}`);
+  }
+  const again = voiceStep(lines, voiceStep(lines, moved, [said("reading them looks stiff annual report")], { links: report }).voice,
+    [said("reading them looks stiff annual report"), said("annual report", false)], { links: report });
+  assert.equal(again.link?.url, "https://report.test/", "said again, it opens");
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
