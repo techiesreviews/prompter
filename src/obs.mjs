@@ -336,7 +336,9 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       return;
     }
     setUnsure(null);
-    set({ state: "connecting", misses: 0, maybe: "", problem: "" });
+    // A take OBS took and had not begun is given up too (its name was let go above): a recording OBS
+    // reports after the reconnect is OBS's own, never that take. One OBS said it records stays.
+    set({ state: "connecting", misses: 0, pending: "", maybe: "", problem: "" });
     connect();
   }
 
@@ -788,9 +790,12 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
 
   /**
    * Start a take recorded under `name` (from takeName). Resolves true once OBS took it (or said it
-   * started). A stop asked meanwhile calls it off, or stops it once OBS says it started.
+   * started). A stop asked meanwhile calls it off, or stops it once OBS says it started. `fresh()`, when
+   * given, is asked in the naming turn for the name to use after all: another tab's take of the same
+   * scene may have been counted while this one waited for its turn, and its number must not be reused.
    */
-  async function start(name) {
+  async function start(first, fresh) {
+    let name = first;
     // While the take before is stopping, the next one may be asked for: it waits for that stop.
     if (link.state !== "on" || ((link.recording || link.pending) && !stopping) || busy) return false;
     busy = true;
@@ -839,6 +844,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       try {
         await named(async () => {
           if (stopAsked) throw new Error("Called off.");
+          // Picked again in the turn: another tab's take before was counted by now (once OBS took its start).
+          let again = null;
+          try { again = fresh?.(); } catch { /* the page's trouble: the name picked before stands */ }
+          if (again && again !== name) { name = again; h.name = again; set({ starting: again }); }
           // Read in the turn: another tab's take before has put OBS's own name back by now, in its own turn.
           const got = await request("GetProfileParameter", FILENAME);
           if (restoreTo === null) {

@@ -553,10 +553,20 @@ export async function run({ browser, base, mode, out }) {
       await page.keyboard.press(" ");
       await until(page, () => window.said.includes("Stopped scene 3, take 7."));
       assert.equal(await page.locator(".ask-box").isVisible(), true, "Space on the light does not close the cue box");
+      // The scene rail sits under the veil: Tab never lands in it while the box shows (forwards or back).
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.locator(".rec-light").focus();
+        for (let i = 0; i < 30; i++) {
+          await page.keyboard.press(key);
+          assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest(".rec-rail"))), false, `${key} never lands in the scene rail under the cue box's veil`);
+        }
+      }
       await page.evaluate(() => document.activeElement.blur());
       await page.keyboard.press("Escape"); // Skip: the box goes
       await page.locator(".ask-box").waitFor({ state: "hidden" });
-      ok("while the Producer's cue box shows, R still stops a take and records the next, a click on the light (above the veil) stops a take too, and so does Space on the light reached by keyboard; the box stays until Use or Skip");
+      assert.equal(await page.locator(".rec-rail").evaluate((r) => r.inert), false, "the rail takes focus again once the box has gone");
+      await page.mouse.move(683, 450); // off the light it clicked: its hover must not tint the dot read below
+      ok("while the Producer's cue box shows, R still stops a take and records the next, a click on the light (above the veil) stops a take too, and so does Space on the light reached by keyboard; Tab never lands in the scene rail under the veil; the box stays until Use or Skip");
     }
 
     // OBS does not answer a start on a connection still up: the take's name stays in OBS and the light
@@ -1213,6 +1223,45 @@ export async function run({ browser, base, mode, out }) {
     }
     ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
   }
+
+  // Two tabs of this browser (one device, one take book) on the same scene both show take 1. The first
+  // tab's start is answered late, so R in the second tab comes before take 1 is counted; that take waits
+  // for its turn at OBS's name. OBS takes the first start and does not begin it; R in the first tab calls
+  // it off. Take 1 was counted once OBS took its start, so the second tab records take 2.
+  obs = await startObsStandin({ port: 4455 });
+  const tabs = await browser.newContext(DESKTOP);
+  await tabs.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  const one = await tabs.newPage();
+  const two = await tabs.newPage();
+  watch(one);
+  watch(two);
+  try {
+    for (const p of [one, two]) {
+      await open(p);
+      await toSection(p, 2);
+      await tagIs(p, "S2 · T1");
+    }
+    obs.startLag = null; // OBS takes the start and does not begin it
+    obs.answer = (type) => (type === "StartRecord" ? { delay: 500 } : null);
+    await one.keyboard.press("r");
+    await obsUntil(() => obs.requests("StartRecord").length === 1, "OBS is asked to record the first tab's take");
+    await two.keyboard.press("r");
+    obs.answer = null;
+    await two.waitForTimeout(900);
+    assert.equal(obs.requests("StartRecord").length, 1, "the second tab's take waits while OBS may still begin the first");
+    obs.startLag = 20;
+    await one.keyboard.press("r"); // calls the first tab's take off
+    await obsUntil(() => obs.record.active, "OBS records the second tab's take", 6000);
+    assert.match(obs.record.path, /scene-02-second-part-take-02\.mkv$/, "the second tab records take 2: take 1 was counted when OBS took its start");
+    await until(two, () => document.querySelector(".rec-light").dataset.state === "recording");
+    assert.equal(await two.locator(".rec-light").getAttribute("aria-label"), "Recording scene 2, take 2. Stop", "its light says take 2");
+    await two.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "R stops it");
+  } finally {
+    await tabs.close();
+    await obs.stop();
+  }
+  ok("two tabs on the same scene: when the first tab's take 1 is called off after OBS took its start, the take the second tab asked for meanwhile records as take 2, never take 1 again");
 
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");

@@ -519,8 +519,9 @@ function drawAsk() {
     }
     askSaid = cur.text;
   } else askSaid = "";
-  // What the veil covers takes no focus or click while the box shows (Tab stays on the box and the control bar).
-  for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up")]) covered.inert = box;
+  // What the veil covers takes no focus or click while the box shows (Tab stays on the box, the control bar
+  // and the record light; the scene rail is under the veil).
+  for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up"), recRail]) covered.inert = box;
   if (box && !was) {
     hideHint(); // it sits above the dock and would cover the box's Skip and Use on a phone
     runAuto(); // the scrolling waits while the box shows; Play keeps showing whether auto-scroll is on
@@ -1152,10 +1153,21 @@ async function toggleTake() {
   const scene = sceneHere();
   if (!scene) return;
   const video = videoHere();
-  const take = nextTake(takesBook(), scene.base); // above every take of this folder, also from an older version of the script
-  const name = takeName(scene, take);
+  let take = nextTake(takesBook(), scene.base); // above every take of this folder, also from an older version of the script
+  let name = takeName(scene, take);
   takeOf.set(name, { say: sceneSay(scene), take, video, base: scene.base, counted: false });
-  const starting = obs.start(name);
+  // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
+  const again = () => {
+    const fresh = nextTake(takesBook(), scene.base);
+    if (fresh <= take) return name;
+    const t = takeOf.get(name);
+    takeOf.delete(name);
+    take = fresh;
+    name = takeName(scene, take);
+    if (t) takeOf.set(name, { ...t, take });
+    return name;
+  };
+  const starting = obs.start(name, again);
   if (obs.stopping && obs.starting === name) setStatus(`Take ${take} of ${sceneSay(scene)} starts once the take before has stopped.`);
   const started = await starting;
   const t = takeOf.get(name);

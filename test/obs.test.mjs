@@ -1160,6 +1160,59 @@ test("a password typed again while OBS has not answered a start gives that take 
   l.turn(false);
 });
 
+test("a password typed again after OBS took a start and before it began the take gives that take up: a recording after the reconnect is never taken for it", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, ended } = link(obs);
+  await until(() => l.state === "on");
+  obs.startLag = null; // OBS takes the start and has not begun the take
+  const one = takeName(sceneOf("3 · Retyped late"), 1);
+  assert.equal(await l.start(one), true);
+  assert.equal(l.pending, one);
+  l.turn(true, ""); // the password changed in Settings: the link starts over
+  assert.equal(l.pending, "", "the take OBS had not begun is given up at once");
+  obs.press(true); // OBS records after all (or someone pressed Start in OBS) while the link reconnects
+  await until(() => l.state === "on" && l.recording);
+  await sleep(2 * FAST.wait);
+  assert.deepEqual([l.pending, l.take, l.maybe], ["", null, ""], "the recording is OBS's own: the take given up never comes back");
+  assert.deepEqual(ended, [], "and it is never told as a take of this tab's that ended");
+  l.turn(false);
+});
+
+test("two tabs on the same scene pick take 1 together: when OBS took the first and it is called off, the second records a higher take", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  // One take book for both tabs, as the page's device storage is, counted when OBS may have recorded a take.
+  let book = readTakes(null);
+  const scene = sceneOf("2 · Same scene");
+  const video = "same-video";
+  const begun = (name) => { book = addTake(book, video, scene.base, Date.now(), Number(name.match(/take-(\d+)$/)[1])); };
+  const first = link(obs, { began: begun }).l;
+  const second = link(obs, { began: begun }).l;
+  await until(() => first.state === "on" && second.state === "on");
+  await sleep(150);
+  obs.startLag = null; // OBS takes the first start and does not begin it
+  const pick = () => takeName(scene, nextTake(book, scene.base));
+  const one = pick();
+  const two = pick();
+  assert.equal(one, two, "neither tab has counted a take yet: both pick take 1");
+  assert.equal(await first.start(one, pick), true, "OBS took the first start");
+  assert.equal(first.pending, one);
+  const waits = second.start(two, pick); // waits for its turn while OBS may still begin the first take
+  await sleep(100);
+  obs.startLag = 20;
+  assert.equal(await first.stop(), true, "R calls the first take off");
+  assert.equal(await waits, true);
+  await until(() => second.recording);
+  assert.match(obs.record.path, /scene-02-same-scene-take-02/, "the second tab records take 2: take 1 was counted once OBS took its start");
+  assert.equal(second.take, takeName(scene, 2));
+  assert.ok(!obs.requests("SetProfileParameter").some((d, i, all) => d.requestData.parameterValue === one && all.slice(0, i).some((e) => e.requestData.parameterValue === one)), "take 1's name went to OBS only once");
+  await second.stop();
+  await until(() => !obs.record.active && !second.recording);
+  first.turn(false);
+  second.turn(false);
+});
+
 test("a second tab connecting never puts OBS's own name back over a take the first tab is still starting", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
