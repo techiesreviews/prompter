@@ -228,8 +228,9 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let naming = null; // the take whose StartRecord is under way (OBS reads its name as it starts)
   let unsure = null; // a take whose StartRecord got no answer: OBS may be recording it, or begin it yet (the page reads it as `maybe`)
   // The take starting here keeps the naming turn (see named) until OBS has begun it, gave it up or refused
-  // it, or it was called off: OBS reads the take's name only as the recording begins, so another tab's
-  // take name must not land before that. { name, free, armed }: `armed` once its StartRecord is on its way.
+  // it, or it was called off or given up (one OBS took or never answered keeps it while it waits for OBS):
+  // OBS reads the take's name only as the recording begins, so another tab's take name must not land
+  // before that. { name, free, armed }: `armed` once its StartRecord is on its way.
   let holding = null;
   function letGo(force = false) {
     const h = holding;
@@ -829,7 +830,11 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       letGo(true); // nothing of a take before holds a turn now
       const begun = new Promise((free) => { holding = { name, free, armed: false }; });
       try {
-        await named(() => {
+        await named(async () => {
+          if (stopAsked) throw new Error("Called off.");
+          // Another tab's take (its name was in OBS) may have begun while this one waited for its turn:
+          // OBS refuses a start while it records, and this take's name must not go over that take's put-back.
+          if (link.recording || (isTakeName(got.parameterValue) && (await recordStatus()).outputActive)) throw new Error("OBS still records.");
           if (stopAsked) throw new Error("Called off.");
           sent = true;
           return rename(name);

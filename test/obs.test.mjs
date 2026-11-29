@@ -1434,8 +1434,8 @@ test("two tabs starting takes together: the second waits until OBS has begun the
   const second = link(obs);
   await until(() => first.l.state === "on" && second.l.state === "on");
   await sleep(150);
+  obs.record.format = "my own %CCYY"; // the person's own file name format
   obs.startLag = 250; // OBS takes the start at once and reads the name only as it begins, later
-  obs.answer = (type) => (type === "StartRecord" && obs.requests("StartRecord").length > 1 ? { ok: false, code: 500, comment: "Recording is already active." } : null);
   const one = takeName(sceneOf("1 · First tab"), 1);
   const two = takeName(sceneOf("2 · Second tab"), 1);
   const started = first.l.start(one);
@@ -1444,12 +1444,61 @@ test("two tabs starting takes together: the second waits until OBS has begun the
   assert.equal(await started, true);
   await until(() => obs.record.active, 4000);
   assert.match(obs.record.path, /scene-01-first-tab-take-01/, "the first take records under its own name");
-  assert.equal(await refused, false, "OBS records the first take: the second start is refused");
+  assert.equal(await refused, false, "OBS records the first take: the second start does not go");
   assert.equal(second.l.problem, "start");
   await until(() => first.l.recording);
   assert.equal(first.l.take, one);
+  await until(() => obs.record.format === "my own %CCYY");
+  await sleep(100);
+  assert.equal(obs.record.format, "my own %CCYY", "the person's own format goes back, and stays");
+  assert.ok(!obs.requests("SetProfileParameter").some((d) => d.requestData.parameterValue === two), "the second take's name never went over the recording");
   first.l.turn(false);
   second.l.turn(false);
+});
+
+test("a take still waiting for OBS keeps its turn: another tab's start waits until that take is over, then records under its own name", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const first = link(obs).l;
+  const second = link(obs).l;
+  await until(() => first.state === "on" && second.state === "on");
+  await sleep(150);
+  const names = (n) => obs.requests("SetProfileParameter").filter((d) => d.requestData.parameterValue === n).length;
+  // A start OBS never answers: the take may still begin, so its name stays and the turn is kept.
+  obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
+  obs.startLag = null;
+  const one = takeName(sceneOf("1 · Unanswered"), 1);
+  assert.equal(await first.start(one), false);
+  assert.equal(first.maybe, one);
+  obs.answer = null;
+  obs.startLag = 20;
+  const two = takeName(sceneOf("2 · Waits"), 1);
+  const waited = second.start(two);
+  await sleep(2 * FAST.wait);
+  assert.deepEqual([second.starting, names(two), obs.record.format], [two, 0, one], "the second tab waits; the first take's name stays in OBS");
+  obs.giveUp(); // OBS began the first take and gave it up: it is over, and the turn goes
+  assert.equal(await waited, true);
+  await until(() => second.recording);
+  assert.match(obs.record.path, /scene-02-waits-take-01/, "the second tab's take records under its own name");
+  assert.deepEqual([first.take, second.take], [null, two]);
+  await second.stop();
+  await until(() => !obs.record.active && !first.recording && !second.recording);
+  // A start OBS took and never began: the turn is kept until R calls that take off.
+  obs.startLag = null;
+  const three = takeName(sceneOf("1 · Unanswered"), 2);
+  assert.equal(await first.start(three), true);
+  assert.equal(first.pending, three);
+  const four = takeName(sceneOf("2 · Waits"), 2);
+  const after = second.start(four);
+  await sleep(100);
+  assert.deepEqual([second.starting, names(four)], [four, 0], "the second tab waits while OBS may still begin the first take");
+  obs.startLag = 20;
+  assert.equal(await first.stop(), true, "R calls the first take off");
+  assert.equal(await after, true);
+  await until(() => second.recording);
+  assert.match(obs.record.path, /scene-02-waits-take-02/);
+  first.turn(false);
+  second.turn(false);
 });
 
 test("R while a take is starting says so at once: the link shows the take is called off", async (t) => {
