@@ -690,6 +690,13 @@ test("voice at the reading line: a split-off rest growing word by word after a h
     const c = voiceStep(lines, b.voice, [said("you answered not"), said(grown), said("hi im sam welcome the big")]);
     assert.equal(c.line, 4, `new speech after "${grown}" goes on from the new place`);
   }
+  let step = moved;
+  for (const grown of ["recited", "recited shorter", "recited shorter lines", "recited shorter lines guide", "recited shorter lines guide your", "recited shorter lines guide your eyes"]) {
+    assert.equal(voiceStep(lines, moved, [said("you answered not"), said(grown, false)]).line, -1, `"${grown}" at once`);
+    const next = voiceStep(lines, step, [said("you answered not"), said(grown, false)]);
+    assert.equal(next.line, -1, `"${grown}" word by word`);
+    step = next.voice;
+  }
   const d = voiceStep(lines, moved, [said("you answered not"), said("hi im sam welcome the big")]);
   assert.equal(d.line, 4, "a finished new phrase still ends the old one");
 });
@@ -717,6 +724,21 @@ test("voice at the reading line: new words behind a split-off rest stay followed
     const more = voiceStep(five, split.voice, [said("look at"), said("the lights soft try a new angle now look at the light again", final)]);
     assert.ok(more.line >= 3, `the new words are followed past a repeated old pair, ${final ? "final" : "unfinished"}`);
   }
+});
+
+// TOOLS-466 review: a rest taken for the old phrase stays left out when the result before it finishes corrected.
+test("voice at the reading line: a split-off rest stays left out when the front finishes corrected", () => {
+  const four = ["We test the camera.", "Bright camera lights stay soft.", "Then we start the show.", "Hi there friends."].map(speechWords);
+  const one = [said("we test the camera bright camera lights", false)];
+  const moved = voiceAt(voiceStep(four, voiceStart(0), one).voice, 2, 2, one);
+  const split = voiceStep(four, moved, [said("we test the camera", false), said("bright camera lights", false)]);
+  assert.equal(split.line, -1);
+  const fixed = voiceStep(four, split.voice, [said("we test the camera lights"), said("bright camera lights", false)]);
+  assert.equal(fixed.line, -1, "the front finishing corrected moves nothing");
+  const done = voiceStep(four, fixed.voice, [said("we test the camera lights"), said("bright camera lights")]);
+  assert.equal(done.line, -1, "the rest finishing moves nothing");
+  const next = voiceStep(four, done.voice, [said("we test the camera lights"), said("bright camera lights"), said("then we start the show hi there", false)]);
+  assert.equal(next.line, 3, "new speech goes on from the new place");
 });
 
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
