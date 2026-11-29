@@ -1163,7 +1163,7 @@ test("a password typed again while OBS has not answered a start gives that take 
 test("a password typed again after OBS took a start and before it began the take gives that take up: a recording after the reconnect is never taken for it", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
-  const { l, ended } = link(obs);
+  const { l, ended, recorded } = link(obs);
   await until(() => l.state === "on");
   obs.startLag = null; // OBS takes the start and has not begun the take
   const one = takeName(sceneOf("3 · Retyped late"), 1);
@@ -1171,11 +1171,33 @@ test("a password typed again after OBS took a start and before it began the take
   assert.equal(l.pending, one);
   l.turn(true, ""); // the password changed in Settings: the link starts over
   assert.equal(l.pending, "", "the take OBS had not begun is given up at once");
+  assert.deepEqual([ended, recorded], [[one], [false]], "and told once as called off, so the page lets it go");
   obs.press(true); // OBS records after all (or someone pressed Start in OBS) while the link reconnects
   await until(() => l.state === "on" && l.recording);
   await sleep(2 * FAST.wait);
   assert.deepEqual([l.pending, l.take, l.maybe], ["", null, ""], "the recording is OBS's own: the take given up never comes back");
-  assert.deepEqual(ended, [], "and it is never told as a take of this tab's that ended");
+  assert.deepEqual([ended, recorded], [[one], [false]], "and it is never told again as a take of this tab's that ended");
+  l.turn(false);
+});
+
+test("a password typed again while a stop is held for a take OBS took and had not begun: that take is called off, told once, and the stop is let go", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, ended, recorded } = link(obs);
+  await until(() => l.state === "on");
+  obs.startLag = null; // OBS takes the start and has not begun the take
+  const one = takeName(sceneOf("3 · Retyped stop"), 1);
+  assert.equal(await l.start(one), true);
+  const stopped = l.stop(); // held until OBS has begun the take
+  assert.equal(l.stopping, true);
+  l.turn(true, ""); // the password changed in Settings: the link starts over
+  assert.deepEqual([ended, recorded], [[one], [false]], "the take is told once as called off");
+  await until(() => l.state === "on" && !l.stopping);
+  await stopped;
+  await sleep(2 * FAST.wait);
+  assert.deepEqual([l.recording, l.pending, l.take, l.stopping], [false, "", null, false]);
+  assert.deepEqual([ended, recorded], [[one], [false]], "and never again");
+  assert.equal(obs.requests("StopRecord").length, 0, "OBS never recorded, so no stop was sent");
   l.turn(false);
 });
 

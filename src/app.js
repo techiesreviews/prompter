@@ -591,8 +591,9 @@ function askKey(e) {
     // Space on a focused button of the control bar means auto-scroll, as it does without the box (the page's key
     // handler below): Play shows the change and the scrolling still waits for the box.
     if (k === " " && e.target.closest?.(".dock button")) return false;
-    // Space on the record light, its star or the scene rail, reached by keyboard, presses it as a button.
-    if (k === " " && e.target.closest?.(".rec, .rec-rail")) return true;
+    // Space on the record light or its star, reached by keyboard, presses it as a button (the scene rail is
+    // under the veil and takes no focus while the box shows).
+    if (k === " " && e.target.closest?.(".rec")) return true;
     if (k === "Enter") askUse();
   } else return true; // the page's own keys (digits, Space, size…) wait while the box shows; the browser's, like Tab, still work
   e.preventDefault();
