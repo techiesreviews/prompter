@@ -1213,10 +1213,30 @@ test("a browser that refuses Web Locks (site data blocked) still records takes",
   const refused = { request: () => Promise.reject(Object.assign(new Error("Access to the Locks API is denied in this context."), { name: "SecurityError" })) };
   const { l } = link(obs, { locks: refused });
   await until(() => l.state === "on");
+  obs.record.format = "my own %CCYY"; // the person's own file name format
   const one = takeName(sceneOf("1 · Blocked"), 1);
   assert.equal(await l.start(one), true, "the take starts");
   await until(() => obs.record.active);
   assert.match(obs.record.path, /scene-01-blocked-take-01/);
+  await until(() => obs.record.format === "my own %CCYY");
+  const told = obs.requests().map((d) => d.requestType).filter((x) => x !== "GetRecordStatus");
+  assert.deepEqual(told.slice(-2), ["GetProfileParameter", "SetProfileParameter"], "with no turns, the put-back looks first for another tab's take name");
+  l.turn(false);
+});
+
+test("without Web Locks (a file:// copy) a take records under its own name, and the person's own format goes back after a look", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs, { Channel: null, locks: null });
+  await until(() => l.state === "on");
+  obs.record.format = "my own %CCYY"; // the person's own file name format
+  const one = takeName(sceneOf("1 · No locks"), 1);
+  assert.equal(await l.start(one), true, "the take starts");
+  await until(() => obs.record.active);
+  assert.match(obs.record.path, /scene-01-no-locks-take-01/);
+  await until(() => obs.record.format === "my own %CCYY");
+  const told = obs.requests().map((d) => d.requestType).filter((x) => x !== "GetRecordStatus");
+  assert.deepEqual(told.slice(-2), ["GetProfileParameter", "SetProfileParameter"], "with no turns, the put-back looks first for another tab's take name");
   l.turn(false);
 });
 
