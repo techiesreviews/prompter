@@ -184,7 +184,7 @@ const LINKS = [
 
 test("voice step: each final result is followed once; interim words are tried and dropped", () => {
   const v0 = voiceStart(0);
-  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, skip: null });
+  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, skip: null, linkFrom: 0 });
   const first = voiceStep(lines, v0, [said("writing scripts takes too long"), said("reading them", false)]);
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
@@ -295,14 +295,14 @@ test("voice step: in a new session the remembered label reopens its link when an
 
 test("voice session: a new session counts its results from 0 and keeps the place and the link", () => {
   const v = { follow: { line: 4, word: 1, heard: [], moved: true }, final: 6, linkKey: "0:1", linkAt: 5 };
-  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, skip: null });
+  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, skip: null, linkFrom: 0 });
   assert.equal(v.final, 6, "not changed in place");
 });
 
 test("voice at the reading line: a new line starts there, the same line keeps the place in it", () => {
   const v = { follow: { line: 4, word: 2, heard: [{ w: "sam", used: true }], moved: true }, final: 2, linkKey: "0:0", linkAt: 1 };
   assert.equal(voiceAt(v, 4), v, "still on the followed line: unchanged");
-  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), skip: null });
+  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), skip: null, linkFrom: 2 }, "the results finished before the move open no link");
   assert.deepEqual(voiceAt(v, -1).follow, followStart(0), "before the first line counts as the first");
   assert.equal(voiceAt({ ...v, follow: followStart(0) }, -1).follow.line, 0);
   // Several lines on the row at the reading line (TOOLS-486): the followed one among them stays.
@@ -807,6 +807,42 @@ test("voice at the reading line: a link label heard before a hand scroll opens n
   const again = voiceStep(lines, voiceStep(lines, moved, [said("reading them looks stiff annual report")], { links: report }).voice,
     [said("reading them looks stiff annual report"), said("annual report", false)], { links: report });
   assert.equal(again.link?.url, "https://report.test/", "said again, it opens");
+});
+
+// TOOLS-466 second look (PR #77): a label finished before the hand scroll was still among the last three
+// results, so any new word after the scroll opened its link.
+test("voice at the reading line: a link label finished before a hand scroll opens nothing after it", () => {
+  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
+  const one = [said("reading them looks stiff annual report")];
+  const start = voiceStep(lines, voiceStart(1), one);
+  assert.equal(start.link, null, "no link there yet");
+  const moved = voiceAt(start.voice, 6, 6, one);
+  for (const final of [false, true]) {
+    const other = voiceStep(lines, moved, [...one, said("another", final)], { links: report });
+    assert.equal(other.link, null, `a new word after the scroll opens nothing, ${final ? "final" : "unfinished"}`);
+  }
+  const quiet = voiceStep(lines, moved, [...one, said("another")], { links: report });
+  const again = voiceStep(lines, quiet.voice, [...one, said("another"), said("annual report", false)], { links: report });
+  assert.equal(again.link?.url, "https://report.test/", "said again after the scroll, it opens");
+  assert.equal(voiceSession(moved).linkFrom, 0, "a new session numbers its results from 0 again");
+});
+
+// TOOLS-466 second look (PR #77): the speech service split the phrase heard at the scroll and dropped a
+// word before its last one ("today we check the wordfence" into "today we check" and "wordfence").
+test("voice at the reading line: one old word split off with the word before it dropped never moves the line or opens a link", () => {
+  const wf = ["Today we check the wordfence.", "Then a short break.", "Wordfence.", "It blocks bad logins."].map(speechWords);
+  const links = [{ key: "s:2", label: "Wordfence", url: "https://wordfence.test/" }];
+  const one = [said("today we check the wordfence", false)];
+  const moved = voiceAt(voiceStep(wf, voiceStart(0), one).voice, 2, 2, one);
+  for (const final of [false, true]) {
+    const split = voiceStep(wf, moved, [said("today we check"), said("wordfence", final)], { links });
+    assert.equal(split.line, -1, `the old word moves nothing, ${final ? "final" : "unfinished"}`);
+    assert.equal(split.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
+  }
+  const done = voiceStep(wf, moved, [said("today we check"), said("wordfence")], { links });
+  const next = voiceStep(wf, done.voice, [said("today we check"), said("wordfence"), said("wordfence it blocks bad", false)], { links });
+  assert.equal(next.line, 3, "new speech goes on from the new place");
+  assert.equal(next.link?.url, "https://wordfence.test/", "and the label said again opens its link");
 });
 
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
