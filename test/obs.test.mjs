@@ -188,10 +188,10 @@ test("OBS without a password: a take sets the name, records, gives OBS its own n
   await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
   assert.ok(l.since > 0, "the timer has a start");
   // The order OBS was told: its name read once on connecting (none of ours left there), then read again,
-  // the take's set, record, a look that the name is still the take's (not another tab's), its own put back.
+  // the take's set, record, its own put back (still in the take's turn, so no other tab's name can be there).
   const sets = obs.requests("SetProfileParameter").map((d) => d.requestData.parameterValue);
   assert.deepEqual(sets, [name, "%CCYY-%MM-%DD %hh-%mm-%ss"]);
-  assert.deepEqual(obs.requests().map((d) => d.requestType).filter((x) => x !== "GetRecordStatus"), ["GetProfileParameter", "GetProfileParameter", "SetProfileParameter", "StartRecord", "GetProfileParameter", "SetProfileParameter"]);
+  assert.deepEqual(obs.requests().map((d) => d.requestType).filter((x) => x !== "GetRecordStatus"), ["GetProfileParameter", "GetProfileParameter", "SetProfileParameter", "StartRecord", "SetProfileParameter"]);
   assert.equal(obs.seen.find((m) => m.op === 1).d.eventSubscriptions & 64, 64, "it hears OBS's recording events");
   assert.equal(await l.start(name), false, "a second start while recording does nothing");
   obs.stopLag = 200;
@@ -1463,7 +1463,13 @@ test("a take still waiting for OBS keeps its turn: another tab's start waits unt
   const second = link(obs).l;
   await until(() => first.state === "on" && second.state === "on");
   await sleep(150);
+  obs.record.format = "my own %CCYY"; // the person's own file name format
   const names = (n) => obs.requests("SetProfileParameter").filter((d) => d.requestData.parameterValue === n).length;
+  const ownBack = async (why) => {
+    await until(() => obs.record.format === "my own %CCYY");
+    await sleep(100);
+    assert.equal(obs.record.format, "my own %CCYY", why);
+  };
   // A start OBS never answers: the take may still begin, so its name stays and the turn is kept.
   obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
   obs.startLag = null;
@@ -1483,6 +1489,7 @@ test("a take still waiting for OBS keeps its turn: another tab's start waits unt
   assert.deepEqual([first.take, second.take], [null, two]);
   await second.stop();
   await until(() => !obs.record.active && !first.recording && !second.recording);
+  await ownBack("the person's own format goes back after the second take, though the first take's name was in OBS as it waited");
   // A start OBS took and never began: the turn is kept until R calls that take off.
   obs.startLag = null;
   const three = takeName(sceneOf("1 · Unanswered"), 2);
@@ -1497,6 +1504,42 @@ test("a take still waiting for OBS keeps its turn: another tab's start waits unt
   assert.equal(await after, true);
   await until(() => second.recording);
   assert.match(obs.record.path, /scene-02-waits-take-02/);
+  await second.stop();
+  await until(() => !obs.record.active && !second.recording);
+  await ownBack("the person's own format goes back after a take called off while another tab waited");
+  first.turn(false);
+  second.turn(false);
+});
+
+test("two tabs starting takes together, and OBS refuses the first: the second records under its own name at once, and the person's own format goes back", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const first = link(obs).l;
+  const second = link(obs).l;
+  await until(() => first.state === "on" && second.state === "on");
+  await sleep(150);
+  obs.record.format = "my own %CCYY"; // the person's own file name format
+  obs.startLag = 20;
+  let starts = 0;
+  // OBS refuses the first start, and only after the second tab has asked for its turn.
+  obs.answer = (type) => (type === "StartRecord" && starts++ === 0 ? { ok: false, code: 500, comment: "No output.", late: 200 } : null);
+  const one = takeName(sceneOf("1 · First tab"), 1);
+  const two = takeName(sceneOf("2 · Second tab"), 1);
+  const started = first.start(one);
+  await until(() => obs.requests("StartRecord").length === 1);
+  const after = second.start(two);
+  assert.equal(await started, false);
+  assert.equal(first.problem, "start");
+  const at = Date.now();
+  assert.equal(await after, true, "the refused start lets its turn go");
+  assert.ok(Date.now() - at < FAST.wait, "at once, not after a wait");
+  await until(() => second.recording);
+  assert.match(obs.record.path, /scene-02-second-tab-take-01/, "the second take records under its own name");
+  await second.stop();
+  await until(() => !obs.record.active && !second.recording);
+  await until(() => obs.record.format === "my own %CCYY");
+  await sleep(100);
+  assert.equal(obs.record.format, "my own %CCYY", "the person's own format goes back, though the refused take's name was in OBS as the second tab waited");
   first.turn(false);
   second.turn(false);
 });

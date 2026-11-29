@@ -230,12 +230,14 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // The take starting here keeps the naming turn (see named) until OBS has begun it, gave it up or refused
   // it, or it was called off or given up (one OBS took or never answered keeps it while it waits for OBS):
   // OBS reads the take's name only as the recording begins, so another tab's take name must not land
-  // before that. { name, free, armed }: `armed` once its StartRecord is on its way.
+  // before that. Once let go, the take's put-back of OBS's own name runs still in that turn, so another
+  // tab's start waiting for it reads OBS's own name, not this take's. { name, free, armed, freed, done }:
+  // `armed` once its StartRecord is on its way, `freed` once let go, `done` once the turn is over.
   let holding = null;
   function letGo(force = false) {
     const h = holding;
-    if (!h || (!force && (!h.armed || naming === h.name || unsure === h.name))) return;
-    holding = null;
+    if (!h || h.freed || (!force && (!h.armed || naming === h.name || unsure === h.name))) return;
+    h.freed = true;
     h.free();
   }
   const setNaming = (name) => { naming = name; letGo(); };
@@ -285,7 +287,11 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // gives (a take's start: until OBS has begun that take). Without Web Locks, or when the browser refuses
   // them (site data blocked, a file:// copy), the work runs as before, without a turn.
   function named(work, signal, hold) {
-    if (!locks) return Promise.resolve().then(work);
+    if (!locks) {
+      const run = Promise.resolve().then(work);
+      run.then(() => hold?.(), () => {});
+      return run;
+    }
     return new Promise((done, fail) => {
       let ran = false;
       const turn = () => {
@@ -755,7 +761,9 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // goes): one OBS is slow to answer may still do it, and a next take's name waits for it.
   // It takes its turn with the other tabs' take names (`named`), and leaves alone a take name another tab
   // has set meanwhile: that tab puts OBS's own name back once its take has started. `inTurn`: already in one.
+  // While a take here holds its turn, its put-back runs in that turn (see holding), so none is begun here.
   function putBack(inTurn = false) {
+    if (!inTurn && holding) return holding.done;
     if (restoreTo === null || naming || unsure || setting) return Promise.resolve();
     restoring ??= (async () => {
       if (renaming) await renaming; // a take's name OBS is slow with lands first
@@ -815,30 +823,42 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         wake = null;
       }
       if (stopAsked) throw new Error("Called off.");
-      const got = await request("GetProfileParameter", FILENAME);
-      if (restoreTo === null) {
-        mine = true;
-        const own = got.parameterValue;
-        restoreTo = own && !isTakeName(own) ? own : (got.defaultParameterValue && !isTakeName(got.defaultParameterValue) ? got.defaultParameterValue : OBS_FORMAT);
-      }
-      if (stopAsked) throw new Error("Called off.");
       // In its turn: never between another tab's look at the name and its put-back. R calls it off meanwhile.
       // The turn is kept until OBS has begun this take (or gave it up, refused or never answered it and it
-      // was given up, or it was called off), so no other tab's take name lands before OBS has read this one.
+      // was given up, or it was called off), and this take's put-back runs still in it, so no other tab's
+      // take name lands before OBS has read this one, and the next tab reads OBS's own name again.
       const giveUp = new AbortController();
       wake = () => giveUp.abort();
       letGo(true); // nothing of a take before holds a turn now
-      const begun = new Promise((free) => { holding = { name, free, armed: false }; });
+      let over;
+      const h = { name, free: null, armed: false, freed: false, done: new Promise((resolve) => { over = resolve; }) };
+      const begun = new Promise((free) => { h.free = free; });
+      holding = h;
+      const drop = () => { if (holding === h) holding = null; over(); };
       try {
         await named(async () => {
           if (stopAsked) throw new Error("Called off.");
-          // Another tab's take (its name was in OBS) may have begun while this one waited for its turn:
-          // OBS refuses a start while it records, and this take's name must not go over that take's put-back.
+          // Read in the turn: another tab's take before has put OBS's own name back by now, in its own turn.
+          const got = await request("GetProfileParameter", FILENAME);
+          if (restoreTo === null) {
+            mine = true;
+            const own = got.parameterValue;
+            restoreTo = own && !isTakeName(own) ? own : (got.defaultParameterValue && !isTakeName(got.defaultParameterValue) ? got.defaultParameterValue : OBS_FORMAT);
+          }
+          // Another tab's take may have begun while this one waited for its turn (its name is still in OBS
+          // when its put-back did not get through): OBS refuses a start while it records, and this take's
+          // name must not go over that take's put-back.
           if (link.recording || (isTakeName(got.parameterValue) && (await recordStatus()).outputActive)) throw new Error("OBS still records.");
           if (stopAsked) throw new Error("Called off.");
           sent = true;
           return rename(name);
-        }, giveUp.signal, () => begun);
+        }, giveUp.signal, async () => {
+          await begun;
+          try { await putBack(true); } finally { drop(); }
+        });
+      } catch (error) {
+        drop(); // its turn never got as far as the take's name: nothing held
+        throw error;
       } finally { wake = null; }
       if (stopAsked) throw new Error("Called off.");
       if (holding?.name === name) holding.armed = true;
