@@ -199,7 +199,8 @@ export function obsAfterMiss(state, misses) {
  * took, as OBS answers a start before the recording begins and may then not begin at all (a folder it
  * cannot write to, a warning it shows instead). `pending` is the name of a take whose start OBS took and
  * that OBS has not said it began ("" otherwise; `problem` says "start" once OBS, asked after the usual
- * wait, still does not record it; a stop calls it off),
+ * wait, still does not record it; a stop calls it off, and the link starting over (turned off or on, or a
+ * password typed again) gives it up),
  * `stopping` that a stop was asked and OBS has not yet said it stopped (it is kept through a dropped
  * connection and sent again once OBS is back), `take` the take's name when the recording is a take started here (null for one started in OBS
  * itself), `maybe` the name of a take whose start got no answer, so OBS may be recording it though
@@ -336,8 +337,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       return;
     }
     setUnsure(null);
-    // A take OBS took and had not begun is given up too (its name was let go above): a recording OBS
-    // reports after the reconnect is OBS's own, never that take. One OBS said it records stays.
+    // A take OBS took and had not begun is given up too (its name was let go above), and told once as
+    // called off: a recording OBS reports after the reconnect is OBS's own, never that take. A stop held
+    // for it stays until the reconnect says whether OBS records. One OBS said it records stays.
+    if (link.pending && !link.take) finish();
     set({ state: "connecting", misses: 0, pending: "", maybe: "", problem: "" });
     connect();
   }
