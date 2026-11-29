@@ -694,6 +694,31 @@ test("voice at the reading line: a split-off rest growing word by word after a h
   assert.equal(d.line, 4, "a finished new phrase still ends the old one");
 });
 
+// TOOLS-466 review: a rest taken for the old phrase keeps its size, whatever the service corrects in it.
+test("voice at the reading line: a split-off rest corrected at its end after a hand scroll never moves the line", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 8, 8, one);
+  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
+  assert.equal(split.line, -1);
+  for (const final of [false, true]) {
+    const fixed = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines guided your eye", final)]);
+    assert.equal(fixed.line, -1, `corrected at its end, ${final ? "final" : "unfinished"}: stays`);
+  }
+});
+
+// TOOLS-466 review: new words behind a rest taken for the old phrase stay followed, a pair said again in them too.
+test("voice at the reading line: new words behind a split-off rest stay followed when they repeat an old pair", () => {
+  const five = ["Look at the light soft.", "Then a pause here.", "Try a new angle now.", "Look at the light again.", "The end comes soon."].map(speechWords);
+  const one = [said("look at the light soft", false)];
+  const moved = voiceAt(voiceStep(five, voiceStart(0), one).voice, 2, 2, one);
+  const split = voiceStep(five, moved, [said("look at"), said("the light soft", false)]);
+  assert.equal(split.line, -1);
+  for (const final of [false, true]) {
+    const more = voiceStep(five, split.voice, [said("look at"), said("the lights soft try a new angle now look at the light again", final)]);
+    assert.ok(more.line >= 3, `the new words are followed past a repeated old pair, ${final ? "final" : "unfinished"}`);
+  }
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);

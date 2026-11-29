@@ -352,11 +352,11 @@ function heardUpTo(done, words) {
 }
 
 /**
- * Where the last run of two or more of the heard words, `words`, ends in `result`; 0 when none (corrected
- * to words the old phrase never had in a row, it is new).
+ * Where the last run of two or more of the heard words, `words`, ends in `result` within its first `limit`
+ * words; 0 when none (corrected to words the old phrase never had in a row, it is new).
  */
-function lastRunEnd(result, words) {
-  for (let i = result.length - 2; i >= 0; i--) {
+function lastRunEnd(result, words, limit = result.length) {
+  for (let i = Math.min(result.length, limit) - 2; i >= 0; i--) {
     for (let p = 0; p + 1 < words.length; p++) {
       if (result[i] === words[p] && result[i + 1] === words[p + 1]) return i + 2;
     }
@@ -374,8 +374,9 @@ function lastRunEnd(result, words) {
  * count. Otherwise each of those results is looked at on its own, the same way: where the service changed
  * its words, none of it counts, also once finished. In a result begun after the move, the words up to the
  * end of the heard words it has (heardLead) do not count; in one already taken for the rest of the old
- * phrase, which the service may correct anywhere since, nor do those up to its last two or more heard words
- * in a row, when that is further.
+ * phrase, which the service may correct anywhere since, nor do as many words as the heard words still left
+ * after the results before it, or those up to the last two or more of those left in a row near there, when
+ * that is further (new words said behind it count, also a pair said again in them).
  */
 function keptWords(all, skip) {
   if (!skip) return all;
@@ -386,8 +387,11 @@ function keptWords(all, skip) {
   return all.map((result, i) => {
     if (i < from || i >= end) return result;
     if (i >= upTo && cut < 0) {
-      const lead = heardLead(result, heard.flat(), heardUpTo(all.slice(from, i).flat(), heard.flat()));
-      return result.slice(i >= (skip.joined ?? 0) ? lead : Math.max(lead, lastRunEnd(result, heard.flat())));
+      const at = heardUpTo(all.slice(from, i).flat(), heard.flat());
+      const lead = heardLead(result, heard.flat(), at);
+      if (i >= (skip.joined ?? 0)) return result.slice(lead);
+      const rest = heard.flat().length - at;
+      return result.slice(Math.max(lead, Math.min(rest, result.length), lastRunEnd(result, heard.flat().slice(at), rest + 2)));
     }
     if (cut < 0) {
       if (!heard[i - from].length) return result;
