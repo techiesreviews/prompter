@@ -681,6 +681,53 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // Within a line the page never goes back, also when settings change twice in the voice's own move after the
+  // speech service's final result kept fewer words than the guess the move was going to.
+  {
+    const long = "Amber beacons guide weary sailors past jagged reefs while copper gulls circle above silent harbours, "
+      + "violet sunsets paint distant cliffs, crimson kites dance over sandy dunes, emerald waves crash against ancient piers, "
+      + "golden lanterns flicker beside quiet taverns and patient fishermen mend tangled nets before dawn arrives.";
+    const words = long.replace(/[^A-Za-z ]/g, "").split(" ");
+    const script = `### **INTRO · 00:00**\n\nAlpha rivers cross the valley.\n\n${long}\n\nOmega bells ring softly tonight.\n`;
+    const { context, page } = await start({ script, sections: 1 });
+    try {
+      const wordFromLine = (w) => page.evaluate((word) => {
+        const t = document.querySelector(".cur").firstChild;
+        const i = t.textContent.indexOf(word);
+        const r = document.createRange();
+        r.setStart(t, i);
+        r.setEnd(t, i + word.length);
+        const box = r.getBoundingClientRect();
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        return { top: box.top - y, bottom: box.bottom - y };
+      }, w);
+      await say(page, "alpha rivers cross the valley");
+      await marked(page, long, "the long line is the one being read");
+      const n = words.length - 4;
+      await say(page, words.slice(0, n).join(" ").toLowerCase());
+      await settle(page);
+      // The guess (three words: the next word to say then on the last row) starts the move; its final result keeps
+      // only the first word; two settings changes come before the move ends.
+      const moving = await page.evaluate(([guess, final]) => {
+        window.__speech.say(guess, true);
+        window.__speech.say(final);
+        const range = document.querySelector("#line-height");
+        for (const v of ["180", "170"]) {
+          range.value = v;
+          range.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        return scrollY;
+      }, [words.slice(n, n + 3).join(" ").toLowerCase(), words[n].toLowerCase()]);
+      await settle(page);
+      assert.ok((await page.evaluate(() => scrollY)) >= moving, "the page did not go back");
+      const end = await wordFromLine(words[n + 3]);
+      assert.ok(end.top <= 4 && end.bottom > -2, `the move still ended at the row it was going to (${JSON.stringify(end)})`);
+      assert.ok((await wordFromLine(words[n + 1])).bottom < 0, "the row of the word after the final result stays above the reading line");
+      assert.equal(await cur(page), long, "still the same line being read");
+      ok("Follow my voice: two settings changes in the voice's own move after a shorter final result never take the page back a row");
+    } finally { await context.close(); }
+  }
+
   // The words heard are marked from the start of their paragraph: the lines of a paragraph follow each other.
   {
     const script = "### **INTRO · 00:00**\n\nAlpha rivers cross the valley.\nBravo winds carry the seeds.\n\nCharlie stones hold the bridge.\n";
@@ -749,6 +796,7 @@ export async function run({ browser, base, out }) {
         return document.querySelector(".cur").getClientRects()[0].top > opener.getBoundingClientRect().bottom;
       }), "in Lines the long line starts a row of its own");
       const after = await wordAt(n);
+      assert.notEqual(after.row, there.row, "the change wraps the next word onto another row of the line");
       assert.ok(after.top <= 4 && after.bottom > -2, `in Lines the row of the next word is at the reading line (${JSON.stringify(after)})`);
       assert.equal(await cur(page), long, "still the same line being read");
       ok("Follow my voice: a layout change that wraps the line being read differently keeps the row of the next word to say at the reading line");
