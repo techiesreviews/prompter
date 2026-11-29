@@ -741,6 +741,33 @@ test("voice at the reading line: a split-off rest stays left out when the front 
   assert.equal(next.line, 3, "new speech goes on from the new place");
 });
 
+// TOOLS-466 review: a split-off rest with a word dropped and one corrected is still the old phrase's rest.
+test("voice at the reading line: a split-off rest with a word dropped and corrected after a hand scroll stays left out", () => {
+  const four = ["Hi there friends.", "We test the camera.", "Bright camera lights stay soft.", "Then we start the show."].map(speechWords);
+  const one = [said("we test the camera bright camera lights stay soft", false)];
+  const moved = voiceAt(voiceStep(four, voiceStart(1), one).voice, 0, 0, one);
+  for (const final of [false, true]) {
+    const split = voiceStep(four, moved, [said("we test the camera bright"), said("lights stays soft", final)]);
+    assert.equal(split.line, -1, `split and corrected, ${final ? "final" : "unfinished"}: stays`);
+  }
+  const done = voiceStep(four, moved, [said("we test the camera bright"), said("lights stays soft")]);
+  const next = voiceStep(four, done.voice, [said("we test the camera bright"), said("lights stays soft"), said("hi there friends we test", false)]);
+  assert.equal(next.line, 1, "new speech goes on from the new place");
+});
+
+// TOOLS-466 review: a split-off rest that finishes with its last words dropped still ends the old phrase.
+test("voice at the reading line: a split-off rest finished short still ends the old phrase", () => {
+  const one = [said("you answer not recite short lines guide your eyes", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
+  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
+  const short = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines guide")]);
+  assert.equal(short.line, -1);
+  const hi = voiceStep(lines, short.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome")]);
+  assert.notEqual(hi.voice.skip?.end, undefined, "the old phrase has ended");
+  const next = voiceStep(lines, hi.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome"), said("your eyes see the big idea", false)]);
+  assert.ok(next.line >= 4, "a new phrase starting with the old dropped words is followed");
+});
+
 test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
   const one = [said("one question keeps you focus it", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
