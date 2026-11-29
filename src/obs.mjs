@@ -284,21 +284,22 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // it. A turn ends once its work is done and a take's name it sent has been answered by OBS (or the
   // connection went), even when the start gave up on it after the usual wait. `signal` gives up waiting for the
   // turn (R calls the take off). `hold`: after work that went well, the turn also waits for the promise it
-  // gives (a take's start: until OBS has begun that take). Without Web Locks, or when the browser refuses
-  // them (site data blocked, a file:// copy), the work runs as before, without a turn.
+  // gives (a take's start: until OBS has begun that take), and hears whether it is in a real turn. Without
+  // Web Locks, or when the browser refuses them (site data blocked, a file:// copy), the work runs as
+  // before, without a turn, and so does `hold` (told it has none).
   function named(work, signal, hold) {
     if (!locks) {
       const run = Promise.resolve().then(work);
-      run.then(() => hold?.(), () => {});
+      run.then(() => hold?.(false), () => {});
       return run;
     }
     return new Promise((done, fail) => {
       let ran = false;
-      const turn = () => {
+      const turn = (lock) => {
         ran = true;
         const run = Promise.resolve().then(work);
         run.then(done, fail);
-        return run.then(async () => { await renaming; await hold?.(); }, () => renaming);
+        return run.then(async () => { await renaming; await hold?.(Boolean(lock)); }, () => renaming);
       };
       let asked;
       try { asked = locks.request(`prompter-obs-name ${url}`, signal ? { signal } : {}, turn); } catch (error) { asked = Promise.reject(error); }
@@ -852,8 +853,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           if (stopAsked) throw new Error("Called off.");
           sent = true;
           return rename(name);
-        }, giveUp.signal, async () => {
+        }, giveUp.signal, async (locked) => {
           await begun;
+          // No real turn (no Web Locks): the put-back looks first for another tab's take name, as any does then.
+          if (!locked) { drop(); await putBack(); return; }
           try { await putBack(true); } finally { drop(); }
         });
       } catch (error) {
