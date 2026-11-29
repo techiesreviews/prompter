@@ -642,13 +642,13 @@ export async function run({ browser, base, out }) {
 
       const before = await page.evaluate(() => scrollY);
       const n = words.length - 4; // the next word to say is on one of the line's last rows
-      await say(page, words.slice(0, n).join(" ").toLowerCase());
-      // A setting changed while the voice's own move goes on: the move still ends at the row of the next word.
-      await page.evaluate(() => {
+      // A setting changed in the same moment the voice's own move starts: the move still ends at the row of the next word.
+      await page.evaluate((text) => {
+        window.__speech.say(text);
         const range = document.querySelector("#line-height");
         range.value = "190";
         range.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      }, words.slice(0, n).join(" ").toLowerCase());
       await page.waitForFunction((w) => [...(CSS.highlights.get("said") ?? [])].map((r) => r.toString()).join("").endsWith(w), words[n - 1], { timeout: 3000 })
         .catch(() => {}); // the assertion below says what was marked instead
       await settle(page);
@@ -666,6 +666,7 @@ export async function run({ browser, base, out }) {
       await settle(page);
       const there = await page.evaluate(() => scrollY);
       assert.ok(there > row, "the guess moved the page on to the row of the next word");
+      assert.ok((await wordFromLine(words[n + 1])).bottom < 0, "the word after the final result is on a row above the reading line now");
       await say(page, words[n].toLowerCase());
       await settle(page);
       assert.equal(await page.evaluate(() => scrollY), there, "the final result with fewer words never pulls the page back");
@@ -693,6 +694,64 @@ export async function run({ browser, base, out }) {
       await marked(page, "Charlie stones hold the bridge.", "the next paragraph's line is the one being read");
       assert.equal(await said(), "", "a new paragraph starts with nothing marked heard");
       ok("Follow my voice: the words heard are marked from the start of their paragraph, and a new paragraph starts clean");
+    } finally { await context.close(); }
+  }
+
+  // A layout change that wraps the line being read differently (Paragraphs to Lines: the long line then starts a
+  // row of its own) keeps the row of the next word to say at the reading line, wherever that word now wraps.
+  {
+    const long = "Amber beacons guide weary sailors past jagged reefs while copper gulls circle above silent harbours, "
+      + "violet sunsets paint distant cliffs, crimson kites dance over sandy dunes, emerald waves crash against ancient piers, "
+      + "golden lanterns flicker beside quiet taverns and patient fishermen mend tangled nets before dawn arrives.";
+    const words = long.replace(/[^A-Za-z ]/g, "").split(" ");
+    const script = `### **INTRO · 00:00**\n\nShort opener here.\n${long}\n\nOmega bells ring softly tonight.\n`;
+    const { context, page } = await start({ script, sections: 1 });
+    try {
+      const layout = (value) => page.evaluate((v) => {
+        const r = document.querySelector(`input[name="layout"][value="${v}"]`);
+        r.checked = true;
+        r.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+      // Where word `i` of the line being read sits: its row among the line's rows, and its box from the reading line.
+      const wordAt = (i) => page.evaluate(([list, index]) => {
+        const t = document.querySelector(".cur").firstChild;
+        let from = 0;
+        for (let w = 0; w < index; w++) from = t.textContent.indexOf(list[w], from) + list[w].length;
+        const start = t.textContent.indexOf(list[index], from);
+        const r = document.createRange();
+        r.setStart(t, start);
+        r.setEnd(t, start + list[index].length);
+        const box = r.getBoundingClientRect();
+        const tops = [...new Set([...document.querySelector(".cur").getClientRects()].map((x) => Math.round(x.top)))].sort((a, b) => a - b);
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        return { row: tops.findLastIndex((top) => top <= box.top + 1), top: box.top - y, bottom: box.bottom - y };
+      }, [words, i]);
+      await layout("paragraphs");
+      await say(page, "short opener here");
+      await marked(page, long, "the long line is the one being read");
+      assert.ok(await page.evaluate(() => {
+        const opener = [...document.querySelectorAll(".script [data-k]")].find((el) => el.textContent === "Short opener here.");
+        return Math.round(opener.getBoundingClientRect().top) === Math.round(document.querySelector(".cur").getClientRects()[0].top);
+      }), "in Paragraphs the long line starts on the opener's row");
+      // Read on until the next word to say is on the long line's third row.
+      let n = 1;
+      while (n < words.length - 1 && (await wordAt(n)).row < 2) n++;
+      n++; // into that row, not its first word
+      await say(page, words.slice(0, n).join(" ").toLowerCase());
+      await settle(page);
+      const there = await wordAt(n);
+      assert.equal(there.row, 2, "the next word to say is on the long line's third row");
+      assert.ok(there.top <= 4 && there.bottom > -2, `in Paragraphs the row of the next word is at the reading line (${JSON.stringify(there)})`);
+      await layout("lines");
+      await settle(page);
+      assert.ok(await page.evaluate(() => {
+        const opener = [...document.querySelectorAll(".script [data-k]")].find((el) => el.textContent === "Short opener here.");
+        return document.querySelector(".cur").getClientRects()[0].top > opener.getBoundingClientRect().bottom;
+      }), "in Lines the long line starts a row of its own");
+      const after = await wordAt(n);
+      assert.ok(after.top <= 4 && after.bottom > -2, `in Lines the row of the next word is at the reading line (${JSON.stringify(after)})`);
+      assert.equal(await cur(page), long, "still the same line being read");
+      ok("Follow my voice: a layout change that wraps the line being read differently keeps the row of the next word to say at the reading line");
     } finally { await context.close(); }
   }
 

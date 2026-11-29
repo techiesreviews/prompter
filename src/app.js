@@ -1986,8 +1986,11 @@ function keepPlace(change, { redraw = false } = {}) {
   // The line being read with the row of its next word at the reading line: that row stays there, wherever
   // the change wraps the word (the page never goes back to a row of the line already read).
   const isRead = Boolean(cur) || keep === read; // (keep is found again after a redraw)
-  const nextWord = () => (isRead && voiceWord > 0 ? wordRange(keep, voiceWord) : null);
-  const rowOf = (rows, range) => (range ? rows.findIndex((r) => r.top + r.height > (range.getBoundingClientRect().top + range.getBoundingClientRect().bottom) / 2) : -1);
+  const nextWord = (word = voiceWord) => (isRead && word > 0 ? wordRange(keep, word) : null);
+  const rowOf = (rows, range) => {
+    const box = range?.getBoundingClientRect();
+    return box ? rows.findIndex((r) => r.top + r.height > (box.top + box.bottom) / 2) : -1;
+  };
   const onWord = !cur && rowOf(before, nextWord()) === n;
   const row = before[n] ?? none();
   const inside = row.height > 0 && y >= row.top && y <= row.top + row.height;
@@ -2000,7 +2003,9 @@ function keepPlace(change, { redraw = false } = {}) {
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
   // ends there, so that scroll is the voice's own, never taken for the reader's.)
-  if (cur) aimVoice(reading.bring(nextWord() || cur));
+  // The move still ends where it was going: a final result with fewer words than the guess it was
+  // moving to never takes it back a row of the line.
+  if (cur) aimVoice(reading.bring(nextWord(Number(cur.dataset.k) === voiceBrought ? Math.max(voiceWord, voiceBroughtWord) : voiceWord) || cur));
   else {
     const after = rowsOf();
     const r = after[onWord ? Math.max(0, rowOf(after, nextWord())) : Math.min(n, after.length - 1)] ?? none();
