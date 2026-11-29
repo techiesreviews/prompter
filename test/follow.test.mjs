@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, voiceHeld, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -412,6 +412,60 @@ test("voice at the reading line: a phrase split or corrected after a hand scroll
     const next = voiceStep(ls, done.voice, [...done.results, said(c.again, false)], { links });
     assert.deepEqual([next.line, next.link?.url], [3, "https://link.test/"], `"${c.again}" said after the pause goes on and opens`);
   }
+});
+
+// TOOLS-466 second look (PR #77, SL-1): the phrase heard at a hand scroll finished while the Producer's
+// cue box held the speech. Held events are never followed, but they still end the wait after the scroll,
+// so the reader's first new phrase after the box closes and the pause passes is followed at once.
+test("voice at the reading line: a phrase heard at a hand scroll that finishes while the cue box holds the speech ends the wait", () => {
+  const links = [{ label: "the demo site", key: "demo", url: "https://example.com/demo" }];
+  // Feeds speech events as the page does (onVoiceResult): [results, time in ms, whether the box shows].
+  const run = (voice, events) => {
+    let hold = VOICE_FREE;
+    let line = -1;
+    const opened = [];
+    for (const [results, now, showing] of events) {
+      const next = voiceHeld(hold, results, now, showing);
+      if (next !== hold) {
+        hold = next;
+        voice = voiceHeldStep(voice, results);
+        continue;
+      }
+      const step = voiceStep(lines, voice, voiceUnheld(results, hold), { links });
+      voice = step.voice;
+      if (step.line >= 0) line = step.line;
+      if (step.link) opened.push(step.link.key);
+    }
+    return { line, opened, voice };
+  };
+  // Reading line 7 aloud, still unfinished, when the reader scrolls back to line 3.
+  const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  assert.equal(moved.waiting, true);
+  // The cue box opens and the old phrase goes on and finishes while it shows: held, never followed.
+  const finished = [before[0], said("you answer not recite short lines")];
+  const held = [
+    [[before[0], said("you answer not recite short lines", false)], 0, true],
+    [finished, 300, true],
+  ];
+  const quiet = run(moved, held);
+  assert.deepEqual([quiet.line, quiet.opened], [-1, []], "nothing heard while the box shows is followed");
+  // The box closes, a pause passes, and the reader goes on from line 3 in a new, still unfinished phrase.
+  const after = [...held, [[...finished, said("hi im sam welcome the big show the demo site", false)], 300 + VOICE_PAUSE_MS, false]];
+  const r = run(moved, after);
+  assert.equal(r.line, 4, "the new phrase moves the line from where the reader scrolled to");
+  assert.deepEqual(r.opened, ["demo"], "and its link label opens the link");
+  // Scrolled by hand again while still held: the held results (the page keeps them as heard) are all
+  // final, so there is no new wait, and the new phrase is followed from the second place.
+  const again = voiceAt(quiet.voice, 6, 6, finished);
+  assert.deepEqual([again.from, again.waiting], [2, false]);
+  assert.equal(run(again, [[[...finished, said("one question keeps you", false)], 300 + VOICE_PAUSE_MS, false]]).line, 6);
+  assert.match(readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8"), /voiceHeard = heard; script\.voice = voiceHeldStep\(script\.voice, heard\)/, "the page ends the wait on held events too");
+  // A held event with a result still unfinished keeps the wait: the words still being heard never count.
+  assert.equal(voiceHeldStep(moved, held[0][0]), moved);
+  // Without a hand scroll there is no wait to end.
+  const plain = voiceStep(lines, voiceStart(0), [said("writing scripts takes")]).voice;
+  assert.equal(voiceHeldStep(plain, [said("writing scripts takes"), said("one question")]), plain);
 });
 
 test("voice at the reading line: a new speech session after a hand scroll starts clean", () => {
