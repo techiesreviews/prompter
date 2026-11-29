@@ -386,8 +386,9 @@ function lastRunEnd(result, words, limit = result.length) {
  * Where the heard words still left, `left`, end in `result`, a result taken for their rest: the end of the
  * last of its words that matches them in order (sameWord), each within three of the one before, among its
  * first words, as many as they are and two more, and the word after it when only the last heard word is
- * still left (a corrected last word stands for the heard one). Other words the service dropped or
- * corrected at its end do not count, so new words said behind a shortened rest are followed.
+ * still left (a corrected last word stands for the heard one), or its first word when a single heard word
+ * is left and none matches (that word corrected). Other words the service dropped or corrected at its end
+ * do not count, so new words said behind a shortened rest are followed.
  */
 function restEnd(result, left) {
   let q = 0;
@@ -396,7 +397,7 @@ function restEnd(result, left) {
     const p = left.findIndex((word, k) => k >= q && k - q <= 3 && sameWord(result[i], word));
     if (p >= 0) { q = p + 1; end = i + 1; }
   }
-  return end && q === left.length - 1 ? Math.min(end + 1, result.length) : end;
+  return (end || left.length === 1) && q === left.length - 1 ? Math.min(end + 1, result.length) : end;
 }
 
 /**

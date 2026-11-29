@@ -892,6 +892,27 @@ test("voice at the reading line: a split-off rest with its last old word correct
   assert.equal(next.link?.url, "https://review.test/", "and the label said again opens its link");
 });
 
+// TOOLS-466 second look (PR #77, round 4): the split-off rest of the old phrase is its last word alone, and the
+// service then corrects that word, so none of the heard words is left in it.
+test("voice at the reading line: a one-word split-off rest corrected after a hand scroll never moves the line or opens a link", () => {
+  const ar = ["We test the annual report.", "Then a short break.", "Review.", "It shows the year."].map(speechWords);
+  const links = [{ key: "s:2", label: "Review", url: "https://review.test/" }];
+  const one = [said("we test the annual report", false)];
+  const moved = voiceAt(voiceStep(ar, voiceStart(0), one).voice, 2, 2, one);
+  const split = voiceStep(ar, moved, [said("we test the annual"), said("report", false)], { links });
+  assert.equal(split.line, -1);
+  assert.equal(split.link, null);
+  for (const final of [false, true]) {
+    const fixed = voiceStep(ar, split.voice, [said("we test the annual"), said("review", final)], { links });
+    assert.equal(fixed.line, -1, `corrected, ${final ? "final" : "unfinished"}: moves nothing`);
+    assert.equal(fixed.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
+  }
+  const done = voiceStep(ar, split.voice, [said("we test the annual"), said("review")], { links });
+  const next = voiceStep(ar, done.voice, [said("we test the annual"), said("review"), said("review", false)], { links });
+  assert.equal(next.line, 3, "the word said anew is followed: its one-word line is said whole");
+  assert.equal(next.link?.url, "https://review.test/", "and opens its link");
+});
+
 // TOOLS-466 second look (PR #77): the old phrase finished with a filler in place of its last word, which the
 // service then sends as a result of its own.
 test("voice at the reading line: an old phrase finished with a filler and its last word split off never moves the line or opens a link", () => {
