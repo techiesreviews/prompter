@@ -1403,6 +1403,55 @@ test("a take OBS gives up before it answers the start ends at once, and the next
   l.turn(false);
 });
 
+test("a take whose start got no answer, then OBS begins it and gives it up: the take is over, and a recording begun in OBS later is not taken for it", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, ended, recorded } = link(obs);
+  await until(() => l.state === "on");
+  obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
+  obs.startLag = null;
+  const one = takeName(sceneOf("9 · Never answered"), 1);
+  assert.equal(await l.start(one), false, "no answer in time");
+  assert.equal(l.maybe, one, "OBS may still begin it");
+  obs.giveUp(); // starting, then stopped: OBS began the take and gave it up
+  await until(() => ended.length === 1);
+  assert.deepEqual([ended, recorded, l.maybe, l.recording, l.problem], [[one], [false], "", false, "start"], "the take is over, never recorded");
+  await until(() => obs.record.format === OWN_FORMAT);
+  obs.answer = null;
+  obs.press(true); // the person records in OBS itself
+  await until(() => l.recording);
+  await sleep(50);
+  assert.equal(l.take, null, "OBS's own recording is not the take");
+  assert.equal(obs.requests("StopRecord").length, 0);
+  assert.deepEqual(ended, [one]);
+  l.turn(false);
+});
+
+test("two tabs starting takes together: the second waits until OBS has begun the first, so the first records under its own name", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const first = link(obs);
+  const second = link(obs);
+  await until(() => first.l.state === "on" && second.l.state === "on");
+  await sleep(150);
+  obs.startLag = 250; // OBS takes the start at once and reads the name only as it begins, later
+  obs.answer = (type) => (type === "StartRecord" && obs.requests("StartRecord").length > 1 ? { ok: false, code: 500, comment: "Recording is already active." } : null);
+  const one = takeName(sceneOf("1 · First tab"), 1);
+  const two = takeName(sceneOf("2 · Second tab"), 1);
+  const started = first.l.start(one);
+  await until(() => obs.requests("StartRecord").length === 1);
+  const refused = second.l.start(two);
+  assert.equal(await started, true);
+  await until(() => obs.record.active, 4000);
+  assert.match(obs.record.path, /scene-01-first-tab-take-01/, "the first take records under its own name");
+  assert.equal(await refused, false, "OBS records the first take: the second start is refused");
+  assert.equal(second.l.problem, "start");
+  await until(() => first.l.recording);
+  assert.equal(first.l.take, one);
+  first.l.turn(false);
+  second.l.turn(false);
+});
+
 test("R while a take is starting says so at once: the link shows the take is called off", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
