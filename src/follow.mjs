@@ -302,21 +302,31 @@ function oldEnd(all, skip) {
   const { from, heard } = skip;
   const words = heard.flat();
   let end = Math.min(Math.max(from + heard.length, skip.joined ?? 0), all.length);
-  while (end < all.length && heardLead(all[end], words, heardUpTo(all.slice(from, end).flat(), words, 1))) end++;
+  while (end < all.length && heardLead(all[end], words, ...leadAt(all.slice(from, end).flat(), words))) end++;
   return end;
+}
+
+/**
+ * Where a rest of the heard words, `words`, may begin after the words `done` (heardLead's `at` and `found`):
+ * where they stop (heardUpTo), and just after the last of them found there, before any words behind it
+ * (a filler there may stand in for a heard word the service then sends in a result of its own).
+ */
+function leadAt(done, words) {
+  return [heardUpTo(done, words, 1), heardUpTo(done, words, 1, false)];
 }
 
 /**
  * How many of a newer result's first words, `result`, belong to the heard words, `words`: a run of the rest
  * of them at its front, from where the results before it stop (`at`, heardUpTo, give or take a word): two or
- * more, maybe after one word the service put in front or corrected; or one not common word right there or
- * one heard word on (the service dropped the word before it); or three or more within two words of there
+ * more, maybe after one word the service put in front or corrected; or one not common word right there,
+ * one heard word on (the service dropped the word before it) or from `found` on (leadAt: the words before
+ * it stood in for heard ones); or three or more within two words of there
  * after two such words; then on over single corrected, added or dropped words while two or more match
  * again behind them.
  * Words match as following matches them (sameWord: a cut-off word, or one letter off in a longer word).
  * 0 when its front has none: heard words further on in it, also a common pair, are new.
  */
-function heardLead(result, words, at) {
+function heardLead(result, words, at, found = at) {
   const run = (i, p) => {
     let k = 0;
     while (i + k < result.length && p + k < words.length && sameWord(result[i + k], words[p + k])) k++;
@@ -326,7 +336,7 @@ function heardLead(result, words, at) {
   for (let i = 0; i < Math.min(3, result.length); i++) {
     for (let p = Math.max(0, at - 1); p < (i === 2 ? Math.min(at + 3, words.length) : words.length); p++) {
       const k = run(i, p);
-      const one = i === 0 && (p === at || p === at + 1) && !commonWord(result[0]);
+      const one = i === 0 && p >= Math.min(found, at) && p <= at + 1 && !commonWord(result[0]);
       if (k < (i === 2 ? 3 : one ? 1 : 2)) continue;
       let e = i + k;
       let q = p + k;
@@ -346,16 +356,17 @@ function heardLead(result, words, at) {
  * order (each at most `gap` heard words past the one before, so a corrected, added or left-out word is
  * passed over), plus one for each word behind it (a corrected last word stands for the heard one). With
  * none found there, their number. Where a rest may begin (heardLead, keptWords) `gap` is 1: heard words a
- * finished result passed over may have been moved into the next result, not dropped.
+ * finished result passed over may have been moved into the next result, not dropped. With `behind` false,
+ * the words behind the last one found do not count.
  */
-function heardUpTo(done, words, gap = 3) {
+function heardUpTo(done, words, gap = 3, behind = true) {
   let q = 0;
   let after = done.length;
   done.forEach((word, i) => {
     const p = words.indexOf(word, q);
     if (p >= 0 && p - q <= gap) { q = p + 1; after = done.length - i - 1; }
   });
-  return Math.min(q + after, words.length);
+  return Math.min(q + (behind || !q ? after : 0), words.length);
 }
 
 /**
@@ -374,8 +385,9 @@ function lastRunEnd(result, words, limit = result.length) {
 /**
  * Where the heard words still left, `left`, end in `result`, a result taken for their rest: the end of the
  * last of its words that matches them in order (sameWord), each within three of the one before, among its
- * first words, as many as they are and two more. Words the service dropped or corrected at its end do not
- * count, so new words said behind a shortened rest are followed.
+ * first words, as many as they are and two more, and the word after it when only the last heard word is
+ * still left (a corrected last word stands for the heard one). Other words the service dropped or
+ * corrected at its end do not count, so new words said behind a shortened rest are followed.
  */
 function restEnd(result, left) {
   let q = 0;
@@ -384,7 +396,7 @@ function restEnd(result, left) {
     const p = left.findIndex((word, k) => k >= q && k - q <= 3 && sameWord(result[i], word));
     if (p >= 0) { q = p + 1; end = i + 1; }
   }
-  return end;
+  return end && q === left.length - 1 ? Math.min(end + 1, result.length) : end;
 }
 
 /**
@@ -410,8 +422,8 @@ function keptWords(all, skip) {
   const end = oldEnd(all, skip);
   let cut = runEnd(all.slice(from, end).flat(), heard.flat(), 0, all.slice(from, Math.min(upTo, end)).flat().length);
   const newer = (result, i) => {
-    const at = heardUpTo(all.slice(from, i).flat(), heard.flat(), 1);
-    const lead = heardLead(result, heard.flat(), at);
+    const [at, found] = leadAt(all.slice(from, i).flat(), heard.flat());
+    const lead = heardLead(result, heard.flat(), at, found);
     const rest = Math.max(heard.flat().length - at, (skip.rest ?? 0) - all.slice(upTo, i).flat().length);
     const left = rest ? heard.flat().slice(-rest) : [];
     const run = lastRunEnd(result, left, rest + 2);
