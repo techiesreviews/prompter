@@ -2005,7 +2005,9 @@ function keepPlace(change, { redraw = false } = {}) {
   // ends there, so that scroll is the voice's own, never taken for the reader's.)
   // The move still ends where it was going: a final result with fewer words than the guess it was
   // moving to never takes it back a row of the line.
-  if (cur) aimVoice(reading.bring(nextWord(Number(cur.dataset.k) === voiceBrought ? Math.max(voiceWord, voiceBroughtWord) : voiceWord) || cur));
+  // (It stays the move's end through the place found again below, so a second change in the same move keeps it.)
+  const aim = cur && Number(cur.dataset.k) === voiceBrought ? Math.max(voiceWord, voiceBroughtWord) : voiceWord;
+  if (cur) aimVoice(reading.bring(nextWord(aim) || cur));
   else {
     const after = rowsOf();
     const r = after[onWord ? Math.max(0, rowOf(after, nextWord())) : Math.min(n, after.length - 1)] ?? none();
@@ -2016,6 +2018,7 @@ function keepPlace(change, { redraw = false } = {}) {
     reading.bring(keep, { at: at - top() });
   }
   followLine();
+  if (cur && voiceScrolling && Number(cur.dataset.k) === voiceBrought) voiceBroughtWord = Math.max(voiceBroughtWord, aim);
 }
 
 const showLineHeight = rangeField($(".line-height-field"), (v) => setLineHeight(v));
