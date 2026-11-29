@@ -184,7 +184,7 @@ const LINKS = [
 
 test("voice step: each final result is followed once; interim words are tried and dropped", () => {
   const v0 = voiceStart(0);
-  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, skip: null, linkFrom: 0 });
+  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, from: 0, waiting: false });
   const first = voiceStep(lines, v0, [said("writing scripts takes too long"), said("reading them", false)]);
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
@@ -295,14 +295,14 @@ test("voice step: in a new session the remembered label reopens its link when an
 
 test("voice session: a new session counts its results from 0 and keeps the place and the link", () => {
   const v = { follow: { line: 4, word: 1, heard: [], moved: true }, final: 6, linkKey: "0:1", linkAt: 5 };
-  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, skip: null, linkFrom: 0 });
+  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, from: 0, waiting: false });
   assert.equal(v.final, 6, "not changed in place");
 });
 
 test("voice at the reading line: a new line starts there, the same line keeps the place in it", () => {
   const v = { follow: { line: 4, word: 2, heard: [{ w: "sam", used: true }], moved: true }, final: 2, linkKey: "0:0", linkAt: 1 };
   assert.equal(voiceAt(v, 4), v, "still on the followed line: unchanged");
-  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), skip: null, linkFrom: 2 }, "the results finished before the move open no link");
+  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), from: 2, waiting: false }, "the results finished before the move never count again");
   assert.deepEqual(voiceAt(v, -1).follow, followStart(0), "before the first line counts as the first");
   assert.equal(voiceAt({ ...v, follow: followStart(0) }, -1).follow.line, 0);
   // Several lines on the row at the reading line (TOOLS-486): the followed one among them stays.
@@ -312,658 +312,114 @@ test("voice at the reading line: a new line starts there, the same line keeps th
 });
 
 // TOOLS-466: scrolled by hand while a phrase is still being heard. The speech service keeps that phrase as
-// one unfinished result and sends all of it again with each new word, so its words from the old place were
-// followed again from the new one and pulled the page back. Words heard before the hand scroll now count
-// as heard: only words after it move the line.
-test("voice at the reading line: words heard before a hand scroll never move the line from the new place", () => {
+// unfinished results, sends them again with each new word, and may later split, merge or correct them, so
+// words from the old place were followed again from the new one and pulled the page back. After a hand
+// scroll nothing is followed until the service has finished every result it has (the reader's first
+// pause); then only the results after those count, for lines and link labels alike. The trade-off: new
+// words said before that pause are not followed.
+test("voice at the reading line: after a hand scroll nothing is followed until every result is final, then only newer ones", () => {
   // Reading line 7 ("You answer, not recite.") aloud, still unfinished, when the reader scrolls back to line 3.
   const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
-  const reading = voiceStep(lines, voiceStart(6), before).voice;
-  assert.equal(reading.final, 1);
-  const moved = voiceAt(reading, 3, 3, before);
-  assert.deepEqual(moved.follow, followStart(3));
-  assert.deepEqual(moved.skip, { from: 1, heard: [["you", "answer", "not", "recite", "short"]] }, "the five words of the unfinished result count as heard");
-  // The same phrase goes on with one word: all of it names lines 7 and 8, but only "lines" came after the scroll.
-  const goesOn = [said("one question keeps you focused"), said("you answer not recite short lines", false)];
-  const on = voiceStep(lines, moved, goesOn);
-  assert.equal(on.line, -1, "nothing heard after the scroll matches line 3: the page stays");
-  // Without that, the whole phrase was followed again from line 3 and pulled the page back to line 8.
-  assert.equal(voiceStep(lines, { ...moved, skip: null }, goesOn).line, 8);
-  // The phrase ends (final): only its new words are followed, and the next words read from line 3 move on.
-  const done = voiceStep(lines, on.voice, [said("one question keeps you focused"), said("you answer not recite short lines")]);
-  assert.deepEqual([done.line, done.voice.final], [-1, 2]);
-  const next = voiceStep(lines, done.voice, [said("one question keeps you focused"), said("you answer not recite short lines"), said("hi im sam welcome the big")]);
-  assert.equal(next.line, 4, "goes on from the line the reader moved to");
-});
-
-test("voice at the reading line: a hand scroll skips only the words not yet followed", () => {
-  const results = [said("writing scripts takes too long"), said("reading them", false)];
-  const v = voiceStep(lines, voiceStart(0), results).voice;
-  assert.deepEqual(voiceAt(v, 5, 5, results).skip, { from: 1, heard: [["reading", "them"]] }, "final results were followed already: only the unfinished one's words");
-  assert.equal(voiceAt(v, 5, 5, [said("writing scripts takes too long")]).skip, null, "nothing unfinished: nothing skipped");
-  assert.equal(voiceAt(v, 5).skip, null, "no results given: nothing skipped");
-  assert.equal(voiceAt(v, 1, 1, results), v, "still on the followed line: unchanged, nothing skipped");
-  // Each result keeps its own skipped words; a new speech session starts with none.
-  const two = voiceAt(v, 5, 5, [...results, said("today a calmer", false)]);
-  assert.deepEqual(two.skip, { from: 1, heard: [["reading", "them"], ["today", "a", "calmer"]] });
-  assert.equal(voiceSession(two).skip, null, "a new session numbers its results from 0: nothing of the old one comes again");
-  const later = voiceStep(lines, two, [said("writing scripts takes too long"), said("reading them"), said("today a calmer way now one question")]);
-  assert.equal(later.voice.final, 3);
-  assert.equal(later.line, 5, "the words after the skipped ones are followed from the new place");
-});
-
-// TOOLS-466 review: the unfinished phrase had marked the next line, and the reader scrolled back to the
-// line still followed. That kept the place in it, but the phrase was then followed again and pulled the
-// page forward to the line it had marked.
-test("voice at the reading line: back on the followed line, the words that marked the next one are not followed again", () => {
-  const results = [said("reading them looks stiff", false)];
-  const v = voiceStep(lines, voiceStart(0), results);
-  assert.equal(v.line, 2, "the unfinished phrase (all of line 1) marked line 2 while line 0 is still the one followed");
-  const back = voiceAt(v.voice, 0, 0, results, 2);
-  assert.equal(back.follow, v.voice.follow, "the place in the followed line is kept");
-  assert.deepEqual(back.skip, { from: 0, heard: [["reading", "them", "looks", "stiff"]] });
-  assert.equal(voiceStep(lines, back, results).line, -1, "the same phrase again does not move the page");
-  assert.equal(voiceStep(lines, back, [said("reading them looks stiff today", false)]).line, -1, "one new word alone does not either");
-  assert.equal(voiceAt(v.voice, 0, 0, results, 0), v.voice, "the marked line is the followed one: unchanged");
-});
-
-// TOOLS-466 review: the speech service can finish an unfinished phrase with fewer words than it had. The
-// words skipped there must not spill over and swallow the next phrase, said after the scroll.
-test("voice at the reading line: a skipped phrase finished shorter never swallows the next one", () => {
-  const before = [said("writing scripts takes too long"), said("reading them looks stiff today", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 5, 5, before);
-  const shorter = voiceStep(lines, moved, [said("writing scripts takes too long"), said("reading them looks")]);
-  assert.equal(shorter.line, -1);
-  const next = [said("writing scripts takes too long"), said("reading them looks"), said("one question each")];
-  const read = voiceStep(lines, shorter.voice, next);
-  assert.deepEqual(read.voice.follow, voiceStep(lines, { ...shorter.voice, skip: null }, next).voice.follow, "the next phrase is followed in full");
-  assert.ok(read.line >= 5, `it moves on from line 5 (${read.line})`);
-});
-
-// TOOLS-466 review: the speech service can correct an unfinished phrase after the hand scroll, adding words
-// in front of it ("well I mean …") or changing some. A count of words to leave out then left out the wrong
-// ones, and the old words that slipped through pulled the page back to where they were said.
-test("voice at the reading line: a phrase corrected after the hand scroll never moves the line with its old words", () => {
-  // Reading line 7 aloud, unfinished, when the reader scrolls back to line 3.
-  const before = [said("one question keeps you focused"), said("you answer not recite short lines", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
-  // Words put in front: the old ones are still there as one run, so they and all before them were said at the old place.
-  const prefixed = [said("one question keeps you focused"), said("well i mean you answer not recite short lines", false)];
-  assert.equal(voiceStep(lines, moved, prefixed).line, -1, "words added in front: the page stays");
-  const plus = voiceStep(lines, moved, [said("one question keeps you focused"), said("well i mean you answer not recite short lines hi im sam welcome the big")]);
-  assert.equal(plus.line, 4, "words said after the scroll, behind the corrected phrase, go on from the new place");
-  // Old words changed: none of that result moves the line, also when it is finished.
-  const changed = [said("one question keeps you focused"), said("you answered not recite short lines", false)];
-  assert.equal(voiceStep(lines, moved, changed).line, -1, "a changed old word: the page stays");
-  const done = voiceStep(lines, moved, [said("one question keeps you focused"), said("you answered not recite short lines")]);
-  assert.deepEqual([done.line, done.voice.final], [-1, 2], "finished as changed: still nothing followed from it");
-  const next = voiceStep(lines, done.voice, [said("one question keeps you focused"), said("you answered not recite short lines"), said("hi im sam welcome the big")]);
-  assert.equal(next.line, 4, "the next phrase goes on from the new place");
+  assert.deepEqual([moved.follow, moved.from, moved.waiting], [followStart(3), 2, true]);
+  // The phrase goes on: its old words name lines 7 and 8, and the new words said behind them wait too.
+  const goesOn = [before[0], said("you answer not recite short lines hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, moved, goesOn).line, -1, "nothing moves while a result is unfinished");
+  // The phrase finishes: still nothing from it, and the waiting ends.
+  const finished = [before[0], said("you answer not recite short lines hi im sam welcome the big")];
+  const done = voiceStep(lines, moved, finished);
+  assert.deepEqual([done.line, done.voice.final, done.voice.from, done.voice.waiting], [-1, 2, 2, false]);
+  assert.equal(voiceStep(lines, done.voice, [...finished, said("hi im sam welcome the big", false)]).line, 4, "the next result goes on from the line the reader moved to");
+  // Back on the followed line after the unfinished phrase marked the next one: the place stays, and the phrase waits the same.
+  const ahead = [said("reading them looks stiff", false)];
+  const marked = voiceStep(lines, voiceStart(0), ahead);
+  assert.equal(marked.line, 2);
+  const back = voiceAt(marked.voice, 0, 0, ahead, 2);
+  assert.equal(back.follow, marked.voice.follow, "the place in the followed line is kept");
+  assert.equal(voiceStep(lines, back, [said("reading them looks stiff today", false)]).line, -1, "the phrase going on never pulls the page forward");
 });
 
-// TOOLS-466 review: the speech service can send one unfinished phrase as two results and later move words
-// from one into the other. Words left out per result then let old words through from the new place, and
-// dropped the new word that took their place.
-test("voice at the reading line: words the speech service moves between results after a hand scroll never come back", () => {
-  const before = [said("one question keeps you focused"), said("you answer not", false), said("recite short", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
-  const merged = [said("one question keeps you focused"), said("you answer not recite short", false)];
-  assert.equal(voiceStep(lines, moved, merged).line, -1, "the old words moved into one result: the page stays");
-  const plus = [said("one question keeps you focused"), said("you answer not recite short", false), said("lines hi im sam welcome the big", false)];
-  assert.equal(voiceStep(lines, moved, plus).line, 4, "only the words said after the scroll go on, from the new place");
-  // Changed old words drop only the results there were at the scroll: a later one is all new.
-  const changed = [said("one question keeps you focused"), said("you answered not", false), said("recite short", false), said("hi im sam welcome the big", false)];
-  assert.equal(voiceStep(lines, moved, changed).line, 4, "a result begun after the scroll is followed in full");
+test("voice at the reading line: a hand scroll with every result final counts only newer results, at once", () => {
+  const results = [said("writing scripts takes too long"), said("reading them looks stiff")];
+  const moved = voiceAt(voiceStep(lines, voiceStart(0), results).voice, 3, 3, results);
+  assert.deepEqual([moved.from, moved.waiting], [2, false]);
+  const on = [...results, said("hi im sam welcome the big")];
+  const read = voiceStep(lines, moved, on);
+  assert.equal(read.line, 4, "followed from the new place");
+  // A second hand scroll in the same session leaves out everything heard before it too.
+  const again = voiceAt(read.voice, 7, 7, on);
+  assert.deepEqual([again.from, again.waiting], [3, false]);
+  assert.equal(voiceStep(lines, again, [...on, said("short lines guide", false)]).line, 8, "and goes on from the second place");
 });
 
-// TOOLS-466 review: once the phrase heard at the scroll has finished, corrected, the words it had are
-// never looked for in a later phrase: read again from the new place, they are followed in full.
-test("voice at the reading line: a phrase finished with a correction after a hand scroll leaves the next phrase whole", () => {
-  // Reading line 8 aloud, still unfinished, when the reader scrolls back to line 7 to say it again.
-  const before = [said("one question keeps you focused"), said("you answer not recite"), said("short lines guide", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 7, 7, before);
-  assert.deepEqual(moved.skip, { from: 2, heard: [["short", "lines", "guide"]] });
-  const corrected = [...before.slice(0, 2), said("short lines guided")];
-  const after = voiceStep(lines, moved, corrected);
-  assert.equal(after.line, -1, "the corrected old phrase is still not followed");
-  const again = [...corrected, said("you answer not recite short lines guide", false)];
-  assert.equal(voiceStep(lines, after.voice, again).line, 8, "the same words said again from the new place go on from there");
-});
-
-// TOOLS-466 review: the phrase heard at the scroll finished shorter, and the words it dropped are said again
-// as a new phrase from the new place: they cannot be told from the rest of the old phrase, so they wait,
-// and the words behind them go on from the new place.
-test("voice at the reading line: a phrase finished shorter after a hand scroll lets the words behind the old ones go on", () => {
-  // "Reading them looks stiff." heard and "Hi, I'm Sam. Welcome." too, unfinished, when the reader scrolls to
-  // Sam's line to say it properly.
-  const before = [said("reading them looks stiff hi im sam welcome", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(1), before).voice, 3, 3, before);
-  assert.deepEqual(moved.skip, { from: 0, heard: [["reading", "them", "looks", "stiff", "hi", "im", "sam", "welcome"]] });
-  const shorter = [said("reading them looks stiff")];
-  const after = voiceStep(lines, moved, shorter);
-  assert.equal(after.line, -1, "the old phrase, finished shorter, is still not followed");
-  // Finished as the first part of what was heard, the rest may still come in a later result: the same
-  // words there are taken for the old phrase (the page waits rather than jump), and only words behind them count.
-  const again = [...shorter, said("hi im sam welcome", false)];
-  assert.equal(voiceStep(lines, after.voice, again).line, -1, "the words the old phrase had wait");
-  const on = [...shorter, said("hi im sam welcome the big", false)];
-  assert.equal(voiceStep(lines, after.voice, on).line, 4, "the words behind them go on from the new place");
-});
-
-// TOOLS-466 review: one unfinished result corrected, another one unchanged and going on: the new words
-// of the unchanged one are followed.
-test("voice at the reading line: a correction in one result after a hand scroll never drops the new words of another", () => {
-  const results = [said("writing scripts takes too long"), said("reading them", false), said("today a calmer", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(0), results).voice, 5, 5, results);
-  const on = [said("writing scripts takes too long"), said("reading those", false), said("today a calmer way now one question each", false)];
-  assert.equal(voiceStep(lines, moved, on).line, 6, "the words after \"today a calmer\" go on from the new place");
-});
-
-// TOOLS-466 review: two unfinished results finished as one shorter one, and the same words said again as
-// a new phrase from the new place: they are followed, never taken for the old phrase's words.
-test("voice at the reading line: two results finished as one after a hand scroll leave the next phrase whole", () => {
-  const before = [said("reading them", false), said("looks stiff", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 1, 1, before);
-  assert.deepEqual(moved.skip, { from: 0, heard: [["reading", "them"], ["looks", "stiff"]] });
-  const shorter = [said("reading them")];
-  const after = voiceStep(lines, moved, shorter);
-  assert.equal(after.line, -1, "the old phrase, finished shorter, is still not followed");
-  const again = [...shorter, said("reading them", false), said("looks stiff", false)];
-  assert.equal(voiceStep(lines, after.voice, again).line, 2, "the new phrase is followed in full from the new place");
-  // An old phrase finished as several results stays one phrase: none of its words come back.
-  const split = [said("reading them"), said("looks stiff")];
-  assert.equal(voiceStep(lines, moved, split).line, -1, "finished as two results: still nothing followed");
-  assert.equal(voiceStep(lines, moved, [said("reading them"), said("looks stiff today a calmer way now one question each", false)]).line, 6, "the words behind it go on from the new place");
-});
-
-// TOOLS-466 review: two unfinished results merged into one, finished with a correction, and the phrase said
-// again from the new place: the new phrase is followed in full.
-test("voice at the reading line: two results merged and finished corrected after a hand scroll leave the next phrase whole", () => {
-  // Reading line 8 aloud, as two unfinished results, when the reader scrolls back to line 7 to say it again.
-  const before = [said("one question keeps you focused"), said("you answer not recite"), said("short lines", false), said("guide", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 7, 7, before);
-  assert.deepEqual(moved.skip, { from: 2, heard: [["short", "lines"], ["guide"]] });
-  const merged = [...before.slice(0, 2), said("short lines guided")];
-  const after = voiceStep(lines, moved, merged);
-  assert.equal(after.line, -1, "the old phrase, corrected, is still not followed");
-  const again = [...merged, said("you answer not recite short lines guide", false)];
-  assert.equal(voiceStep(lines, after.voice, again).line, 8, "said again from the new place, it goes on from there");
-});
-
-// TOOLS-466 review: the first of two unfinished results corrected (a word put in front), the second one
-// unchanged: its old words still never move the line.
-test("voice at the reading line: a correction to one result after a hand scroll never lets the old words of the next through", () => {
-  const before = [said("you answer not", false), said("recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
-  assert.deepEqual(moved.skip, { from: 0, heard: [["you", "answer", "not"], ["recite", "short", "lines", "guide", "your", "eyes"]] });
-  for (const first of ["well you answer not", "you answer"]) {
-    const corrected = [said(first), said("recite short lines guide your eyes", false)];
-    assert.equal(voiceStep(lines, moved, corrected).line, -1, `"${first}": the page stays`);
-  }
-});
-
-// TOOLS-466 review: two unfinished results, the old phrase finished as just the first, and the second one's
-// words said again as a new phrase: once a result has gone, a result in its place is new.
-test("voice at the reading line: a result gone after a hand scroll comes back as a new phrase, followed", () => {
-  const before = [said("reading them", false), said("looks stiff", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(0), before).voice, 1, 1, before);
-  const shorter = voiceStep(lines, moved, [said("reading them")]);
-  assert.equal(shorter.line, -1, "the old phrase, finished shorter, is still not followed");
-  assert.deepEqual(shorter.voice.skip, { from: 0, heard: [["reading", "them", "looks", "stiff"]], end: 1 }, "the gone result's words go with the one before, and the finished phrase ends there");
-  const next = voiceStep(lines, shorter.voice, [said("reading them"), said("looks stiff today", false)]);
-  assert.equal(next.line, 2, "the new phrase is followed from the new place");
-});
-
-// TOOLS-466 review: one unfinished result at the scroll, split by the speech service into a finished first
-// part and an unfinished rest: the rest is still the old phrase, and only words behind it count.
-test("voice at the reading line: one result split in two after a hand scroll never lets its old words through", () => {
-  const before = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
-  const split = [said("you answer not"), said("recite short lines guide your eyes", false)];
-  const after = voiceStep(lines, moved, split);
-  assert.equal(after.line, -1, "the old words, split, do not move the page");
-  const on = [said("you answer not"), said("recite short lines guide your eyes hi im sam welcome the big", false)];
-  assert.equal(voiceStep(lines, after.voice, on).line, 4, "the words behind them go on from the new place");
-});
-
-// TOOLS-466 review: a result there was at the scroll, still unfinished, with its first word changed: still
-// the old phrase until every result has finished.
-test("voice at the reading line: a changed first word in an old result after a hand scroll never lets its words through", () => {
-  const before = [said("you answer not", false), said("recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
-  const changed = voiceStep(lines, moved, [said("you answer not"), said("please recite short lines guide your eyes", false)]);
-  assert.equal(changed.line, -1, "the corrected old words do not move the page");
-  const done = voiceStep(lines, changed.voice, [said("you answer not"), said("please recite short lines guide your eyes")]);
-  assert.equal(done.line, -1);
-  const next = voiceStep(lines, done.voice, [said("you answer not"), said("please recite short lines guide your eyes"), said("hi im sam welcome the big", false)]);
-  assert.equal(next.line, 4, "the next phrase goes on from the new place");
-});
-
-// TOOLS-466 review: words moved from one old result into the one before, or put in front of one, and an
-// old phrase finished as its first part with the rest in a later event: still the old phrase.
-test("voice at the reading line: old words moved, put in front or finished in parts after a hand scroll never move the line", () => {
-  const two = [said("you answer not", false), said("recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), two).voice, 3, 3, two);
-  assert.equal(voiceStep(lines, moved, [said("you answer not recite"), said("short lines guide your eyes", false)]).line, -1, "a word moved into the result before");
-  assert.equal(voiceStep(lines, moved, [said("you answer not"), said("well recite short lines guide your eyes", false)]).line, -1, "a word put in front");
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const movedOne = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const first = voiceStep(lines, movedOne, [said("you answer not")]);
-  assert.equal(first.line, -1);
-  const rest = voiceStep(lines, first.voice, [said("you answer not"), said("recite short lines guide your eyes", false)]);
-  assert.equal(rest.line, -1, "the rest in a later event is still the old phrase");
-  const on = voiceStep(lines, rest.voice, [said("you answer not"), said("recite short lines guide your eyes hi im sam welcome the big", false)]);
-  assert.equal(on.line, 4, "the words behind it go on from the new place");
-});
-
-// TOOLS-466 review: one old result split in two and corrected: the rest of the heard words in the newer
-// result, still growing, corrected or finished, never move the line.
-test("voice at the reading line: an old result split and corrected after a hand scroll never lets its rest through", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  for (const rest of ["recite short", "recite short lines guide your eyes", "recite short lines guided your eyes", "well recite short lines guide your eyes"]) {
-    assert.equal(voiceStep(lines, moved, [said("you answered not"), said(rest, false)]).line, -1, `"${rest}" stays`);
-  }
-  const done = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes")]);
-  assert.equal(done.line, -1, "finished: still nothing followed");
-  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recite short lines guide your eyes"), said("hi im sam welcome the big", false)]);
-  assert.equal(next.line, 4, "the next phrase goes on from the new place");
-  const on = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes hi im sam welcome the big", false)]);
-  assert.equal(on.line, 4, "words behind the rest go on from the new place");
-  // The corrected first part finished on its own, the rest coming in a later event: it still waits.
-  const first = voiceStep(lines, moved, [said("you answered not")]);
-  assert.equal(first.line, -1);
-  assert.equal(voiceStep(lines, first.voice, [said("you answered not"), said("recite short lines guide your eyes", false)]).line, -1, "the rest, later: stays");
-  assert.equal(voiceStep(lines, first.voice, [said("you answered not"), said("hi im sam welcome the big", false)]).line, 4, "a new phrase instead is followed");
-});
-
-// TOOLS-466 review: a new phrase after an old one finished shorter than it was heard is followed, also when
-// it has two of the old phrase's words in a row further on.
-// TOOLS-466 review: the old phrase finished (corrected) in the same event as a new phrase begins is followed
-// just as when the two come in separate events.
-test("voice at the reading line: an old phrase finishing in the same event as a new one begins lets the new one go on", () => {
-  const one = [said("reading them looks stiff", false)];
-  // Heard while the page was on line 0, then scrolled to line 1 (Reading them looks stiff) to say it again.
-  const moved = voiceAt(voiceStep(lines, voiceStart(0), one).voice, 1, 1, one);
-  assert.ok(moved.skip);
-  const apart = voiceStep(lines, voiceStep(lines, moved, [said("reading those looks stiff")]).voice, [said("reading those looks stiff"), said("reading them looks stiff", false)]);
-  const together = voiceStep(lines, moved, [said("reading those looks stiff"), said("reading them looks stiff", false)]);
-  assert.ok(apart.line >= 2, `apart: followed (${apart.line})`);
-  assert.equal(together.line, apart.line, "together: the same");
-});
-
-// TOOLS-466 review: a newer result once taken for the rest of the old phrase stays part of it when the
-// service corrects its first words.
-test("voice at the reading line: a split-off rest corrected at its front after a hand scroll stays left out", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
-  assert.equal(split.line, -1);
-  const fixed = voiceStep(lines, split.voice, [said("you answered not"), said("recited shorter lines guide your eyes", false)]);
-  assert.equal(fixed.line, -1, "corrected at its front: still left out");
-  const done = voiceStep(lines, fixed.voice, [said("you answered not"), said("recited shorter lines guide your eyes")]);
-  assert.equal(done.line, -1, "and once finished");
-  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recited shorter lines guide your eyes"), said("hi im sam welcome the big", false)]);
-  assert.equal(next.line, 4, "the next phrase goes on from the new place");
-});
-
-// TOOLS-466 review: an old phrase finished with a word left out inside it has ended; the same phrase said
-// again after it is followed, not taken for its rest.
-test("voice at the reading line: an old phrase finished with a word left out lets the same phrase said again go on", () => {
-  const one = [said("hi im sam welcome", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(5), one).voice, 3, 3, one);
-  assert.ok(moved.skip);
-  const fixed = voiceStep(lines, moved, [said("hi sam welcome")]);
-  assert.equal(fixed.line, -1);
-  for (const final of [false, true]) {
-    const again = [said("hi sam welcome"), said("hi im sam welcome", final)];
-    const apart = voiceStep(lines, fixed.voice, again);
-    assert.ok((final ? apart.voice.follow.line : apart.line) >= 4, `apart, ${final ? "final" : "unfinished"}: followed (${apart.line})`);
-    const together = voiceStep(lines, moved, again);
-    assert.ok((final ? together.voice.follow.line : together.line) >= 4, `together, ${final ? "final" : "unfinished"}: followed (${together.line})`);
-  }
-});
-
-// TOOLS-466 review: the last word corrected when the old phrase finished: it has ended all the same.
-test("voice at the reading line: an old phrase finished with its last word corrected lets the same sentence said again go on", () => {
-  const two = ["Bright lights shine.", "Camera stays steady.", "Then we start."].map(speechWords);
-  const one = [said("bright lights shine", false)];
-  const moved = voiceAt(voiceStep(two, voiceStart(1), one).voice, 0, 0, one);
-  assert.ok(moved.skip);
-  const fixed = voiceStep(two, moved, [said("bright lights shined")]);
-  assert.equal(fixed.line, -1);
-  for (const final of [false, true]) {
-    const again = [said("bright lights shined"), said("bright lights shine", final)];
-    for (const [how, step] of [["apart", voiceStep(two, fixed.voice, again)], ["together", voiceStep(two, moved, again)]]) {
-      assert.equal(final ? step.voice.follow.line : step.line, 1, `${how}, ${final ? "final" : "unfinished"}: on to line 1`);
-    }
-  }
-});
-
-// TOOLS-466 review: the rest split off with its first two words corrected, in the first event after the move.
-test("voice at the reading line: a rest split off with its front corrected at once after a hand scroll stays left out", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recited shorter lines guide your eyes", false)]);
-  assert.equal(split.line, -1);
-  const done = voiceStep(lines, split.voice, [said("you answered not"), said("recited shorter lines guide your eyes")]);
-  assert.equal(done.line, -1, "once finished too");
-  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recited shorter lines guide your eyes"), said("hi im sam welcome the big", false)]);
-  assert.equal(next.line, 4, "the next phrase goes on from the new place");
-});
-
-// TOOLS-466 review: the old phrase finished with its last heard word changed and the next phrase taken at
-// first for its rest: once the service corrects it to words the old phrase never had, it is followed.
-test("voice at the reading line: a new phrase starting like the old one's last word is followed after the old one finished", () => {
-  const one = [said("one question keeps you focus it", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 7, 7, one);
-  const first = voiceStep(lines, moved, [said("one question keeps you focused"), said("it", false)]);
-  const fixed = voiceStep(lines, first.voice, [said("one question keeps you focused"), said("you answer not recite", false)]);
-  assert.ok(fixed.line >= 7, `the new phrase is followed (${fixed.line})`);
-});
-
-// TOOLS-466 review: a rest taken for the old phrase, then corrected inside: its old words stay left out.
-test("voice at the reading line: a split-off rest corrected inside after a hand scroll never moves the line", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
-  assert.equal(split.line, -1);
-  for (const final of [false, true]) {
-    const fixed = voiceStep(lines, split.voice, [said("you answered not"), said("recite shorter lines guided your eyes", final)]);
-    assert.equal(fixed.line, -1, `corrected inside, ${final ? "final" : "unfinished"}: stays`);
-    assert.equal(voiceStep(lines, moved, [said("you answered not"), said("recite shorter lines guided your eyes", final)]).line, -1, `the same in the first event, ${final ? "final" : "unfinished"}`);
-  }
-  const done = voiceStep(lines, split.voice, [said("you answered not"), said("recite shorter lines guided your eyes")]);
-  const next = voiceStep(lines, done.voice, [said("you answered not"), said("recite shorter lines guided your eyes"), said("hi im sam welcome the big", false)]);
-  assert.equal(next.line, 4, "new speech goes on from the new place");
-});
-
-// TOOLS-466 review: a split-off rest that grows one word at a time is judged only once it has words enough.
-test("voice at the reading line: a split-off rest growing word by word after a hand scroll stays left out", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  for (const [first, grown] of [["recited", "recited shorter lines guide your eyes"], ["well", "well recite short lines guide your eyes"], ["recited shorter", "recited shorter lines guide your eyes"]]) {
-    const a = voiceStep(lines, moved, [said("you answered not"), said(first, false)]);
-    assert.equal(a.line, -1, `"${first}"`);
-    const b = voiceStep(lines, a.voice, [said("you answered not"), said(grown, false)]);
-    assert.equal(b.line, -1, `"${grown}"`);
-    const c = voiceStep(lines, b.voice, [said("you answered not"), said(grown), said("hi im sam welcome the big")]);
-    assert.equal(c.line, 4, `new speech after "${grown}" goes on from the new place`);
-  }
-  let step = moved;
-  for (const grown of ["recited", "recited shorter", "recited shorter lines", "recited shorter lines guide", "recited shorter lines guide your", "recited shorter lines guide your eyes"]) {
-    assert.equal(voiceStep(lines, moved, [said("you answered not"), said(grown, false)]).line, -1, `"${grown}" at once`);
-    const next = voiceStep(lines, step, [said("you answered not"), said(grown, false)]);
-    assert.equal(next.line, -1, `"${grown}" word by word`);
-    step = next.voice;
-  }
-  const d = voiceStep(lines, moved, [said("you answered not"), said("hi im sam welcome the big")]);
-  assert.equal(d.line, 4, "a finished new phrase still ends the old one");
-});
-
-// TOOLS-466 review: a rest taken for the old phrase keeps its size, whatever the service corrects in it.
-test("voice at the reading line: a split-off rest corrected at its end after a hand scroll never moves the line", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 8, 8, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
-  assert.equal(split.line, -1);
-  for (const final of [false, true]) {
-    const fixed = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines guided your eye", final)]);
-    assert.equal(fixed.line, -1, `corrected at its end, ${final ? "final" : "unfinished"}: stays`);
-  }
-});
-
-// TOOLS-466 review: new words behind a rest taken for the old phrase stay followed, a pair said again in them too.
-test("voice at the reading line: new words behind a split-off rest stay followed when they repeat an old pair", () => {
-  const five = ["Look at the light soft.", "Then a pause here.", "Try a new angle now.", "Look at the light again.", "The end comes soon."].map(speechWords);
-  const one = [said("look at the light soft", false)];
-  const moved = voiceAt(voiceStep(five, voiceStart(0), one).voice, 2, 2, one);
-  const split = voiceStep(five, moved, [said("look at"), said("the light soft", false)]);
-  assert.equal(split.line, -1);
-  for (const final of [false, true]) {
-    const more = voiceStep(five, split.voice, [said("look at"), said("the lights soft try a new angle now look at the light again", final)]);
-    assert.ok(more.line >= 3, `the new words are followed past a repeated old pair, ${final ? "final" : "unfinished"}`);
-  }
-});
-
-// TOOLS-466 review: a rest taken for the old phrase stays left out when the result before it finishes corrected.
-test("voice at the reading line: a split-off rest stays left out when the front finishes corrected", () => {
-  const four = ["We test the camera.", "Bright camera lights stay soft.", "Then we start the show.", "Hi there friends."].map(speechWords);
-  const one = [said("we test the camera bright camera lights", false)];
-  const moved = voiceAt(voiceStep(four, voiceStart(0), one).voice, 2, 2, one);
-  const split = voiceStep(four, moved, [said("we test the camera", false), said("bright camera lights", false)]);
-  assert.equal(split.line, -1);
-  const fixed = voiceStep(four, split.voice, [said("we test the camera lights"), said("bright camera lights", false)]);
-  assert.equal(fixed.line, -1, "the front finishing corrected moves nothing");
-  for (const final of [false, true]) {
-    const both = voiceStep(four, moved, [said("we test the camera lights"), said("bright camera lights", final)]);
-    assert.equal(both.line, -1, `corrected and split in one event, ${final ? "final" : "unfinished"}: moves nothing`);
-  }
-  const done = voiceStep(four, fixed.voice, [said("we test the camera lights"), said("bright camera lights")]);
-  assert.equal(done.line, -1, "the rest finishing moves nothing");
-  const next = voiceStep(four, done.voice, [said("we test the camera lights"), said("bright camera lights"), said("then we start the show hi there", false)]);
-  assert.equal(next.line, 3, "new speech goes on from the new place");
-});
-
-// TOOLS-466 review: a split-off rest with a word dropped and one corrected is still the old phrase's rest.
-test("voice at the reading line: a split-off rest with a word dropped and corrected after a hand scroll stays left out", () => {
-  const four = ["Hi there friends.", "We test the camera.", "Bright camera lights stay soft.", "Then we start the show."].map(speechWords);
-  const one = [said("we test the camera bright camera lights stay soft", false)];
-  const moved = voiceAt(voiceStep(four, voiceStart(1), one).voice, 0, 0, one);
-  for (const final of [false, true]) {
-    const split = voiceStep(four, moved, [said("we test the camera bright"), said("lights stays soft", final)]);
-    assert.equal(split.line, -1, `split and corrected, ${final ? "final" : "unfinished"}: stays`);
-  }
-  const done = voiceStep(four, moved, [said("we test the camera bright"), said("lights stays soft")]);
-  const next = voiceStep(four, done.voice, [said("we test the camera bright"), said("lights stays soft"), said("hi there friends we test", false)]);
-  assert.equal(next.line, 1, "new speech goes on from the new place");
-});
-
-// TOOLS-466 review: a split-off rest that finishes with its last words dropped still ends the old phrase.
-test("voice at the reading line: a split-off rest finished short still ends the old phrase", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
-  const short = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines guide")]);
-  assert.equal(short.line, -1);
-  const hi = voiceStep(lines, short.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome")]);
-  assert.notEqual(hi.voice.skip?.end, undefined, "the old phrase has ended");
-  const next = voiceStep(lines, hi.voice, [said("you answered not"), said("recite short lines guide"), said("hi im sam welcome"), said("your eyes see the big idea", false)]);
-  assert.equal(next.line, 5, "a new phrase starting with the old dropped words is followed");
-});
-
-// TOOLS-466 review: a rest taken for the old phrase that the service shortens lets new words behind it through.
-test("voice at the reading line: new words behind a shortened split-off rest are followed", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 4, 4, one);
-  const split = voiceStep(lines, moved, [said("you answered not"), said("recite short lines guide your eyes", false)]);
-  assert.equal(split.line, -1);
-  for (const final of [false, true]) {
-    const short = voiceStep(lines, split.voice, [said("you answered not"), said("recite short lines the big idea", final)]);
-    assert.equal(short.line, 5, `"the big idea" is followed, ${final ? "final" : "unfinished"}`);
-  }
-});
-
-// TOOLS-466 review: a finished rest and a finished new phrase in one event: the new phrase is followed whole.
-test("voice at the reading line: a finished rest and a new phrase in one event end the old phrase", () => {
-  const one = [said("you answer not recite short lines guide your eyes", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const r = voiceStep(lines, moved, [said("you answered not"), said("recite short lines"), said("well then so guide your eyes")]);
-  assert.equal(r.voice.skip.end, 2, "the old phrase ends after its rest");
-  assert.equal(r.line, 8, "the new phrase is followed whole");
-});
-
-// TOOLS-466 second look (PR #74): a link label heard before a hand scroll never opens its link after it.
+// TOOLS-466 second looks (PR #74, #77): a link label heard before a hand scroll, finished or not, never
+// opens its link after it; said again after the first pause, it does.
 test("voice at the reading line: a link label heard before a hand scroll opens nothing until said again", () => {
   const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
-  const one = [said("reading them looks stiff annual report", false)];
-  const start = voiceStep(lines, voiceStart(1), one);
-  assert.equal(start.link, null, "no link there yet");
-  const moved = voiceAt(start.voice, 6, 6, one);
-  for (const final of [false, true]) {
-    const old = voiceStep(lines, moved, [said("reading them looks stiff annual report", final)], { links: report });
-    assert.equal(old.link, null, `the old words open nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const again = voiceStep(lines, voiceStep(lines, moved, [said("reading them looks stiff annual report")], { links: report }).voice,
-    [said("reading them looks stiff annual report"), said("annual report", false)], { links: report });
-  assert.equal(again.link?.url, "https://report.test/", "said again, it opens");
-});
-
-// TOOLS-466 second look (PR #77): a label finished before the hand scroll was still among the last three
-// results, so any new word after the scroll opened its link.
-test("voice at the reading line: a link label finished before a hand scroll opens nothing after it", () => {
-  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
+  // Finished before the scroll: still among the last three results, but a new word after it opens nothing.
   const one = [said("reading them looks stiff annual report")];
-  const start = voiceStep(lines, voiceStart(1), one);
-  assert.equal(start.link, null, "no link there yet");
-  const moved = voiceAt(start.voice, 6, 6, one);
-  for (const final of [false, true]) {
-    const other = voiceStep(lines, moved, [...one, said("another", final)], { links: report });
-    assert.equal(other.link, null, `a new word after the scroll opens nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const quiet = voiceStep(lines, moved, [...one, said("another")], { links: report });
-  const again = voiceStep(lines, quiet.voice, [...one, said("another"), said("annual report", false)], { links: report });
-  assert.equal(again.link?.url, "https://report.test/", "said again after the scroll, it opens");
-  assert.equal(voiceSession(moved).linkFrom, 0, "a new session numbers its results from 0 again");
-  // A label begun before the scroll and ended after it opens nothing either.
-  const half = [said("reading them looks stiff annual")];
-  const cut = voiceAt(voiceStep(lines, voiceStart(1), half).voice, 6, 6, half);
-  assert.equal(voiceStep(lines, cut, [...half, said("report", false)], { links: report }).link, null, "its first word came before the scroll");
-  assert.equal(voiceStep(lines, cut, [...half, said("report"), said("annual report", false)], { links: report }).link?.url, "https://report.test/");
-  // A second scroll in the same session leaves out what was finished before it too.
-  const twice = [...one, said("another")];
-  const later = [...twice, said("short lines annual report")];
-  const second = voiceStep(lines, voiceStep(lines, moved, twice).voice, later).voice;
-  const again2 = voiceAt(second, 2, 2, later);
-  assert.equal(again2.linkFrom, 3);
-  assert.equal(voiceStep(lines, again2, [...later, said("another")], { links: report }).link, null, "the label before the second scroll opens nothing");
-});
-
-// TOOLS-466 second look (PR #77): the speech service split the phrase heard at the scroll and dropped a
-// word before its last one ("today we check the wordfence" into "today we check" and "wordfence").
-test("voice at the reading line: one old word split off with the word before it dropped never moves the line or opens a link", () => {
-  const wf = ["Today we check the wordfence.", "Then a short break.", "Wordfence.", "It blocks bad logins."].map(speechWords);
-  const links = [{ key: "s:2", label: "Wordfence", url: "https://wordfence.test/" }];
-  const one = [said("today we check the wordfence", false)];
-  const moved = voiceAt(voiceStep(wf, voiceStart(0), one).voice, 2, 2, one);
-  for (const final of [false, true]) {
-    const split = voiceStep(wf, moved, [said("today we check"), said("wordfence", final)], { links });
-    assert.equal(split.line, -1, `the old word moves nothing, ${final ? "final" : "unfinished"}`);
-    assert.equal(split.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const done = voiceStep(wf, moved, [said("today we check"), said("wordfence")], { links });
-  const next = voiceStep(wf, done.voice, [said("today we check"), said("wordfence"), said("wordfence it blocks bad", false)], { links });
-  assert.equal(next.line, 3, "new speech goes on from the new place");
-  assert.equal(next.link?.url, "https://wordfence.test/", "and the label said again opens its link");
-  // The trade-off: a new phrase that starts with that word before the old phrase has ended loses that word
-  // (and any more of its first words that go on with the old phrase); the words after them are followed.
-  const on = voiceStep(wf, moved, [said("today we check"), said("wordfence it blocks bad", false)], { links });
-  assert.equal(on.line, 3, "the words after it move the line");
-  assert.equal(on.link, null, "the word taken as old opens nothing");
-});
-
-// TOOLS-466 review: one common word ("to") where the old phrase finished short is too little to take a new
-// phrase for its rest.
-test("voice at the reading line: a new phrase starting with a common word after the old one finished short is followed", () => {
-  const parts = ["Hi there friends.", "And then we go to the next part.", "Here is the plan.", "To begin with the next slide."].map(speechWords);
-  const one = [said("and then we go to the next part", false)];
-  const moved = voiceAt(voiceStep(parts, voiceStart(1), one).voice, 3, 3, one);
-  const step = voiceStep(parts, moved, [said("and then we go"), said("to begin with the next slide")]);
-  assert.equal(step.line, 3, "followed from the new place");
-  assert.equal(step.voice.follow.word, 6, "all of its words");
-});
-
-// TOOLS-466 second look (PR #77): the split-off rest of the old phrase corrected at its last word.
-test("voice at the reading line: a split-off rest with its last old word corrected after a hand scroll never moves the line or opens a link", () => {
-  const ar = ["We test the annual report.", "Then a short break.", "Annual review.", "It shows the year."].map(speechWords);
-  const links = [{ key: "s:2", label: "Review", url: "https://review.test/" }];
-  const one = [said("we test the annual report", false)];
-  const moved = voiceAt(voiceStep(ar, voiceStart(0), one).voice, 2, 2, one);
-  const split = voiceStep(ar, moved, [said("we test the"), said("annual report", false)], { links });
-  assert.equal(split.line, -1);
-  for (const final of [false, true]) {
-    const fixed = voiceStep(ar, split.voice, [said("we test the"), said("annual review", final)], { links });
-    assert.equal(fixed.line, -1, `corrected, ${final ? "final" : "unfinished"}: moves nothing`);
-    assert.equal(fixed.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const done = voiceStep(ar, split.voice, [said("we test the"), said("annual review")], { links });
-  const next = voiceStep(ar, done.voice, [said("we test the"), said("annual review"), said("annual review it shows", false)], { links });
-  assert.equal(next.line, 3, "new speech goes on from the new place");
-  assert.equal(next.link?.url, "https://review.test/", "and the label said again opens its link");
-});
-
-// TOOLS-466 second look (PR #77, round 4): the split-off rest of the old phrase is its last word alone, and the
-// service then corrects that word, so none of the heard words is left in it.
-test("voice at the reading line: a one-word split-off rest corrected after a hand scroll never moves the line or opens a link", () => {
-  const ar = ["We test the annual report.", "Then a short break.", "Review.", "It shows the year."].map(speechWords);
-  const links = [{ key: "s:2", label: "Review", url: "https://review.test/" }];
-  const one = [said("we test the annual report", false)];
-  const moved = voiceAt(voiceStep(ar, voiceStart(0), one).voice, 2, 2, one);
-  const split = voiceStep(ar, moved, [said("we test the annual"), said("report", false)], { links });
-  assert.equal(split.line, -1);
-  assert.equal(split.link, null);
-  for (const final of [false, true]) {
-    const fixed = voiceStep(ar, split.voice, [said("we test the annual"), said("review", final)], { links });
-    assert.equal(fixed.line, -1, `corrected, ${final ? "final" : "unfinished"}: moves nothing`);
-    assert.equal(fixed.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const done = voiceStep(ar, split.voice, [said("we test the annual"), said("review")], { links });
-  const next = voiceStep(ar, done.voice, [said("we test the annual"), said("review"), said("review", false)], { links });
-  assert.equal(next.line, 3, "the word said anew is followed: its one-word line is said whole");
-  assert.equal(next.link?.url, "https://review.test/", "and opens its link");
-});
-
-// TOOLS-466 second look (PR #77): the old phrase finished with a filler in place of its last word, which the
-// service then sends as a result of its own.
-test("voice at the reading line: an old phrase finished with a filler and its last word split off never moves the line or opens a link", () => {
-  const ar = ["We test the annual report.", "Then a short break.", "Report.", "It shows the year."].map(speechWords);
-  const links = [{ key: "s:2", label: "Report", url: "https://report.test/" }];
-  const one = [said("we test the annual report", false)];
-  const moved = voiceAt(voiceStep(ar, voiceStart(0), one).voice, 2, 2, one);
-  for (const final of [false, true]) {
-    const split = voiceStep(ar, moved, [said("we test the annual um"), said("report", final)], { links });
-    assert.equal(split.line, -1, `the old word moves nothing, ${final ? "final" : "unfinished"}`);
-    assert.equal(split.link, null, `and opens nothing, ${final ? "final" : "unfinished"}`);
-  }
-  const done = voiceStep(ar, moved, [said("we test the annual um"), said("report")], { links });
-  const next = voiceStep(ar, done.voice, [said("we test the annual um"), said("report"), said("report it shows", false)], { links });
-  assert.equal(next.line, 3, "new speech goes on from the new place");
-  assert.equal(next.link?.url, "https://report.test/", "and the label said again opens its link");
-});
-
-// TOOLS-466 review: a label in the phrase heard at the scroll, corrected by the service afterwards.
-test("voice at the reading line: a label in a phrase corrected after a hand scroll opens nothing", () => {
-  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
-  const one = [said("reading them looks stiff annual report", false)];
   const moved = voiceAt(voiceStep(lines, voiceStart(1), one).voice, 6, 6, one);
   for (const final of [false, true]) {
-    const fixed = voiceStep(lines, moved, [said("reading those looks stiff annual report", final)], { links: report });
-    assert.equal(fixed.link, null, `corrected, ${final ? "final" : "unfinished"}: opens nothing`);
+    assert.equal(voiceStep(lines, moved, [...one, said("another", final)], { links: report }).link, null, `a new word after it opens nothing (${final ? "final" : "unfinished"})`);
+  }
+  const quiet = voiceStep(lines, moved, [...one, said("another")], { links: report });
+  assert.equal(voiceStep(lines, quiet.voice, [...one, said("another"), said("annual report", false)], { links: report }).link?.url, "https://report.test/", "said again, it opens");
+  // Unfinished at the scroll, then going on as heard or corrected: it opens nothing either.
+  const open = [said("reading them looks stiff annual report", false)];
+  const cut = voiceAt(voiceStep(lines, voiceStart(1), open).voice, 6, 6, open);
+  for (const heard of ["reading them looks stiff annual report", "reading those looks stiff annual report"]) {
+    for (const final of [false, true]) {
+      assert.equal(voiceStep(lines, cut, [said(heard, final)], { links: report }).link, null, `"${heard}" (${final ? "final" : "unfinished"}) opens nothing`);
+    }
+  }
+  // A label begun before the scroll and ended after it opens nothing.
+  const half = [said("reading them looks stiff annual")];
+  const split = voiceAt(voiceStep(lines, voiceStart(1), half).voice, 6, 6, half);
+  assert.equal(voiceStep(lines, split, [...half, said("report", false)], { links: report }).link, null);
+});
+
+// TOOLS-466 reviews and second looks (PR #77, rounds 1 to 4 and the last one): the speech service split the
+// phrase heard at the scroll, dropped a word, put a filler in, or corrected the split-off rest. None of it
+// moves the line or opens a link; said again after the first pause, it does.
+test("voice at the reading line: a phrase split or corrected after a hand scroll never moves the line or opens a link", () => {
+  const cases = [
+    { lines: ["Today we check the wordfence.", "Then a short break.", "Wordfence.", "It blocks bad logins."], label: "Wordfence",
+      heard: "today we check the wordfence", steps: [["today we check", "wordfence"]], again: "wordfence it blocks bad" },
+    { lines: ["We test the annual report.", "Then a short break.", "Annual review.", "It shows the year."], label: "Review",
+      heard: "we test the annual report", steps: [["we test the", "annual report"], ["we test the", "annual review"]], again: "annual review it shows" },
+    { lines: ["We test the annual report.", "Then a short break.", "Review.", "It shows the year."], label: "Review",
+      heard: "we test the annual report", steps: [["we test the annual", "report"], ["we test the annual", "review"]], again: "review" },
+    { lines: ["We test the annual report.", "Then a short break.", "Report.", "It shows the year."], label: "Report",
+      heard: "we test the annual report", steps: [["we test the annual um", "report"]], again: "report it shows" },
+    { lines: ["Today we check the world fence.", "Then a short break.", "WordPress.", "It runs the blog."], label: "WordPress",
+      heard: "today we check the world fence", steps: [["today we check the", "world fence"], ["today we check the", "wordpress"]], again: "wordpress it runs" },
+  ];
+  for (const c of cases) {
+    const ls = c.lines.map(speechWords);
+    const links = [{ key: "s:2", label: c.label, url: "https://link.test/" }];
+    const heard = [said(c.heard, false)];
+    let v = voiceAt(voiceStep(ls, voiceStart(0), heard).voice, 2, 2, heard);
+    let done = null;
+    for (const [front, rest] of c.steps) {
+      for (const final of [false, true]) {
+        const results = [said(front), said(rest, final)];
+        const r = voiceStep(ls, v, results, { links });
+        assert.deepEqual([r.line, r.link], [-1, null], `"${front}" + "${rest}" (${final ? "final" : "unfinished"}) moves nothing and opens nothing`);
+        if (final) done = { voice: r.voice, results };
+        else v = r.voice;
+      }
+    }
+    const next = voiceStep(ls, done.voice, [...done.results, said(c.again, false)], { links });
+    assert.deepEqual([next.line, next.link?.url], [3, "https://link.test/"], `"${c.again}" said after the pause goes on and opens`);
   }
 });
 
-test("voice at the reading line: a new phrase sharing a word pair with the old one after a hand scroll is followed", () => {
-  const one = [said("one question keeps you focus it", false)];
-  const moved = voiceAt(voiceStep(lines, voiceStart(6), one).voice, 3, 3, one);
-  const start = voiceStep(lines, moved, [said("one question keeps you focused"), said("hi im sam welcome the big idea", false)]);
-  assert.ok(start.line >= 4, `followed from the new place (${start.line})`);
-  const grown = voiceStep(lines, start.voice, [said("one question keeps you focused"), said("hi im sam welcome the big idea one question", false)]);
-  assert.ok(grown.line >= 4, `still followed as it grows (${grown.line})`);
-  const done = voiceStep(lines, grown.voice, [said("one question keeps you focused"), said("hi im sam welcome the big idea one question")]);
-  assert.ok(done.voice.follow.line >= 4, `and once finished (${done.voice.follow.line})`);
-});
-
-test("voice at the reading line: a new sentence sharing a common pair with an old one finished shorter is followed", () => {
-  const cam = ["Today we are testing the camera.", "It sits on a small arm.", "See how close we are.", "The light stays soft."].map(speechWords);
-  const one = [said("today we are testing the camera", false)];
-  const moved = voiceAt(voiceStep(cam, voiceStart(0), one).voice, 2, 2, one);
-  for (const final of [false, true]) {
-    const step = voiceStep(cam, moved, [said("today we test the camera"), said("see how close we are", final)]);
-    assert.ok(step.line >= 2 && (final ? step.voice.follow.line : step.line) >= 2, `followed from the new place (${final ? "final" : "interim"}: ${step.line})`);
-    assert.notEqual(step.line, -1);
-  }
-  const more = voiceStep(cam, moved, [said("today we test the camera"), said("see how close we are the light", false)]);
-  assert.equal(more.line, 3, "and on to the next line");
+test("voice at the reading line: a new speech session after a hand scroll starts clean", () => {
+  const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  const fresh = voiceSession(moved);
+  assert.deepEqual([fresh.follow, fresh.from, fresh.waiting], [followStart(3), 0, false]);
+  assert.equal(voiceStep(lines, fresh, [said("hi im sam welcome the big", false)]).line, 4, "its results are followed from the new place at once");
 });
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
