@@ -16,6 +16,30 @@ export function speechWords(text) {
     .filter(Boolean);
 }
 
+/**
+ * Where each of `words` (the line's speechWords) sits in `text`, the line as the page shows it: one
+ * `[start, end]` per word, or null for a word the text does not have where expected. Addresses and a
+ * Next:/Now: label are not words, as for speechWords; a text word that is not the next word expected
+ * (nor the one after it) is passed over. Used to mark the words already heard in the line being read.
+ */
+export function wordSpans(text, words) {
+  const s = String(text ?? "");
+  const blank = (m) => " ".repeat(m.length);
+  const masked = s.replace(/https?:\/\/\S+/gi, blank).replace(/^\s*(next week|next|now):/i, blank);
+  const spans = words.map(() => null);
+  let t = 0;
+  for (const m of masked.matchAll(/[\p{L}\p{N}\p{M}'’]+/gu)) {
+    for (const w of speechWords(m[0])) {
+      if (t >= words.length) return spans;
+      const n = w === words[t] ? t : w === words[t + 1] ? t + 1 : -1;
+      if (n < 0) continue;
+      spans[n] = [m.index, m.index + m[0].length];
+      t = n + 1;
+    }
+  }
+  return spans;
+}
+
 function editDistanceAtMostOne(a, b) {
   if (Math.abs(a.length - b.length) > 1) return false;
   let i = 0;
@@ -84,8 +108,14 @@ export function followStart(line) {
  *   strong run: three words in a row, two of them not common.
  * So a single word, or a pair of common words, that also appears in a later
  * line never moves the line. "In a row" forgives one missed or extra word.
+ * With `sectionOf` (the section number of each line), a jump into another
+ * section takes a longer run: four words in a row, three of them not common
+ * (TOOLS-493: a phrase two sections share pulled the line there). Reading on
+ * from the end of one section into the start of the next moves as before, and
+ * so does the first word followed from a place (`moved` still false: at the
+ * start, or after the reader scrolled), where the reader may begin anywhere near.
  */
-export function followWords(lines, state, words, { ahead = 6, keep = 8 } = {}) {
+export function followWords(lines, state, words, { ahead = 6, keep = 8, sectionOf = null } = {}) {
   // All words in one list; starts[k] is where line k begins in it.
   const flat = [];
   const starts = lines.map((ws, k) => {
@@ -102,7 +132,7 @@ export function followWords(lines, state, words, { ahead = 6, keep = 8 } = {}) {
     const word = { w, used: false };
     heard.push(word);
     if (heard.length > keep) heard.shift();
-    const j = nextWord(flat, starts, at, heard, ahead);
+    const j = nextWord(flat, starts, at, heard, ahead, moved ? sectionOf : null);
     if (j >= 0) { at = j + 1; moved = word.used = true; }
   }
   if (at >= flat.length) {
@@ -113,10 +143,11 @@ export function followWords(lines, state, words, { ahead = 6, keep = 8 } = {}) {
 }
 
 /** The script word the newest heard word is, or -1 when it does not move the cursor. */
-function nextWord(flat, starts, at, heard, ahead) {
+function nextWord(flat, starts, at, heard, ahead, sectionOf) {
   const cur = flat[Math.min(at, flat.length - 1)].k;
   const lo = cur > 0 ? starts[cur - 1] : 0;
   const strong = (r) => r.n >= 3 && r.strong >= 2;
+  const across = (r) => r.n >= 4 && r.strong >= 3;
   let pick = -1;
   let pickRun = 0;
   let pickFar = Infinity;
@@ -126,10 +157,11 @@ function nextWord(flat, starts, at, heard, ahead) {
     // move already); going back, all of them.
     const { all, ahead: fresh } = runTo(flat, heard, j, at);
     const d = flat[j].k - cur;
+    const jump = sectionOf && sectionOf[flat[j].k] !== sectionOf[cur] ? across : strong;
     let ok;
     if (d === 0) ok = j === at || (j > at && ((j - at <= 3 && !commonWord(flat[j].w)) || strong(fresh)));
-    else if (d === 1) ok = (fresh.n >= 2 && fresh.strong >= 1 && fresh.first <= starts[flat[j].k] + 1) || strong(fresh);
-    else ok = d > 1 ? strong(fresh) : d === -1 && strong(all);
+    else if (d === 1) ok = (fresh.n >= 2 && fresh.strong >= 1 && fresh.first <= starts[flat[j].k] + 1) || jump(fresh);
+    else ok = d > 1 ? jump(fresh) : d === -1 && jump(all);
     if (!ok) continue;
     // The longest run of words counted wins; on a tie, the nearest word ahead, then behind.
     const run = j >= at ? fresh.n : all.n;
@@ -285,9 +317,10 @@ export function voiceUnheld(results, hold) {
  * followWords), `voice` the open script's state (voiceStart or an earlier step), `results` all of this
  * session's results so far, each `{ transcript, isFinal }`. `links` are the link candidates whose label
  * opens them when said ({ label, key, url }, url as the main screen would show it; in priority order, as
- * for heardLink) and `shownUrl` the page the main screen shows now. Returns `{ voice, line, link }`:
- * the new state (`voice` is not changed), the line being read now, interim words included (-1 while
- * nothing has been followed), and the candidate to open now, or null.
+ * for heardLink) and `shownUrl` the page the main screen shows now; `sectionOf` goes to followWords.
+ * Returns `{ voice, line, word, link }`: the new state (`voice` is not changed), the line being read now
+ * and the next word in it to hear, interim words included (-1 and 0 while nothing has been followed), and
+ * the candidate to open now, or null.
  *
  * Each final result is followed once, in order; the interim words after them are tried from there and
  * dropped, so no word counts twice. A label counts when it is heard in the last 3 results (from the
@@ -297,7 +330,7 @@ export function voiceUnheld(results, hold) {
  * Words heard before the reader moved the place (voiceAt: `from`, `waiting`) count for neither lines nor
  * labels.
  */
-export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } = {}) {
+export function voiceStep(lines, voice, results, { links = [], shownUrl = "", sectionOf = null } = {}) {
   let { follow, final, linkKey, linkAt, from = 0, waiting = false } = voice;
   // After the move, once the speech service has finished every result, only the results after those count.
   if (waiting && results.every((r) => r.isFinal)) {
@@ -305,14 +338,15 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } =
     from = results.length;
   }
   const words = results.map((r, i) => (waiting || i < from ? [] : speechWords(r.transcript)));
-  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final]);
+  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final], { sectionOf });
   let now = follow;
-  for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i]);
+  for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i], { sectionOf });
   const line = now.moved ? now.line : -1;
+  const word = now.moved ? now.word : 0;
   // The words heard from result `i` to the newest.
   const heardFrom = (i) => words.slice(i).map((w) => ` ${w.join(" ")}`).join("");
   const said = heardLink(links, heardFrom(Math.max(0, results.length - 3)));
-  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, waiting }, line, link });
+  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, waiting }, line, word, link });
   if (!said) return next();
   // Heard in the result the label starts in, also when the speech service split it over two results.
   let at = results.length - 1;

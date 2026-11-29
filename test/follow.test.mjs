@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -137,6 +137,54 @@ test("reading the demo script in order follows it one line at a time", () => {
   });
 });
 
+// TOOLS-493 (Lex, 2026-11-27: "it sometimes jumps to different sections"): two sections that share a phrase.
+const sectioned = [
+  "Login security keeps sites safe.", "Turn it on today.", "Pricing comes next after this.", // section 0
+  "Plans start small.", "Login security keeps costs low.", "That is all.", // section 1
+].map(speechWords);
+const sectionOf = [0, 0, 0, 1, 1, 1];
+const reading = (line, word = 0) => ({ ...at(line, word), moved: true }); // a word was followed here already
+
+test("a jump into another section needs a longer run: four words in a row, three of them not common", () => {
+  const from = reading(2); // on the last line of section 0
+  assert.equal(followWords(sectioned, from, speechWords("login security keeps")).line, 4, "without sections, three strong words jump");
+  assert.equal(followWords(sectioned, from, speechWords("login security keeps"), { sectionOf }).line, 2, "three words of a line in the next section are not enough");
+  assert.equal(followWords(sectioned, from, speechWords("login security keeps costs"), { sectionOf }).line, 4, "four in a row are");
+  assert.equal(followWords(sectioned, reading(1), speechWords("login security keeps"), { sectionOf }).line, 0, "one line back in the same section takes three, as before");
+  assert.equal(followWords(sectioned, reading(3, 1), speechWords("pricing comes next"), { sectionOf }).line, 3, "nor back into the section before");
+  assert.equal(followWords(sectioned, reading(3, 1), speechWords("pricing comes next after"), { sectionOf }).line, 2, "four in a row go back");
+});
+
+test("the first words followed from a place (the start, or after a scroll) may begin in another section with three, as before", () => {
+  assert.equal(followWords(sectioned, at(0), speechWords("plans start small"), { sectionOf }).line, 4, "from the top of section 0, the next section's first line read whole");
+  assert.equal(followWords(sectioned, at(2), speechWords("login security keeps"), { sectionOf }).line, 4, "three strong words, nothing followed yet");
+  const s = followWords(sectioned, at(0), speechWords("login security keeps sites safe turn it on today pricing comes next after"), { sectionOf });
+  assert.deepEqual([s.line, s.word], [2, 4]);
+  assert.equal(followWords(sectioned, s, speechWords("login security keeps"), { sectionOf }).line, 2, "once following, the longer run applies again");
+});
+
+test("reading on into the next section moves there as before, also with sections", () => {
+  assert.deepEqual([followWords(sectioned, at(2), speechWords("pricing comes next after this plans start"), { sectionOf })].map((s) => [s.line, s.word]), [[3, 2]]);
+  assert.equal(followWords(sectioned, at(2, 3), speechWords("plans start"), { sectionOf }).line, 3, "the next line's start, two words, also when it begins the next section");
+  const spoken = parse(DEMO_SCRIPT).map((s, i) => s.items.filter((it) => ["say", "bullet", "next", "now"].includes(it.type)).map((it) => [speechWords(it.text), i])).flat();
+  const demo = spoken.map(([w]) => w);
+  let s = followStart(0);
+  demo.forEach((words, k) => words.forEach((w, i) => {
+    s = followWords(demo, s, [w], { sectionOf: spoken.map(([, i]) => i) });
+    assert.equal(s.line, i === words.length - 1 && k < demo.length - 1 ? k + 1 : k, `line ${k} word ${i} "${w}"`);
+  }));
+});
+
+test("word spans: where each spoken word of a line sits in the text the page shows, for marking the words heard", () => {
+  const text = "Next: Hi, I'm Sam — see https://x.test/a now, café.";
+  const words = speechWords(text);
+  assert.deepEqual(words, ["hi", "im", "sam", "see", "now", "cafe"]);
+  assert.deepEqual(wordSpans(text, words).map(([a, b]) => text.slice(a, b)), ["Hi", "I'm", "Sam", "see", "now", "café"], "the label and the address are not words");
+  assert.deepEqual(wordSpans("Read the docs page now.", speechWords("Read the docs now.")).map(([a, b]) => "Read the docs page now.".slice(a, b)), ["Read", "the", "docs", "now"], "a word the line does not have is passed over");
+  assert.deepEqual(wordSpans("Read docs now.", speechWords("Read the docs now.")), [[0, 4], null, [5, 9], [10, 13]], "a word the text leaves out has no place");
+  assert.deepEqual(wordSpans("", ["hello"]), [null]);
+});
+
 test("heardLink: a link label said as whole words, case-insensitive, opens that link", () => {
   const links = [{ label: "Patchstack", id: "p" }, { label: "Plugin Check", id: "pc" }, { label: "Café Docs", id: "c" }];
   assert.equal(heardLink(links, "and then PATCHSTACK finds it")?.id, "p");
@@ -189,6 +237,7 @@ test("voice step: each final result is followed once; interim words are tried an
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
   assert.equal(first.line, 1, "the line to mark includes the interim words");
+  assert.equal(first.word, 2, "and so does the word to hear next in it: the words before it are marked as heard");
   assert.equal(first.link, null);
   // The same final result again (the next event of the session): not followed twice.
   const again = voiceStep(lines, first.voice, [said("writing scripts takes too long"), said("reading them looks", false)]);
@@ -210,6 +259,8 @@ test("voice step: jumps ahead after a strong run, back one line only after one",
   assert.equal(back.line, 4, "one line back after a strong run, then on to the next line");
   const weak = voiceStep(lines, voiceStart(4), [said("welcome")]);
   assert.equal(weak.line, -1, "one word of the line before is not enough");
+  const across = voiceStep(sectioned, { ...voiceStart(2), follow: reading(2) }, [said("login security keeps")], { sectionOf });
+  assert.deepEqual([across.line, across.word], [2, 0], "the sections reach the follow: three words of a line in the next section are not enough");
 });
 
 test("voice step: a repeated phrase goes to the copy ahead, not back", () => {

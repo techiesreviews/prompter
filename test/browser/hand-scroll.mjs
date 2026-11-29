@@ -58,16 +58,16 @@ export async function run({ browser, base, out }) {
   };
 
   // A fresh tab with the script open and Follow my voice on, the mouse resting over the script.
-  const start = async ({ reducedMotion = "no-preference" } = {}) => {
+  const start = async ({ reducedMotion = "no-preference", script = SCRIPT, sections = 4 } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion });
     await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
     await context.addInitScript(SPEECH_STUB);
     const page = await context.newPage();
     await page.goto(base);
     await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(SCRIPT);
+    await page.locator("#paste-text").fill(script);
     await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".section").nth(3).waitFor();
+    await page.locator(".section").nth(sections - 1).waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.locator(".dock .settings-btn").click();
     await page.locator("#settings .voice").click();
@@ -589,6 +589,68 @@ export async function run({ browser, base, out }) {
       assert.ok(await page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1), "the page went as far down as it can");
       assert.equal(await cur(page), LINES[19], "the end of the script: the voice's own move keeps the line it marked");
       ok("Follow my voice: at the end of the script its own move is never taken for a scroll by hand");
+    } finally { await context.close(); }
+  }
+
+  // TOOLS-493 (Lex, 2026-11-27: "It trails behind, and doesn't flag the exact word I have already told"):
+  // Follow my voice follows word by word. The words heard in the line being read are marked (muted, through
+  // the CSS highlight "said"), and a long line that wraps moves up a row at a time as it is read, so the
+  // next word to say stays at the reading line instead of the line's first row.
+  {
+    const long = "Amber beacons guide weary sailors past jagged reefs while copper gulls circle above silent harbours, "
+      + "violet sunsets paint distant cliffs, crimson kites dance over sandy dunes, emerald waves crash against ancient piers, "
+      + "golden lanterns flicker beside quiet taverns and patient fishermen mend tangled nets before dawn arrives.";
+    const words = long.replace(/[^A-Za-z ]/g, "").split(" ");
+    const script = `### **INTRO · 00:00**\n\nAlpha rivers cross the valley.\n\n${long}\n\nOmega bells ring softly tonight.\n`;
+    const { context, page } = await start({ script, sections: 1 });
+    try {
+      // What the "said" highlight covers, and where word `w` of the line being read sits from the reading line.
+      const said = () => page.evaluate(() => [...(CSS.highlights.get("said") ?? [])].map((r) => r.toString()).join("|"));
+      const wordFromLine = (w) => page.evaluate((word) => {
+        const t = document.querySelector(".cur").firstChild;
+        const i = t.textContent.indexOf(word);
+        const r = document.createRange();
+        r.setStart(t, i);
+        r.setEnd(t, i + word.length);
+        const box = r.getBoundingClientRect();
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        return { top: box.top - y, bottom: box.bottom - y };
+      }, w);
+      await say(page, "alpha rivers cross the valley");
+      await marked(page, long, "the long line is the one being read");
+      await settle(page);
+      const rows = await page.evaluate(() => document.querySelector(".cur").getClientRects().length);
+      assert.ok(rows >= 4, `the long line wraps over several rows (${rows})`);
+      assert.equal(await said(), "", "nothing of the long line is marked heard yet");
+
+      await say(page, words.slice(0, 5).join(" ").toLowerCase(), true);
+      await page.waitForFunction(() => CSS.highlights.get("said")?.size > 0);
+      assert.equal(await said(), words.slice(0, 5).join(" "), "the words heard so far (interim too) are marked, exactly up to the last one");
+
+      const before = await page.evaluate(() => scrollY);
+      const n = words.length - 4; // the next word to say is on one of the line's last rows
+      await say(page, words.slice(0, n).join(" ").toLowerCase());
+      await page.waitForFunction((w) => [...(CSS.highlights.get("said") ?? [])].map((r) => r.toString()).join("").endsWith(w), words[n - 1], { timeout: 3000 })
+        .catch(() => {}); // the assertion below says what was marked instead
+      await settle(page);
+      assert.match(await said(), new RegExp(`^${words[0]}[\\s\\S]*${words[n - 1]}$`), "the heard words are marked up to the last word said");
+      assert.ok((await page.evaluate(() => scrollY)) > before, "reading on inside the long line moved the page");
+      const next = await wordFromLine(words[n]);
+      assert.ok(next.top <= 4 && next.bottom > -2, `the row of the next word to say is at the reading line (${JSON.stringify(next)})`);
+      assert.equal(await cur(page), long, "still the same line being read");
+      await shot(page, "word-by-word");
+
+      // Within a line the page never goes back: an interim guess with fewer words leaves it where it is.
+      const there = await page.evaluate(() => scrollY);
+      await say(page, words[n].toLowerCase(), true);
+      await settle(page);
+      assert.ok((await page.evaluate(() => scrollY)) >= there, "a word on the same row never pulls the page back");
+
+      // Turning Follow my voice off clears the marks (the control bar has hidden itself while reading).
+      await page.evaluate(() => document.querySelector("#settings .voice").click());
+      assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "false");
+      assert.equal(await said(), "", "with Follow my voice off, no word is marked heard");
+      ok("Follow my voice: the words heard are marked exactly, and a long line moves up a row at a time as it is read");
     } finally { await context.close(); }
   }
 

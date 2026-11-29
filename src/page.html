@@ -200,6 +200,8 @@
   .bullet::before { content: "•"; position: absolute; inset-inline-start: 0; color: var(--accent); }
   /* Follow my voice: the line being read is pure white; the rest stays white too. */
   .script .cur { color: var(--text-now); }
+  /* The words already heard in it (and before it in its paragraph) are muted, so the next word to say stands out. */
+  ::highlight(said) { color: var(--muted); }
 
   /* Links stay quiet while reading. The top row (every link of the section,
      numbered for keys 1–9) and the marker of a link on its own line are small
