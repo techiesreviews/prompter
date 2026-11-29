@@ -20,6 +20,8 @@
     --size: 52px;
     --col: 960px;
     --line: 34vh; /* the reading line's distance from the top; app.js sets it in px */
+    --col-room: 960px; /* the column's width as a length, for the room beside it */
+    --strip: clamp(200px, calc((100% - var(--col-room)) / 2 - 32px), 300px); /* Text only's "what happens next" strip on a wide screen: the room beside the column, within limits */
     --bg: oklch(16% 0.06 282);          /* --color-night, #0b0826 */
     --panel: oklch(24% 0.066 282);      /* raised: night l+0.08, c×1.1 */
     --panel-2: oklch(27% 0.069 282);    /* raised hover: night l+0.11, c×1.15 */
@@ -38,8 +40,14 @@
     --ok: oklch(80% 0.15 155);
     --ql: oklch(88% 0.11 80);
     --next: oklch(83% 0.085 282);
+    --rec: oklch(62% 0.24 25);          /* the record light's dot: recording */
+    --star: oklch(85% 0.15 85);         /* the best take's star */
+    --rail: oklch(20% 0.06 282);        /* the scene rail at the left edge, opened */
+    --rec-focus: oklch(51% 0.11 282);   /* keyboard focus on the record pieces: a fill (no ring), 3:1 on the page and the rail */
+    --strip-focus: oklch(54% 0.11 282); /* the keyboard in Text only's strip: a fill (no ring), 3:1 on the page and the phone card, where --rec-focus has only 2.8:1 */
     --read-veil: oklch(16% 0.06 282 / 0.86); /* the page colour over read text: ~14% of it shows */
-    --shadow: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3), inset 0 1px 0 oklch(97.5% 0.012 282 / 0.07);
+    --lift: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* --shadow without its 1px top highlight: no edge line */
+    --shadow: var(--lift), inset 0 1px 0 oklch(97.5% 0.012 282 / 0.07);
     --radius: 10px;
     --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -48,8 +56,8 @@
     --line-height: 1.65;
     --para: 2;
   }
-  :root[data-width="narrow"] { --col: 600px; }
-  :root[data-width="full"] { --col: none; }
+  :root[data-width="narrow"] { --col: 600px; --col-room: 600px; }
+  :root[data-width="full"] { --col: none; --col-room: 100%; }
   /* Rows of one paragraph a quarter of the text size apart; paragraphs by the paragraph spacing. */
   :root { --row-gap: calc(var(--size) * 0.25); --para-space: calc(var(--size) * var(--para)); }
 
@@ -227,6 +235,59 @@
   [data-shown="true"]:is(.link, .mark, .inlink) { border-color: var(--accent); }
   .inlink[data-shown="true"] { text-decoration-line: none; }
 
+  /* Text only (TOOLS-491): reminders, camera cues and link lines are not drawn;
+     their switches happen by themselves at the next spoken line. A quiet strip
+     lists them: on a wide screen beside the text, just under the reading line
+     (clear of the cue pill and the Reconnecting note), the column keeping room
+     for it on both sides so it stays centred and the strip never covers a word;
+     on a narrow one a small card at the top, over text already read, or above
+     the control bar when the reading line is dragged too high for it. Small and
+     muted, no border, ring or edge line. Each row's words are cut at two lines;
+     its kind word, Missed and Open never are. */
+  .next-up {
+    position: fixed; z-index: 5; inset-block-start: calc(var(--line) + 28px); inset-inline-end: 16px;
+    inline-size: var(--strip); margin: 0; padding: 0;
+    font: 500 13px/1.4 var(--font-body); color: var(--muted);
+  }
+  .next-up[hidden], .next-up li[hidden] { display: none; }
+  .next-up[data-up] { inset-block: auto calc(100% - var(--line) + 28px); } /* a wide strip with no room under the line: above it */
+  /* The column keeps its set width where the strip fits beside it, and narrows only as much as the strip
+     needs, centred all the same. Under 1240px wide the card at the top takes the strip's place. */
+  @media (width >= 1240px) {
+    :root[data-next-up] .script { max-inline-size: min(var(--col-room), 100% - 2 * (var(--strip) + 32px)); }
+  }
+  .next-up-label { margin: 0 0 6px; font: 500 11px/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+  .next-up .next-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; outline: 0; } /* focused only to keep the keyboard here after Open */
+  /* The keyboard there (after Open from the keyboard): a fill on the first row, never a ring, and clear of the row under it. */
+  .next-list:focus-visible > li:first-child { --dim: var(--text); --accent: var(--text); color: var(--text); background: var(--strip-focus); padding-inline: 4px; margin-inline: -4px; border-radius: 4px; }
+  .next-up li { display: flex; align-items: baseline; gap: 0 6px; }
+  .next-up li[data-state="done"] { color: var(--text); }
+  .sw-kind { flex: none; font: 500 11px/1 var(--font-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--dim); }
+  .sw-what { flex: 0 1 auto; min-inline-size: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .sw-state { flex: none; font-weight: 700; color: var(--accent); }
+  .redo {
+    flex: none; align-self: center; min-block-size: 28px; padding: 2px 10px; border: 0; border-radius: 8px;
+    font: 600 13px/1 var(--font-body); color: var(--text); background: var(--chip); cursor: pointer;
+  }
+  @media (hover: hover) and (pointer: fine) { .redo:hover { background: var(--chip-hover); } } /* no hover stuck on after a tap */
+  .redo:focus-visible { outline: none; background: var(--strip-focus); } /* a fill, never a ring */
+  @media (pointer: coarse) { .redo { min-block-size: 44px; } }
+  .sw-end { block-size: 0; }
+  @media (width < 1240px) {
+    .next-up {
+      inset-block-start: calc(8px + env(safe-area-inset-top, 0px)); inset-inline: 8px; inline-size: auto;
+      padding: 8px 12px; font-size: 12px; background: var(--panel); border-radius: 14px;
+      box-shadow: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* no 1px top highlight: no edge line */
+    }
+    /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
+    :root:has(.rec:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
+    .next-up[data-low] { inset-block: auto calc(var(--dock-h, 88px) + 8px); } /* above the control bar and any note over it */
+    :root:has(.ask-pill[data-place="low"]:not([hidden])) .next-up[data-low] { inset-block-end: max(calc(var(--dock-h, 88px) + 56px), calc(136px + env(safe-area-inset-bottom, 0px))); } /* and above the low cue pill (the speech note, when low too: placeNext) */
+    .next-up-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+    .next-up .next-list { gap: 2px; }
+    .next-up li:nth-child(n+3) { display: none; }
+  }
+
   /* Reconnecting to speech: a short note at the right, just above the
      reading line (over text already read), that never takes clicks. */
   .toast {
@@ -258,7 +319,7 @@
      card. The control bar (z-index 20) stays above the veil. Dark page text on each kind's colour is AA. */
   .ask-pill, .ask-box {
     --kind: var(--ql);
-    --ask-lift: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* --shadow without its 1px top highlight: no edge line */
+    --ask-lift: var(--lift);
   }
   :is(.ask-pill, .ask-box)[data-kind="point"] { --kind: var(--ok); }
   :is(.ask-pill, .ask-box)[data-kind="audience"] { --kind: var(--next); }
@@ -276,13 +337,17 @@
      reading line, over text already read, so the line itself stays clear. */
   .ask-pill[data-place="above"] { translate: 0 calc(-100% - 10px); }
   /* The line dragged too near the top for that (a phone on its side): low on the right, above the control bar. */
-  .ask-pill[data-place="low"] { inset-block: auto calc(88px + env(safe-area-inset-bottom, 0px)); translate: none; }
+  .ask-pill[data-place="low"] { inset-block: auto max(calc(88px + env(safe-area-inset-bottom, 0px)), calc(var(--dock-h, 88px) + 8px)); translate: none; } /* above the control bar and any note on it */
   .ask-pill[data-place="corner"] { inset-block-start: calc(16px + env(safe-area-inset-top, 0px)); inset-inline-end: calc(16px + env(safe-area-inset-right, 0px)); translate: none; }
   /* A start card taller than a small phone starts below the corner pill. */
   :root:has(.ask-pill[data-place="corner"]:not([hidden])) .empty { padding-block-start: 72px; }
   /* The Reconnecting note goes above the pill rather than over it. */
-  :root:has(.ask-pill:not([hidden])) .toast { transform: translateY(calc(-100% - 34px)); }
-  :root:has(.ask-pill[data-place="above"]:not([hidden])) .toast { transform: translateY(calc(-100% - 60px)); }
+  :root:has(.ask-pill:not([hidden])) .toast:not([data-low]) { transform: translateY(calc(-100% - 34px)); }
+  :root:has(.ask-pill[data-place="above"]:not([hidden])) .toast:not([data-low]) { transform: translateY(calc(-100% - 60px)); }
+  /* No room above the line (dragged to the top, under the record light): low on the right, above the
+     control bar, as the pill goes, and above the pill when it is low too. */
+  .toast[data-low] { inset-block: auto max(calc(88px + env(safe-area-inset-bottom, 0px)), calc(var(--dock-h, 88px) + 8px)); transform: none; }
+  :root:has(.ask-pill[data-place="low"]:not([hidden])) .toast[data-low] { inset-block-end: max(calc(140px + env(safe-area-inset-bottom, 0px)), calc(var(--dock-h, 88px) + 60px)); }
   .ask-veil { position: fixed; inset: 0; z-index: 15; background: oklch(16% 0.06 282 / 0.82); }
   .ask-box {
     position: fixed; z-index: 16; inset: 0; margin: auto; block-size: fit-content;
@@ -292,6 +357,11 @@
   }
   @media (max-height: 520px) { /* a phone on its side: more room for the words, the control bar still clear */
     .ask-box { inset-block: 12px 84px; max-block-size: calc(100dvh - 96px); gap: 12px; padding: 16px 20px 12px; }
+    /* With the record light showing (the OBS link on, a script open), the box starts below it: a long
+       cue never covers the light, so a take can still be stopped. */
+    :root:not([data-view="empty"]):has(.rec:not([hidden])) .ask-box {
+      inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
+    }
   }
   .ask-box:focus { outline: none; } /* no ring or edge on the box (Lex, 2026-11-25); its buttons keep theirs */
   .ask-text {
@@ -321,7 +391,7 @@
     display: flex; align-items: center; gap: 4px; padding: 6px;
     background: var(--panel); border-radius: 18px; box-shadow: var(--shadow);
   }
-  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast) { display: none; }
+  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail) { display: none; }
   /* Scrolling down tucks the bar away; scrolling up or the bottom edge brings it back. */
   .dock[data-tucked="true"] { opacity: 0; }
   /* On touch screens a hidden bar must not take taps; a mouse reveals it on approach. */
@@ -371,8 +441,11 @@
   }
   .note-row > span { flex-basis: 100%; }
   .note-row.alert, .screen-hint { box-shadow: var(--shadow), inset 0 0 0 1px var(--accent); }
+  /* The main screen was cut off (TOOLS-492): raised, with no border, ring or edge line. */
+  .note-row.cut-note { background: var(--panel-2); box-shadow: var(--lift); font-weight: 600; overflow-wrap: anywhere; }
   .note-row .btn { font-size: 14px; padding: 8px 14px; }
   .note-row .btn.primary { font-size: 19px; padding: 8px 16px; }
+  @media (pointer: coarse) { .note-row .btn { min-block-size: 44px; } } /* 44px targets on phones */
 
   /* Popovers: Open and Settings, above their bar buttons (anchor positioning;
      app.js places them by hand where the browser has none). */
@@ -449,6 +522,97 @@
   .mcp-prompt { display: block; min-inline-size: min(300px, 100%); min-block-size: 9em; margin: 6px 0 2px; font-size: 12px; resize: vertical; }
   .mcp-prompt[hidden] { display: none; }
 
+  /* The record light (OBS, as the chosen mockup shows): a dim dot with the scene and take at the
+     top centre; a click (or R) starts a take in OBS and again stops it. Recording: the dot is red
+     and pulses, the timer runs, the scene and take hide. The star marks the best take; it shows
+     once the scene has a take and nothing records. OBS's trouble shows in words on the light
+     itself. Fill and shadow only: no border, ring or edge band. It stays above the Producer's cue
+     veil (z-index 15), as the control bar does, so a take can be stopped while a cue shows; the
+     cue's box never reaches it: on a tall screen the box keeps 104px clear at the top, on a short
+     one (a phone on its side) it starts below the light (see .ask-box). */
+  :root { --rec-clear: 58px; } /* room the light takes at the top: 10px above it, 40px for it, 8px under it */
+  @media (pointer: coarse) { :root { --rec-clear: 62px; } } /* its 44px phone target */
+  /* The same room plus a notch's safe area, registered so the reading line can read it back in px. */
+  @property --rec-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
+  :root { --rec-room: calc(var(--rec-clear) + env(safe-area-inset-top, 0px)); }
+  .rec {
+    position: fixed; inset-block-start: calc(10px + env(safe-area-inset-top, 0px)); inset-inline: 0; z-index: 16;
+    display: flex; justify-content: center; gap: 2px; pointer-events: none;
+  }
+  .rec[hidden], .rec-rail[hidden] { display: none; }
+  .rec > * { pointer-events: auto; }
+  .rec-light {
+    display: inline-flex; align-items: center; gap: 9px; block-size: 40px; padding: 0 12px;
+    color: var(--dim); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
+    font: 600 13px/1 var(--font-body); white-space: nowrap;
+  }
+  .rec-dot { flex: none; inline-size: 10px; block-size: 10px; border-radius: 50%; background: var(--rec); opacity: 0.4; }
+  .rec-time { font: 500 14px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+  .rec-light[data-state="recording"] .rec-dot { opacity: 1; box-shadow: 0 0 10px var(--rec); }
+  /* Stopping (OBS finishing the file): the dot dims and the time stands still until OBS has stopped. */
+  .rec-light:is([data-state="recording"], [data-state="stopping"]) .rec-tag, .rec-light:not([data-state="recording"], [data-state="stopping"]) .rec-time { display: none; }
+  .rec-light[data-state="trouble"] { color: var(--muted); }
+  .rec-light[data-state="trouble"] .rec-dot { background: var(--dim); }
+  .rec-star { inline-size: 34px; block-size: 40px; padding: 0; color: var(--dim); background: transparent; border: 0; border-radius: 12px; font-size: 15px; line-height: 1; cursor: pointer; }
+  .rec-star[data-best] { color: var(--star); }
+  @media (hover: hover) and (pointer: fine) {
+    .rec-light:hover { color: var(--muted); background: var(--panel); }
+    .rec-light:not([data-state="stopping"], [data-state="stopping-early"], [data-state="starting"]):hover .rec-dot { opacity: 0.85; } /* the stopping and the starting dot stay dim: red only once OBS records */
+    .rec-light[data-state="recording"]:hover .rec-dot { opacity: 1; }
+    .rec-star:hover { background: var(--panel); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rec-light[data-state="recording"] .rec-dot { animation: pulse 1.2s ease-in-out infinite; }
+    .rec-dot { transition: opacity 200ms var(--ease-out); }
+  }
+  /* The scene rail: a thin grip at the left edge that opens into the scenes, each with a dot per take
+     (gold: the best). It opens on focus (the keyboard, or a tap on a touch screen) and on hover only
+     with a mouse: the hover a tap leaves behind on a touch screen must not hold it open. A click on a
+     scene goes there; a click on a take's dot picks it, so its star can be set. The current scene is
+     white; the take picked is the larger dot. */
+  .rec-rail {
+    position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 6; inline-size: 10px; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: safe center; gap: 6px; padding-block: 12px;
+  }
+  .rec-rail::after { content: ""; position: absolute; inset-inline-start: 3px; inset-block-start: 40%; block-size: 20%; inline-size: 3px; border-radius: 2px; background: var(--chip); }
+  .rail-scene { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline: 9px 6px; opacity: 0; pointer-events: none; } /* closed, the grip takes no clicks meant for the script */
+  .rec-rail:focus-within { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+  .rec-rail:focus-within::after { display: none; }
+  .rec-rail:focus-within .rail-scene { opacity: 1; pointer-events: auto; }
+  @media (hover: hover) and (pointer: fine) { /* the same open rail, under a mouse */
+    .rec-rail:where(:not([data-shut])):hover { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+    .rec-rail:where(:not([data-shut])):hover::after { display: none; }
+    .rec-rail:where(:not([data-shut])):hover .rail-scene { opacity: 1; pointer-events: auto; }
+  }
+  .rail-go {
+    flex: none; max-inline-size: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 24px; min-block-size: 24px; padding: 6px 2px;
+    color: var(--dim); background: transparent; border: 0; border-radius: 6px; font: 700 14px/1 var(--font-body); text-align: start; cursor: pointer;
+  }
+  .rail-go[aria-current="true"] { color: var(--text); }
+  .rail-take { display: grid; place-items: center; inline-size: 24px; block-size: 24px; padding: 0; background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+  .rail-take::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
+  .rail-take[data-best="true"]::before { background: var(--star); }
+  .rail-take[aria-pressed="true"]::before { inline-size: 11px; block-size: 11px; }
+  /* Focus shows as a fill, never a ring (no ring on the record pieces). */
+  :is(.rec, .rec-rail) :focus-visible { outline: none; background: var(--rec-focus); }
+  :is(.rec-light, .rec-star:not([data-best]), .rail-go):focus-visible { color: var(--text); }
+  .rail-take:focus-visible::before { scale: 1.3; }
+  .rail-take:not([data-best="true"]):focus-visible::before { background: var(--text); }
+  @media (pointer: coarse) { /* 44px targets on phones; the dots look the same */
+    .rec-light, .rec-star, .rail-go, .rail-take { min-inline-size: 44px; min-block-size: 44px; }
+    .rec-rail { inline-size: 44px; } /* closed: a 44px strip to tap, still showing only the thin grip */
+    .rec-rail:focus-within { inline-size: 160px; } /* opened by a tap */
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rec-rail { transition: inline-size 200ms var(--ease-out), background-color 200ms var(--ease-out); }
+    .rail-scene { transition: opacity 150ms var(--ease-out); }
+  }
+  .obs-pass { display: grid; gap: 6px; margin-block-start: 16px; }
+  .obs-pass[hidden] { display: none; }
+  .obs-pass label { font-weight: 600; font-size: 14px; }
+  .obs-pass input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
+  .obs-pass input::placeholder { color: var(--muted); opacity: 1; }
+
   /* Follow my voice, the main screen and the CamFrame link: big buttons side
      by side, about as tall as the control bar, icons only (their names, and
      CamFrame's status, are for screen readers and the hover title). Off: a
@@ -487,10 +651,32 @@
     .camframe:is([data-state="looking"], [data-state="reconnecting"]) { outline: 2px dashed var(--accent); outline-offset: -6px; }
     .camframe:is([data-state="looking"], [data-state="reconnecting"]):focus-visible { outline-style: solid; outline-offset: 2px; }
   }
+  /* OBS: connecting blinks (reduced motion: steady and faint); connected is a filled orange record
+     icon with a soft glow, red while OBS records; not found or a password trouble is a quiet
+     crossed-out icon. No ring (Lex: no borders on new pieces). */
+  .obs .i-obs-off, .obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) .i-obs { display: none; }
+  .obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) .i-obs-off { display: block; }
+  .big-toggle.obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) { color: var(--muted); }
+  .obs .i-obs .core { fill: none; }
+  .obs[data-state="on"] .i-obs .core { fill: currentColor; }
+  .obs[data-state="on"] svg { filter: drop-shadow(0 0 5px color-mix(in oklch, var(--accent) 55%, transparent)); }
+  .big-toggle.obs[data-recording="true"] { color: var(--rec); }
+  .obs[data-recording="true"] svg { filter: drop-shadow(0 0 5px color-mix(in oklch, var(--rec) 60%, transparent)); }
+  @media (prefers-reduced-motion: no-preference) {
+    .obs:is([data-state="connecting"], [data-state="reconnecting"]) svg { animation: blink 1.2s steps(1, end) infinite; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .obs:is([data-state="connecting"], [data-state="reconnecting"]) svg { opacity: 0.6; }
+  }
   @keyframes blink { 50% { opacity: 0.25; } }
 
   @media (max-width: 760px) {
     .script { padding-inline: 5vw; }
+  }
+  @media (pointer: coarse) { /* after the narrow-screen padding: on phones the words start clear of the rail's 44px strip, the column still centred */
+    :where(:root:has(.rec-rail:not([hidden]))) .script { padding-inline: max(5vw, 52px); }
+  }
+  @media (max-width: 760px) {
     .dock-wrap { padding-inline: 8px; }
     .dock { gap: 0; padding: 4px; }
     .dock-sep { display: none; }
@@ -532,6 +718,12 @@
     <div class="line-handle" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Reading line" aria-valuemin="8" aria-valuemax="75" aria-valuenow="34" aria-valuetext="34% from the top"></div>
   </div>
   <main class="script" aria-label="Script"></main>
+  <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
+  <div class="rec" role="group" aria-label="Record light" hidden>
+    <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>
+    <button class="rec-star" type="button" data-action="rec-star" hidden><span aria-hidden="true">☆</span></button>
+  </div>
+  <nav class="rec-rail" aria-label="Scenes" tabindex="-1" hidden></nav>
   <button class="ask-pill" type="button" data-kind="question" hidden><span class="ask-pill-mark" aria-hidden="true"></span><span class="ask-pill-name"></span><span class="ask-more"></span></button>
   <!-- Read out through the status line instead, once. -->
   <p class="toast" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg><span class="toast-text"></span></p>
@@ -560,6 +752,10 @@
     <span class="hint-text"></span>
     <button class="btn primary" type="button" data-action="connect">Connect main screen</button>
     <button class="btn" type="button" data-action="hint-ok">OK</button>
+  </p>
+  <p class="note-row cut-note" hidden>
+    <span class="cut-text"></span>
+    <button class="btn primary" type="button" data-action="connect">Open a new main screen</button>
   </p>
   <span class="status sr-only" role="status"></span>
   <nav class="dock" aria-label="Prompter controls">
@@ -633,6 +829,13 @@
       <label><input type="radio" name="layout" value="paragraphs">Paragraphs</label>
     </div>
   </fieldset>
+  <fieldset class="setting show">
+    <legend>Show</legend>
+    <div class="seg">
+      <label><input type="radio" name="show" value="all" checked>Everything</label>
+      <label><input type="radio" name="show" value="text">Text only</label>
+    </div>
+  </fieldset>
   <div class="pop-sep" role="separator"></div>
   <div class="big-toggles">
     <button class="big-toggle voice" type="button" aria-pressed="false" aria-label="Follow my voice" title="Follow my voice" hidden>
@@ -645,7 +848,12 @@
       <svg class="i-cam" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/></svg>
       <svg class="i-cam-off" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 6h3a2 2 0 0 1 2 2v2.5l6-3.5v10M15.5 15.5V16a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2"/><path d="m2 2 20 20"/></svg>
     </button>
+    <button class="big-toggle obs" type="button" aria-pressed="false" data-state="off" aria-label="OBS link: off" title="OBS link: off">
+      <svg class="i-obs" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle class="core" cx="12" cy="12" r="4"/></svg>
+      <svg class="i-obs-off" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5.6 5.6A9 9 0 0 0 18.4 18.4M8 3.9A9 9 0 0 1 20.1 16"/><path d="m2 2 20 20"/></svg>
+    </button>
   </div>
+  <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false" placeholder="Only if OBS asks for one"></div>
 </div>
 
 <dialog class="dialog paste-dialog" aria-labelledby="paste-title">

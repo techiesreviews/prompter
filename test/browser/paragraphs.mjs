@@ -160,8 +160,8 @@ export async function run({ browser, base, out }) {
 
     // Settings: the two sliders and the layout change the page at once and are remembered.
     await settings(page);
-    assert.deepEqual(await page.locator("#settings .setting").evaluateAll((rows) => rows.map((row) => row.querySelector("legend, label").textContent.trim())),
-      ["Text size", "Scroll speed", "Line height", "Paragraph spacing", "Width", "Layout"]);
+    assert.deepEqual(await page.locator("#settings .setting:not([hidden])").evaluateAll((rows) => rows.map((row) => row.querySelector("legend, label").textContent.trim())),
+      ["Text size", "Scroll speed", "Line height", "Paragraph spacing", "Width", "Layout", "Show"]);
     assert.deepEqual(await page.locator("#settings .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
     assert.deepEqual([await page.locator(".line-height-val").inputValue(), await page.locator(".para-space-val").inputValue(), await page.locator('input[name="layout"]:checked').getAttribute("value")], ["165", "200", "lines"]);
     await page.locator(".line-height").fill("130");
@@ -276,6 +276,8 @@ export async function run({ browser, base, out }) {
     await openSettings();
     await page.locator('#settings .layout .seg label:has-text("Lines")').click();
     await page.evaluate(() => document.querySelector("#settings").hidePopover());
+    // The voice's own move and the layout change settle first, so the hand scroll below starts from rest.
+    for (let last = -1, n = 0; n < 40; n++) { const y = await page.evaluate(() => scrollY); if (y === last) break; last = y; await page.waitForTimeout(150); }
     const second = await page.evaluate(() => {
       const el = document.querySelector(".para .row + .row [data-k]");
       const f = el.getClientRects()[0];

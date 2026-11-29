@@ -46,6 +46,7 @@ const voiceBtn = $(".voice"); // in Settings
 const voiceNotice = $(".voice-notice");
 const alertEl = $(".note-row.alert");
 const hintEl = $(".screen-hint");
+const cutEl = $(".cut-note");
 const pasteDialog = $(".paste-dialog");
 const fileInput = $(".file-input");
 const continueBtn = $(".continue");
@@ -54,9 +55,19 @@ const continueSaved = $(".continue-saved");
 const saveNote = $(".save-note");
 const widthInputs = document.querySelectorAll('input[name="width"]');
 const layoutInputs = document.querySelectorAll('input[name="layout"]');
+const showInputs = document.querySelectorAll('input[name="show"]');
 const toastEl = $(".toast");
 const toastText = $(".toast-text");
 const camframeBtn = $(".big-toggle.camframe"); // in Settings
+const obsBtn = $(".big-toggle.obs"); // in Settings
+const obsPass = $(".obs-pass"); // the OBS password row in Settings
+const obsPassword = $(".obs-password");
+const recWrap = $(".rec"); // the record light and the star, top centre
+const recLight = $(".rec-light");
+const recTag = $(".rec-tag");
+const recTime = $(".rec-time");
+const recStar = $(".rec-star");
+const recRail = $(".rec-rail"); // the scene rail at the left edge
 const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
@@ -101,6 +112,15 @@ let resumeAuto = false;
 let cueArmed = false;
 // CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in Settings; the page only draws it.
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
+// The OBS link (obsLink in src/obs.mjs): off unless turned on in Settings. The record light starts and
+// stops a take in OBS, named after the scene at the reading line. The password stays on this device.
+const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+// A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
+const takeOf = new Map();
+let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
+let recTimer = 0; // the timer's tick while OBS records
+let obsTold = ""; // the OBS link's state last read out ("on", or a trouble), so "connected" is read out once after each
+let obsJustSaid = ""; // that read-out, while still in the same moment: a take ending then is read out with it, never over it
 // The line under the Camera cues list: the words last read out, and the read-out still due.
 const layoutsSay = { said: "", timer: 0 };
 
@@ -168,6 +188,7 @@ function rememberedTitle(text) {
 
 /** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
 function showStart() {
+  stopTake();
   if (voiceOn) stopVoice();
   setAuto(false);
   hidePopovers();
@@ -196,6 +217,7 @@ function showStart() {
   root.dataset.view = "empty";
   $(".empty").hidden = false;
   window.scrollTo(0, 0);
+  drawNext();
   drawAsk(); // no script: a waiting cue shows by itself
 }
 
@@ -244,7 +266,7 @@ const hostLabel = (l) => esc(hostOf(l.url) || l.url);
 const mark = (l, i, j, space = "") =>
   `<button class="mark blk${space}" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)} · ${OPENS_AT_LINE}">${ARROW}<span>${esc(l.label)}</span></button>`;
 const textLink = (l, i, j) =>
-  `<a class="inlink" href="${esc(l.url)}" rel="noopener noreferrer" data-s="${i}" data-l="${j}" title="${hostLabel(l)} · ${OPENS_AT_LINE}">${esc(l.label)}</a>`;
+  `<a class="inlink" href="${esc(l.url)}" rel="noopener noreferrer" data-s="${i}" data-l="${j}"${textOnly() ? ` data-sw="${swNumber(switchesOf(l, i, j))}"` : ""} title="${hostLabel(l)} · ${OPENS_AT_LINE}">${esc(l.label)}</a>`;
 
 /** A line's text, plain (also a Next:/Now: line), with links written inside it in place. */
 function lineHtml(it, i) {
@@ -279,28 +301,66 @@ const PARA = new Set(["say", "next", "now"]);
  * under the sentence leading into them (its `lead`), "" a quarter of the text size, as a
  * reminder, cue or link line heads what follows it.
  */
-function blocksOf(items) {
+function blocksOf(items, hide = false) {
   const blocks = [];
   let gap = false;
+  let hidden = []; // Text only: the reminders, cues and link lines since the last block
   for (const it of items) {
     if (it.type === "gap") { gap = true; continue; }
     const kind = PARA.has(it.type) ? "para" : it.type === "bullet" ? "points" : it.type === "mark" ? "mark" : "note";
+    // Text only hides them: each ends the paragraph before it and happens where the next block starts.
+    if (hide && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
     const prev = blocks.at(-1);
     if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
     let space = "";
     if (prev && kind === "points" && prev.kind === "para") { space = " half"; prev.lead = true; }
     else if (prev && (gap || prev.kind === "points" || (kind !== "para" && prev.kind === "para"))) space = " brk";
-    blocks.push({ kind, items: [it], space });
+    blocks.push({ kind, items: [it], space, hidden });
+    hidden = [];
     gap = false;
   }
+  if (hidden.length) blocks.push({ kind: "end", items: [], space: "", hidden });
   return blocks;
 }
 
-/** Draws the script just opened, once: its state (scripts.now) is fresh, and gets its spoken lines and cues here. */
-function render() {
+// Text only (TOOLS-491): the hidden lines' switches, numbered in reading order (data-sw), so the
+// strip knows how many have reached the reading line. A hidden line's place is an empty mark just
+// before the next spoken line (nested when several wait, so each comes right before it): a camera
+// cue's mark carries its data-cue, a link line's its data-s and data-l (class link-at).
+const textOnly = () => root.dataset.textOnly === "on";
+const swNumber = (list) => {
+  const sw = scripts.now.switches;
+  sw.push(...list);
+  return sw.length - list.length;
+};
+function hiddenMarks(hidden, i) {
+  let open = "";
+  let close = "";
+  for (const it of hidden) {
+    const sws = it.type === "mark" ? switchesOf(it.l, i, it.j) : switchesOf(it, i);
+    sws.forEach((sw) => {
+      const n = swNumber([sw]);
+      const at = sw.kind === "camera" ? `sw-at" data-cue="${scripts.now.cues.push(sw.cue) - 1}`
+        : sw.kind === "page" ? `sw-at link-at" data-s="${sw.s}" data-l="${sw.l}` : "sw-at";
+      open += `<span class="${at}" data-sw="${n}">`;
+      close += "</span>";
+    });
+  }
+  return open + close;
+}
+
+/**
+ * Draws the script just opened: its state (scripts.now) is fresh, and gets its spoken lines, cues and
+ * Text only switches here. `redraw`: drawn again in place (Text only turned on or off), so the page
+ * looks at the reading line only once the place is back (keepPlace).
+ */
+function render({ redraw = false } = {}) {
   const { sections, voiceLines } = scripts.now;
+  const hide = textOnly();
   main.innerHTML = sections.map((s, i) => {
-    const links = s.links.length
+    // Text only: no top link row; the first top link still goes on the main screen at the section start.
+    const top = hide && s.links[0] && !s.links[0].inline ? ` data-sw="${swNumber(switchesOf(s.links[0], i, 0))}"` : "";
+    const links = s.links.length && !hide
       ? `<div class="links">${s.links.map((l, j) =>
           `<button class="link" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)}${j < 9 ? ` · key ${j + 1}` : ""}"${j < 9 ? ` aria-label="${esc(l.label)}, key ${j + 1}" aria-keyshortcuts="${j + 1}"` : ""}>${ARROW}<span>${esc(l.label)}</span>${j < 9 ? `<span class="key">${j + 1}</span>` : ""}</button>`).join("")}</div>`
       : "";
@@ -315,7 +375,7 @@ function render() {
     // Drawn in page order, so the spoken lines (data-k) and cues are numbered top to bottom.
     const unit = (it, cls) => `<span class="${cls}" data-k="${voiceLines.push(speechWords(it.text)) - 1}">${lineHtml(it, i)}</span>`;
     // The paragraph's last row leads into points under it (`lead`): only the lines on that row are bold.
-    const rows = (its, lead) => {
+    const rows = (its, lead, marks) => {
       const joins = lineJoins(its.map((it) => it.text));
       const lastRow = lead ? joins.findLastIndex((j) => j.row) + 1 : its.length; // its first line
       const html = its.map((it, n) => {
@@ -323,19 +383,24 @@ function render() {
         const after = !j ? "" : j.row ? `</span>${j.space}<span class="row">` : j.space;
         return unit(it, n >= lastRow ? `${it.type} lead` : it.type) + after;
       });
-      return `<span class="row">${html.join("")}</span>`;
+      return `<span class="row">${marks}${html.join("")}</span>`;
     };
-    const items = blocksOf(rest).map(({ kind, items: its, space, lead }) => {
+    const items = blocksOf(rest, hide).map(({ kind, items: its, space, lead, hidden }) => {
       const it = its[0];
+      const marks = hidden.length ? hiddenMarks(hidden, i) : ""; // before the block's spoken lines, so numbered first
+      if (kind === "end") return `<div class="sw-end">${marks}</div>`;
       if (kind === "mark") return mark(it.l, i, it.j, space);
       if (kind === "note") return it.cue ? cueHtml(it, space) : `<p class="note blk${space}">${esc(it.text)}</p>`;
-      if (kind === "points") return `<div class="points blk${space}">${its.map((b) => `<p class="bullet">${unit(b, "point")}</p>`).join("")}</div>`;
-      return `<p class="para blk${space}">${rows(its, lead)}</p>`;
+      if (kind === "points") return `<div class="points blk${space}">${its.map((b, n) => `<p class="bullet">${n ? "" : marks}${unit(b, "point")}</p>`).join("")}</div>`;
+      return `<p class="para blk${space}">${rows(its, lead, marks)}</p>`;
     }).join("");
-    return `<section class="section" data-i="${i}"><h2 class="title"><span>${esc(s.title)}</span><span class="time">${esc(s.time)}</span></h2>${links}${qls}${items}</section>`;
+    return `<section class="section" data-i="${i}"${top}><h2 class="title"><span>${esc(s.title)}</span><span class="time">${esc(s.time)}</span></h2>${links}${qls}${items}</section>`;
   }).join("");
+  if (redraw) return;
   camframe.dropCue();
+  picked = {};
   updateActive();
+  drawRecord();
 }
 
 // Open and Settings are native popovers (light dismiss, Escape) anchored above
@@ -400,6 +465,7 @@ let askTimer = 0;
 let askShowing = false; // the box is on screen
 let askSaid = ""; // the cue last read out, so moving to another reads that one
 let askNewest = ""; // the newest cue the pill showed, so a new one nudges it
+let voiceHeard = []; // this session's results as last heard, for voiceAt: words heard before the reader moves the place are never followed
 let voiceHold = VOICE_FREE; // what this session heard while the box showed, and until the next pause after (voiceHeld in src/follow.mjs): never followed
 
 const askLive = () => live && liveLink.state === "on" && ask.shown();
@@ -434,6 +500,7 @@ function drawAsk() {
   askShowing = box;
   askBox.hidden = !box;
   askVeil.hidden = !box;
+  drawCutNote(); // not over the box: it comes back when the box closes
   if (box) {
     const cur = ask.current;
     const name = ASK_KINDS[cur.kind][1];
@@ -452,8 +519,9 @@ function drawAsk() {
     }
     askSaid = cur.text;
   } else askSaid = "";
-  // What the veil covers takes no focus or click while the box shows (Tab stays on the box and the control bar).
-  for (const covered of [$(".empty"), main, $(".reading-line")]) covered.inert = box;
+  // What the veil covers takes no focus or click while the box shows (Tab stays on the box, the control bar
+  // and the record light; the scene rail is under the veil).
+  for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up"), recRail]) covered.inert = box;
   if (box && !was) {
     hideHint(); // it sits above the dock and would cover the box's Skip and Use on a phone
     runAuto(); // the scrolling waits while the box shows; Play keeps showing whether auto-scroll is on
@@ -462,6 +530,7 @@ function drawAsk() {
     askBox.focus({ preventScroll: true });
   } else if (!box && was) {
     runAuto(); // auto-scroll, when it is on, goes on
+    voiceCatchUp(); // and so does Follow my voice, when a line heard before the box opened still waits
     // Focus in the box goes off (not to the pill: no ring on it), so Space means auto-scroll again and Enter opens the pill.
     if (askBox.contains(document.activeElement)) document.activeElement.blur();
   }
@@ -472,11 +541,18 @@ function drawAsk() {
 // dragged too high for that (over text still far off), so it never covers the line being read. On the start screen (a live show set aside) it waits in the top
 // corner, clear of the start card.
 function placePill() {
-  if (askPill.hidden) return;
-  const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
-  const room = document.documentElement.clientWidth - right;
-  const above = parseFloat(getComputedStyle(root).getPropertyValue("--line")) - 10 - askPill.offsetHeight;
-  askPill.dataset.place = isEmpty() ? "corner" : room >= askPill.offsetWidth + 16 + 12 ? "line" : above >= 8 ? "above" : "low";
+  const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
+  const top = recWrap.hidden ? 8 : recWrap.getBoundingClientRect().bottom + 8; // above the line, never under the record light
+  if (!askPill.hidden) {
+    const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
+    const room = document.documentElement.clientWidth - right;
+    const above = line - 10 - askPill.offsetHeight;
+    askPill.dataset.place = isEmpty() ? "corner" : room >= askPill.offsetWidth + 16 + 12 ? "line" : above >= top ? "above" : "low";
+  }
+  // The Reconnecting to speech note sits above the line (and above the pill there); with no room for it
+  // there, under the record light or off the top, it goes low on the right, above the control bar.
+  toastEl.toggleAttribute("data-low", line - noteLift() - toastEl.offsetHeight < top);
+  placeNext(); // the pill's new place can move Text only's card
 }
 new ResizeObserver(placePill).observe(main);
 window.addEventListener("resize", placePill); // the column keeps its width while the window narrows
@@ -502,6 +578,9 @@ function askKey(e) {
     askOpen();
     return true;
   }
+  // R still starts and stops a take while the box shows (the page's key handler below): a take recording
+  // must never wait on a cue.
+  if ((k === "r" || k === "R") && obs.on) return false;
   if (k === "Escape") askSkip();
   else if (k === "ArrowRight" || k === "PageDown") { ask.move(1); drawAsk(); }
   else if (k === "ArrowLeft" || k === "PageUp") { ask.move(-1); drawAsk(); }
@@ -512,6 +591,9 @@ function askKey(e) {
     // Space on a focused button of the control bar means auto-scroll, as it does without the box (the page's key
     // handler below): Play shows the change and the scrolling still waits for the box.
     if (k === " " && e.target.closest?.(".dock button")) return false;
+    // Space on the record light or its star, reached by keyboard, presses it as a button (the scene rail is
+    // under the veil and takes no focus while the box shows).
+    if (k === " " && e.target.closest?.(".rec")) return true;
     if (k === "Enter") askUse();
   } else return true; // the page's own keys (digits, Space, size…) wait while the box shows; the browser's, like Tab, still work
   e.preventDefault();
@@ -689,6 +771,7 @@ const LINE_STEPS = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }; // 
 const TAP_SLOP = 8; // px a finger or pen may drift and still tap
 const CLICK_SLOP = 2; // the same for a mouse, so it can still move the line a few px
 const LINE_KEYS = [...Object.keys(LINE_STEPS), "Home", "End"];
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End"]; // the browser's own scrolling (the page leaves them to it)
 let lineFrac = LINE.fallback;
 // Scrolling asks for a look; the frame's one look moves the section, its link and the cues, and
 // Follow my voice when a wheel, touch or scroll end asked for it.
@@ -727,11 +810,13 @@ const viewHeight = () => document.documentElement.clientHeight || window.innerHe
  */
 function setLine(frac, keepText = false) {
   lineFrac = settingValue("line", frac);
-  const y = Math.round(viewHeight() * lineFrac);
+  // Never under the record light: dragged above it (a phone held sideways), the line waits just below it.
+  // (--rec-room, the room the light takes at the top with a notch's safe area; read from the style, as the light is not laid out on the start screen)
+  const y = Math.max(Math.round(viewHeight() * lineFrac), recWrap.hidden ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
   const delta = reading.place(y);
   root.style.setProperty("--line", `${y}px`);
-  placePill(); // dragged high, the pill goes low
-  const pct = Math.round(lineFrac * 100);
+  placePill(); // dragged high, the pill goes low (and Text only's card on a phone goes above the control bar)
+  const pct = Math.round((y / viewHeight()) * 100); // where the line is drawn, also when the record light holds it lower
   handle.setAttribute("aria-valuenow", String(pct));
   handle.setAttribute("aria-valuetext", `${pct}% from the top`);
   if (keepText && delta) {
@@ -788,7 +873,8 @@ handle.addEventListener("lostpointercapture", endLineDrag); // showStart lets go
 handle.addEventListener("keydown", (e) => {
   if (!LINE_KEYS.includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
   e.preventDefault();
-  const pct = Math.round(lineFrac * 100);
+  const pct = Number(handle.getAttribute("aria-valuenow")); // from where the line is drawn (the record light may hold it lower)
+  if (LINE_STEPS[e.key] < 0 && pct > Math.round(lineFrac * 100)) return; // held under the light: it cannot go higher, and the place it was put stays
   moveLine(e.key === "Home" ? LINE.min : e.key === "End" ? LINE.max : (pct + LINE_STEPS[e.key]) / 100, true);
 });
 
@@ -802,20 +888,34 @@ function followLine() {
 function updateActive(look = reading.look()) {
   updateCues(look);
   const script = scripts.now;
+  if (script.switches.length) script.passed = look.passed;
   const idx = look.section;
   if (idx !== script.active) {
     script.active = idx;
     main.querySelectorAll(".section").forEach((el, i) => el.classList.toggle("active", i === idx));
     updateClock();
+    drawRecord();
   }
   // The most recent link above the reading line goes on the main screen once
   // the reader settles there, so fast scrolling does not flash every link.
   const at = linkAt(script.sections, idx, look.link);
   const key = at ? `${at.s}:${at.l}` : "";
-  if (key === script.anchorKey) return;
-  script.anchor = at;
-  script.anchorKey = key;
-  if (at) scripts.settle(() => showLink(at.s, at.l, false), SETTLE_MS); else scripts.unsettle();
+  if (key !== script.anchorKey) {
+    const was = script.anchor;
+    script.anchor = at;
+    script.anchorKey = key;
+    script.anchorDue = null;
+    // Text only turned on or off moves the link lines and sends nothing by itself. A later link it
+    // carried above the line was never crossed: it goes on the main screen at the reader's next move.
+    if (anchorQuiet) {
+      scripts.unsettle();
+      if (at && (!was || at.s > was.s || (at.s === was.s && at.l > was.l))) script.anchorDue = window.scrollY;
+    } else if (at) scripts.settle(() => showLink(at.s, at.l, false), SETTLE_MS); else scripts.unsettle();
+  } else if (at && script.anchorDue !== null && !anchorQuiet && Math.abs(window.scrollY - script.anchorDue) > 1) {
+    script.anchorDue = null;
+    scripts.settle(() => showLink(at.s, at.l, false), SETTLE_MS);
+  }
+  drawNext();
 }
 
 // A camera cue line that reaches the reading line goes to CamFrame once per
@@ -861,12 +961,319 @@ function drawCamframe() {
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
 }
 
+// ---------- The record light (OBS) ----------
+// Each take OBS records lands in its scene's folder, named after the scene and the take
+// (takeName in src/obs.mjs). The takes and the best one are kept on this device per script
+// (STORED.takes), counted once OBS has started the take, so a reload while recording never
+// gives the next take the same name. OBS's trouble shows in words on the light itself and
+// never stops the scrolling.
+const OBS_SAYS = {
+  off: "OBS link: off",
+  connecting: "OBS link: connecting",
+  reconnecting: "OBS link: reconnecting",
+  on: "OBS link: connected",
+  lost: "OBS link: OBS not found",
+  password: "OBS link: OBS asks for its password",
+  wrong: "OBS link: OBS password wrong",
+};
+const OBS_LIGHT = {
+  connecting: "Connecting to OBS…",
+  reconnecting: "Reconnecting to OBS…",
+  lost: "OBS not found",
+  password: "OBS password needed",
+  wrong: "OBS password wrong",
+};
+const OBS_PROBLEM = { start: "OBS didn’t start recording", stop: "OBS didn’t stop recording" };
+const OBS_LOST_HELP = ". In OBS, open Tools, WebSocket Server Settings, and tick Enable WebSocket server (port 4455). Chrome may ask once to let this page reach apps on this device: allow it.";
+const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) in Settings.";
+// The take book lives on this device. When the browser will not keep it, this session holds it, so two
+// takes never share a name (it is said once that the numbers will not last past a reload).
+let takesMemo = null;
+let takesUnsaved = false;
+const takesBook = () => takesMemo || readTakes(store.get(STORED.takes));
+function saveTakes(book) {
+  const kept = store.set(STORED.takes, JSON.stringify(book));
+  takesMemo = kept ? null : book;
+  if (!kept && !takesUnsaved) setStatus("Take numbers can’t be saved on this device; they last until the page is closed.");
+  takesUnsaved = !kept;
+}
+const sceneSay = (scene) => (scene.number ? `scene ${scene.number}` : scene.words || scene.tag);
+// The scene at the reading line, and this script's mark in the take memory.
+function sceneHere() {
+  const s = scripts.now.sections[Math.max(0, scripts.now.active)];
+  return s ? sceneOf(s.title) : null;
+}
+const videoHere = () => videoKey(scripts.now.sections.map((s) => s.title));
+
+function drawRecord() {
+  const state = obs.state;
+  // CamFrame's pattern: blinking while connecting, lit when connected (red while OBS records),
+  // a quiet crossed-out icon when OBS is not found or wants its password.
+  const was = obsBtn.dataset.state;
+  const name = OBS_SAYS[state];
+  obsBtn.dataset.state = state;
+  obsBtn.dataset.recording = String(state === "on" && obs.recording);
+  obsBtn.setAttribute("aria-pressed", String(obs.on));
+  obsBtn.setAttribute("aria-label", name);
+  obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
+  obsPass.hidden = !obs.on;
+  updateSettingsBtn();
+  // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
+  // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
+  if (was !== state) {
+    if (state === "off" || state === "connecting") obsTold = "";
+    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
+      obsTold = state;
+      obsJustSaid = `${name}.`;
+      setTimeout(() => { obsJustSaid = ""; }, 0);
+      setStatus(obsJustSaid);
+    }
+  }
+
+  if (recWrap.hidden === obs.on) { recWrap.hidden = !obs.on; setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
+  const scene = sceneHere();
+  if (recRail.hidden !== (!obs.on || !scene)) {
+    // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
+    const set = () => { recRail.hidden = !obs.on || !scene; };
+    if (isEmpty()) set(); else { keepPlace(set); updateActive(); }
+  }
+  if (!obs.on) { clearInterval(recTimer); recTimer = 0; return; }
+  const video = scene && videoHere();
+  const book = takesBook();
+  const counts = scene ? takesFor(book, video, scene.base) : { takes: [], best: 0 };
+  const next = scene ? nextTake(book, scene.base) : 1; // above every take of this folder, also from another script
+  // Red, the timer and "Recording" only once OBS itself says it records (the link's `recording`).
+  const recording = state === "on" && obs.recording;
+  // OBS took a take's start and has not said it records yet: the light waits, dim, and says Starting.
+  const taken = state === "on" && !recording && Boolean(obs.pending);
+  // R while a take is starting: it says Stopping at once (no timer), and the take stops or is called off once OBS answers.
+  const calledOff = state === "on" && Boolean(obs.starting) && obs.calledOff;
+  const stopping = ((recording || taken) && obs.stopping) || calledOff;
+  const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
+  const trouble = state !== "on" ? OBS_LIGHT[state] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
+  const view = takeView(counts, scene ? picked[scene.base] : 0, false, next);
+  const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
+  const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
+  // A stop asked while OBS is out of reach waits for it: the light says so before the trouble. Also for
+  // a take OBS has not said it began (`pending`) and one whose start OBS never answered (`maybe`): OBS
+  // may be recording it.
+  const held = state !== "on" && obs.stopping;
+  const heldTake = held ? takeOf.get(obs.take || obs.pending || obs.maybe) : null;
+  const shown = held ? `Stopping… ${trouble}` : trouble;
+  // A start OBS has not answered, or took and has not begun after the usual wait, on a connection
+  // still up: the take keeps its name in OBS and may still begin, so R calls it off first (see toggleTake).
+  const unanswered = state === "on" && !recording && !obs.stopping && (obs.maybe || obs.pending) ? takeOf.get(obs.maybe || obs.pending) : null;
+  // A stop asked for a take OBS has not begun ("stopping-early") shows no timer: nothing recorded yet.
+  recLight.dataset.state = trouble ? "trouble" : stopping ? (recording ? "stopping" : "stopping-early") : recording ? "recording" : starting ? "starting" : "idle";
+  recTag.textContent = shown || (stopping ? "Stopping…" : starting ? "Starting…" : scene ? `${scene.tag} · T${view.take}` : "");
+  const label = (held ? `Stopping${heldTake ? ` ${heldTake.say}, take ${heldTake.take}` : ""} once OBS is back. ` : "")
+    + (state === "password" || state === "wrong" ? `${trouble}. Type it in Settings`
+    : state === "connecting" || state === "reconnecting" ? trouble
+    : trouble && unanswered ? `${trouble} yet. Call off take ${unanswered.take} of ${unanswered.say}`
+    : trouble ? `${trouble}. Try again` // not found, or OBS refused the click
+    : stopping && waiting ? `Stopping${mine ? ` ${mine.say}, take ${mine.take}` : ""}. Take ${waiting.take} of ${waiting.say} starts once it has stopped. Call it off`
+    : stopping ? `Stopping${mine ? ` ${mine.say}, take ${mine.take}` : ""}. ${scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record"}`
+    : recording ? (mine ? `Recording ${mine.say}, take ${mine.take}. Stop` : "OBS is recording. Stop")
+    : starting ? `Starting${mine || waiting ? ` ${(mine || waiting).say}, take ${(mine || waiting).take}` : ""}: waiting for OBS to say it records. Stop`
+    : scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record");
+  recLight.setAttribute("aria-label", label);
+  recLight.title = state === "lost" ? shown + OBS_LOST_HELP : state === "password" || state === "wrong" ? shown + OBS_PASSWORD_HELP : `${label} (R)`;
+  // The timer runs while OBS records; the scene and take come back once it stops.
+  if (recording && !recTimer) recTimer = setInterval(drawTime, 1000);
+  if (!recording && recTimer) { clearInterval(recTimer); recTimer = 0; }
+  drawTime();
+  // The star: once the scene has a take and nothing records.
+  const star = recording || taken || (state === "on" && obs.starting) || !scene ? "none" : view.star; // OBS's trouble never keeps the best take from being chosen
+  recStar.hidden = star === "none";
+  recStar.toggleAttribute("data-best", star === "on"); // a plain button, named for what it does: a star is moved, never taken off
+  recStar.firstElementChild.textContent = star === "on" ? "★" : "☆";
+  if (scene) {
+    const starName = star === "on" ? `Take ${view.take} is the best of ${sceneSay(scene)}` : `Make take ${view.take} the best of ${sceneSay(scene)}`;
+    recStar.setAttribute("aria-label", starName);
+    recStar.title = starName;
+  }
+  drawRail(book, video);
+}
+
+function drawTime() {
+  if (obs.stopping) return; // the time stands still while OBS finishes the file
+  recTime.textContent = clockText(obs.recording ? Date.now() - obs.since : 0);
+}
+
+// The rail: each scene with a dot per take (gold: the best; the one shown is bigger). Drawn again
+// only when something changed, and the focused button keeps its focus.
+let railDrawn = "";
+function drawRail(book, video) {
+  const current = Math.max(0, scripts.now.active);
+  const html = scripts.now.sections.map((s, i) => {
+    const scene = sceneOf(s.title);
+    const t = takesFor(book, video, scene.base);
+    const view = takeView(t, picked[scene.base], false);
+    const say = sceneSay(scene);
+    const dots = t.takes.map((n) => {
+      return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
+    }).join("");
+    const takes = t.takes.length ? `, ${t.takes.length} take${t.takes.length === 1 ? "" : "s"}` : "";
+    return `<div class="rail-scene"><button class="rail-go" type="button" data-i="${i}" aria-current="${i === current}" aria-label="Go to ${esc(say)}${takes}" title="${esc(s.title)}">${esc(scene.tag)}</button>${dots}</div>`;
+  }).join("");
+  if (railDrawn === html) return;
+  const focused = recRail.contains(document.activeElement) && document.activeElement !== recRail ? document.activeElement : null;
+  const key = focused && `.${focused.className}[data-i="${focused.dataset.i}"]${focused.dataset.take ? `[data-take="${focused.dataset.take}"]` : ""}`;
+  recRail.innerHTML = html;
+  railDrawn = html;
+  if (key) recRail.querySelector(key)?.focus();
+}
+
+/** Start a take of the scene at the reading line, or stop the one recording. */
+async function toggleTake() {
+  const up = obs.state === "on";
+  // The stop comes first, whatever the connection: a take of ours stops also while OBS is out of reach
+  // (the link holds the stop until OBS is back). A take still starting stops once it has started. While
+  // one is stopping, the next take may start: it waits until OBS has stopped. A take whose start OBS
+  // never answered (`maybe`) may be recording, so it is stopped the same way, and so is one OBS took and
+  // has not said it began (`pending`: stopped once OBS has begun it, called off if OBS never does).
+  if (obs.starting || (!obs.stopping && ((obs.recording && (up || obs.take)) || obs.pending || obs.maybe))) {
+    const mine = takeOf.get(obs.starting || obs.take || obs.pending || obs.maybe); // a take waiting on the stop before is the one called off
+    if (mine) mine.stop = true; // read out once OBS has stopped it (the link's ended)
+    const stopped = obs.stop();
+    if (up) {
+      if (await stopped && !mine) {
+        await obs.whenStopped();
+        if (obs.on && !obs.recording) setStatus("OBS stopped recording."); // the link turned off meanwhile leaves OBS as it is: nothing to say
+      }
+      return;
+    }
+    // OBS is out of reach: the light says the stop waits, and the click goes on to look for OBS again.
+    if (obs.stopping) setStatus(`Stopping${mine ? ` ${mine.say}, take ${mine.take}` : ""} once OBS is back.`);
+  }
+  if (obs.state === "lost") { obs.retry(); return; }
+  if (obs.state === "password" || obs.state === "wrong") { askObsPassword(); return; }
+  // Not on (also the moment after a reconnect while OBS's first answer is on its way): no new take, and
+  // a recording begun in OBS itself is not stopped from here until OBS has said it still records.
+  if (!up) return;
+  const scene = sceneHere();
+  if (!scene) return;
+  const video = videoHere();
+  let take = nextTake(takesBook(), scene.base); // above every take of this folder, also from an older version of the script
+  let name = takeName(scene, take);
+  takeOf.set(name, { say: sceneSay(scene), take, video, base: scene.base, counted: false });
+  // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
+  const again = () => {
+    const fresh = nextTake(takesBook(), scene.base);
+    if (fresh <= take) return name;
+    const t = takeOf.get(name);
+    takeOf.delete(name);
+    take = fresh;
+    name = takeName(scene, take);
+    if (t) takeOf.set(name, { ...t, take });
+    return name;
+  };
+  const starting = obs.start(name, again);
+  if (obs.stopping && obs.starting === name) setStatus(`Take ${take} of ${sceneSay(scene)} starts once the take before has stopped.`);
+  const started = await starting;
+  const t = takeOf.get(name);
+  if (!started) {
+    if (!t?.counted) takeOf.delete(name);
+    if (t?.stop && !t.counted) setStatus("Take called off."); // stopped before OBS was asked to record
+    return;
+  }
+  drawRecord(); // "Recording …" is read out by sayTake, once OBS says it records
+}
+
+// Read out once per take, and never from the click alone: that OBS records it (once OBS says so), or
+// that OBS, asked after the usual wait, has not begun it.
+let saidTake = "";
+function sayTake() {
+  const on = obs.recording && obs.take;
+  const late = !on && obs.problem === "start" && obs.pending;
+  const key = on ? `on ${on}` : late ? `late ${late}` : "";
+  if (!key || key === saidTake) return;
+  saidTake = key;
+  const t = takeOf.get(on || late);
+  if (!t || t.stop) return; // a stop was asked meanwhile: its own words follow
+  setStatus(on ? `Recording ${t.say}, take ${t.take}.` : `OBS didn’t start recording ${t.say}, take ${t.take}, yet.`);
+}
+
+// Counted once OBS may have recorded under its name (the link says when): the newest take carries the
+// star until another is chosen, and a reload never reuses the name.
+function countTake(name) {
+  const t = takeOf.get(name);
+  if (!t || t.counted) return;
+  t.counted = true;
+  delete picked[t.base];
+  saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take));
+  drawRecord();
+}
+
+// A take started here has stopped (asked here, in OBS, or found stopped after a reconnect): read out.
+// One OBS took and never began (`recorded` false) was not recorded: it is called off, or OBS gave it up.
+function takeEnded(name, recorded = true) {
+  const t = takeOf.get(name);
+  takeOf.delete(name);
+  drawRecord();
+  if (!t) return;
+  // OBS back (drawn just now) and the take's end in one moment: one read-out with both, as the status line keeps only the last.
+  setStatus((obsJustSaid ? `${obsJustSaid} ` : "") + (recorded ? `Stopped ${t.say}, take ${t.take}.` : t.stop ? "Take called off." : `OBS didn’t start recording ${t.say}, take ${t.take}.`));
+}
+
+// A take started here stops before the reader moves to another scene (one still starting, once it has;
+// one OBS has not begun yet is called off, or stopped once OBS begins it).
+function stopTake() {
+  if (obs.starting || (!obs.stopping && ((obs.recording && obs.take) || obs.pending || obs.maybe))) {
+    const mine = takeOf.get(obs.starting || obs.pending || obs.maybe);
+    if (mine) mine.stop = true; // a take OBS never began is then read out as called off
+    obs.stop();
+  }
+}
+
+function starShownTake() {
+  const scene = sceneHere();
+  if (!scene || (obs.state === "on" && (obs.recording || obs.pending || obs.starting))) return; // as the star is drawn
+  const video = videoHere();
+  const book = takesBook();
+  const { take } = takeView(takesFor(book, video, scene.base), picked[scene.base], false, nextTake(book, scene.base));
+  saveTakes(starTake(book, video, scene.base, take));
+  drawRecord();
+  setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
+}
+
+function railPress(button) {
+  const i = Number(button.dataset.i);
+  const section = main.querySelectorAll(".section")[i];
+  if (!section) return;
+  stopTake();
+  if (button.dataset.take) picked[sceneOf(scripts.now.sections[i].title).base] = Number(button.dataset.take);
+  if (i !== scripts.now.active) { reading.bring(section); followLine(); }
+  drawRecord();
+}
+
+function askObsPassword() {
+  const settings = $("#settings");
+  if (!settings.matches(":popover-open")) settingsBtn.click();
+  obsPassword.focus();
+}
+
+function setObsOn(on) {
+  obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "");
+}
+
+// The password stays on this device, as typed; an empty box forgets it.
+function setObsPassword(value) {
+  if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
+  if (!obs.on) return;
+  // A take OBS took and had not begun is given up as the link starts over: the person's own change, so read
+  // out as called off, never as OBS's failure.
+  const given = obs.take ? null : takeOf.get(obs.pending);
+  if (given) given.stop = true;
+  obs.turn(true, value);
+}
+
 function connected() { return mainWin && !mainWin.closed; }
 
 // The main screen's button in Settings: orange while connected, an orange dashed screen once its
 // window is gone (closed, or cut off by its page: "cut"); the Settings button shows a dot then.
 const SCREEN_SAYS = { true: "Main screen connected, reconnect", false: "Connect main screen", cut: "Main screen cut off, reconnect" };
-const SCREEN_CUT_HELP = ". Its window was closed, or the page in it cut it off from the Prompter (some sites do, such as the Dutch Data Protection Authority). A window that was cut off still shows its page: close it when you are done. Reconnect opens a new main screen for the next pages.";
+const SCREEN_CUT_HELP = ". Its window was closed, or the page in it cut it off from the Prompter (some sites do, such as the Dutch Data Protection Authority). A window that was cut off still shows its page: close it when you are done. The next page tries to open a new main screen by itself (the browser may block that unless pop-ups are allowed); Reconnect opens one now.";
 function setConnected(on) {
   connectBtn.dataset.on = String(on);
   const name = SCREEN_SAYS[on];
@@ -879,29 +1286,135 @@ function setConnected(on) {
 // Dutch Data Protection Authority's pages send): its window stays open and shows it, but the browser
 // no longer lets the Prompter reach that window, which looks closed from here, and no script can get
 // it back. From here that looks the same as a window someone closed, so both say "cut off" on the
-// button, with no alert and no window opening by itself (it could land on the Prompter's own screen,
-// over the script). Closed this soon after a page was sent, that page may be what cut it off:
-// nothing sends it again by itself until another page is sent; its link button still does.
+// button and in one note above the control bar, and the next page opens a new main screen by itself
+// (TOOLS-492, Lex's pick). Closed this soon after a page was sent, that page may be what cut it off:
+// nothing sends it again by itself until another page is sent (its link button still does), and its
+// site is remembered on this device, so from then on its links open in a window of their own and the
+// main screen stays connected (src/main-screen.mjs).
 const CUT_MS = 30000;
 let sent = { url: "", site: "", at: 0 }; // the last page sent to the main screen: its address, the link's site, when
 let skip = { url: "", site: "" }; // a page held back
+let cutSites = readCutSites(store.get(STORED.cutSites));
+const cutsLink = (link) => cutsMainScreen(cutSites, hostOf(link.url));
 let screenWatch = 0;
 function watchScreen() {
   clearInterval(screenWatch);
   screenWatch = setInterval(() => { if (!connected()) screenGone(); }, 500);
 }
+// A remembered site's own window that is still connected after CUT_MS shows its site did not cut it
+// off (that window had only been closed): the site comes off the list, so the device is never stuck
+// with it. One gone sooner (cut off, or closed) changes nothing.
+let ownInFront = ""; // the site of an own window opened since the last page went to the main screen
+function watchOwn(win, host) {
+  const at = Date.now();
+  const watch = setInterval(() => {
+    if (win.closed) { clearInterval(watch); return; }
+    if (Date.now() - at < CUT_MS) return;
+    clearInterval(watch);
+    const list = forgetCutSite(cutSites, host);
+    if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+  }, 500);
+}
 function screenGone() {
   clearInterval(screenWatch);
   mainWin = null;
-  if (Date.now() - sent.at < CUT_MS) skip = { url: sent.url, site: sent.site };
+  const soon = Date.now() - sent.at < CUT_MS;
+  if (soon) {
+    skip = { url: sent.url, site: sent.site };
+    const host = hostOf(sent.url);
+    const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
+    if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+  }
   setConnected("cut");
-  setStatus("The main screen was cut off. Reconnect it in Settings.");
+  // "may have": a window closed by hand just then looks the same from here.
+  showCutNote(soon && sent.site ? `${sent.site} may have cut the main screen off.` : "The main screen was closed or cut off.");
 }
+
+// The cut-off note: one sentence and one button, above the control bar, with no timer. It stays until
+// a new main screen is open, and steps aside while the Producer's cue box shows. When the browser
+// blocks the new main screen that should open by itself, it says so; its button (a click) still works.
+const CUT_BLOCKED = " The browser blocked a new main screen: allow pop-ups for this page so the next one opens by itself.";
+let cutSays = "";
+function showCutNote(text) {
+  cutSays = text;
+  $(".cut-text").textContent = text;
+  drawCutNote();
+  setStatus(text);
+}
+function hideCutNote() {
+  cutSays = "";
+  drawCutNote();
+}
+function drawCutNote() { cutEl.hidden = !cutSays || askShowing; }
+
+// Where a new main screen goes: with the browser's window placement permission (Chrome and Edge ask
+// once per visit, from the first Connect click; already allowed, it is read at start-up without
+// asking), full size on a screen the Prompter is not on; else a plain window the person drags.
+let screenDetails = null;
+let screensAsk = null; // the one ask, also while it waits for its answer
+let screensAnswered = false; // allowed (one screen or more) or refused: later Connects do not ask again
+const SCREENS_WAIT_MS = 10000; // how long the first Connect waits for that answer before it sends the page
+let placing = false; // while that first Connect waits
+// The last page that came meanwhile ({ script, s, l }), sent when the wait ends; { script, done: true }
+// when a newer choice was already handled (a link button, a page's own window), so nothing is sent.
+let placingHeld = null;
+// The window that wait sends to: the newest Connect's, or the new main screen a page opened after the
+// waiting window was closed.
+let placingWin = null;
+const PLACING_NOTE = " Allow window placement in the Prompter to move this window to your main screen.";
+// A new main screen's own page while it has none: where to put it, what the last page held back was,
+// and, while the placement ask waits, where that ask is. Above it, while the window is not full
+// screen, one large line asks for the browser's own full screen (F11), the only one that stays while
+// the window loads other sites (TOOLS-492); it goes once the window is full screen and comes back
+// when it leaves.
+const FULL_SCREEN_LINE = "Press F11 for full screen";
+const fullWatched = new WeakSet(); // each window gets its listeners once; they go when it loads another site
+function drawWaiting(win, placed, asking) {
+  const doc = win.document;
+  doc.title = "Main screen";
+  doc.body.style.cssText = "margin:0;box-sizing:border-box;display:grid;place-content:center;gap:1em;height:100vh;background:#000;color:#f4f1ea;font:600 32px system-ui;text-align:center;padding:0 5vw;overflow-wrap:anywhere";
+  const full = doc.createElement("p");
+  full.dataset.full = "";
+  full.style.cssText = "margin:0;font-size:clamp(32px,8vw,72px);font-weight:700;color:#fff";
+  full.textContent = FULL_SCREEN_LINE;
+  const note = doc.createElement("p");
+  note.dataset.note = "";
+  note.style.margin = "0";
+  note.textContent = (placed ? "Main screen. Pages will open here." : "Drag this window to your main screen and make it full size. Pages will open here.")
+    + (skip.url ? ` The last page (${skip.site}) was not sent again, as it may cut this window off too: its link button opens it anyway.` : "")
+    + (asking ? PLACING_NOTE : "");
+  doc.body.replaceChildren(full, note);
+  drawFullLine(win);
+  if (fullWatched.has(win)) return;
+  fullWatched.add(win);
+  const redraw = () => { try { drawFullLine(win); } catch { /* showing another site now */ } };
+  win.addEventListener("resize", redraw);
+  doc.addEventListener("fullscreenchange", redraw);
+  win.matchMedia("(display-mode: fullscreen)").addEventListener?.("change", redraw);
+}
+function drawFullLine(win) {
+  const line = win.document.querySelector("[data-full]");
+  if (!line) return;
+  line.hidden = isFullScreen({
+    displayFullscreen: win.matchMedia("(display-mode: fullscreen)").matches,
+    fullscreenElement: Boolean(win.document.fullscreenElement),
+    innerWidth: win.innerWidth, innerHeight: win.innerHeight, outerWidth: win.outerWidth, outerHeight: win.outerHeight,
+    screenWidth: win.screen.width, screenHeight: win.screen.height,
+  });
+}
+function askScreens() {
+  if (!window.getScreenDetails) return Promise.resolve(null);
+  if (!screensAsk) screensAsk = window.getScreenDetails().then((d) => (screenDetails = d), () => null).finally(() => { screensAnswered = true; });
+  return screensAsk;
+}
+navigator.permissions?.query({ name: "window-management" }).then((p) => { if (p.state === "granted") askScreens(); }, () => {});
+const screenArea = () => screenDetails && mainScreenArea(screenDetails.screens, screenDetails.currentScreen);
+function openScreen(url, name) { return window.open(url, name, mainScreenFeatures(screenArea())); }
 
 // A dot on the Settings button, and its name, while Follow my voice is on, a main screen is connected
 // or cut off, or CamFrame is connected.
 function updateSettingsBtn() {
-  const on = [voiceOn && "Follow my voice on", connectBtn.dataset.on === "true" && "main screen connected", connectBtn.dataset.on === "cut" && "main screen cut off", camframe.on && camframe.state === "on" && "CamFrame connected"].filter(Boolean);
+  const on = [voiceOn && "Follow my voice on", connectBtn.dataset.on === "true" && "main screen connected", connectBtn.dataset.on === "cut" && "main screen cut off", camframe.on && camframe.state === "on" && "CamFrame connected", obs.on && obs.state === "on" && (obs.recording ? "OBS recording" : "OBS connected")].filter(Boolean);
   if (on.length) settingsBtn.dataset.dot = "on"; else delete settingsBtn.dataset.dot;
   const label = ["Settings", ...on].join(" · ");
   settingsBtn.setAttribute("aria-label", label);
@@ -910,25 +1423,78 @@ function updateSettingsBtn() {
 
 function connect() {
   if (connectBtn.dataset.on === "true" && !connected()) screenGone(); // before the watch saw it
-  mainWin = window.open("", WINDOW_NAME, "popup=yes,width=1400,height=900");
+  const placed = Boolean(screenArea());
+  // Only while the ask has no answer yet: answered with no second screen, or refused, a Connect opens
+  // a plain window at once, without pulling the Prompter to the front or a waiting line.
+  const asking = !placed && !screensAnswered && Boolean(window.getScreenDetails);
+  // Asked before the window opens: opening it uses up the click, and the browser shows the ask only
+  // from a click.
+  const answer = asking ? askScreens() : null;
+  const win = mainWin = openScreen("", WINDOW_NAME);
   if (!mainWin) { blocked(); return; }
+  // Pressed again during the placement wait and the same window came back (the browser gives the same
+  // window for the same name; one opened after a close is another): it still shows what it showed.
+  const sameWindow = placing && win === placingWin;
   try {
-    if (mainWin.location.href === "about:blank") {
-      mainWin.document.title = "Main screen";
-      mainWin.document.body.style.cssText = "margin:0;box-sizing:border-box;display:grid;place-items:center;height:100vh;background:#000;color:#f4f1ea;font:600 32px system-ui;text-align:center;padding:0 5vw;overflow-wrap:anywhere";
-      mainWin.document.body.textContent = "Drag this window to your main screen and make it full size. Pages will open here."
-        + (skip.url ? ` The last page (${skip.site}) was not sent again, as it may cut this window off too: its link button opens it anyway.` : "");
-    }
+    if (mainWin.location.href === "about:blank") drawWaiting(mainWin, placed, asking);
   } catch { /* already showing another site; fine */ }
+  // The browser asks for window placement in the Prompter's window: it comes back to the front so the
+  // ask is not hidden behind the new window.
+  if (asking) window.focus();
   setConnected(true);
   setStatus("");
   hideHint();
+  hideCutNote();
   watchScreen();
-  const { anchor } = scripts.now;
-  scripts.now.shownUrl = "";
+  // So a link chosen meanwhile, also one still loading, stays marked as showing.
+  if (!sameWindow) scripts.now.shownUrl = "";
   markShown();
-  if (anchor) showLink(anchor.s, anchor.l, false);
-  if (skip.url && !scripts.now.shownUrl) setStatus(`Main screen connected. The last page (${skip.site}) was not sent again: its link button opens it.`);
+  // The page at the reading line goes on the new main screen. A site that cuts the main screen off
+  // opens in a window of its own (from its link, or as the reader reached it), so connecting does not
+  // open another one for it.
+  const sendAnchor = (win) => {
+    const held = placingHeld?.script === scripts.now ? placingHeld : null;
+    placingHeld = null;
+    if (win !== mainWin || !connected()) return;
+    // A page that came during the wait (Follow my voice, a settled scroll), else the reading line's;
+    // none when a newer choice was already handled meanwhile (a link button, a page's own window).
+    const at = held ? (held.done ? null : held) : scripts.now.anchor;
+    const link = at && scripts.now.sections[at.s]?.links[at.l];
+    if (link && !cutsLink(link)) showLink(at.s, at.l, false);
+    drawNext();
+    if (skip.url && !scripts.now.shownUrl) setStatus(`Main screen connected. The last page (${skip.site}) was not sent again: its link button opens it.`);
+  };
+  if (!asking) { sendAnchor(win); return; }
+  // Asked once per visit, from the first Connect click: allowed, this window moves to the main screen
+  // while it still waits, and every later main screen opens there. The page waits for that answer (a
+  // window showing another site can no longer be moved), or SCREENS_WAIT_MS when none comes.
+  placingWin = win;
+  // Pressed again during the wait: the one pending wait serves the newest window and keeps what it
+  // holds (a second wait would send the reading line's page over a link chosen meanwhile).
+  if (placing) return;
+  placing = true;
+  placingHeld = null;
+  Promise.race([answer, new Promise((done) => setTimeout(done, SCREENS_WAIT_MS))]).then(() => {
+    placing = false;
+    const win = placingWin;
+    placingWin = null;
+    const area = screenArea();
+    if (win === mainWin) {
+      try {
+        if (win.location.href === "about:blank") {
+          const note = win.document.querySelector("[data-note]");
+          let text = note.textContent.replace(PLACING_NOTE, "");
+          if (area) {
+            win.moveTo(area.left, area.top);
+            win.resizeTo(area.width, area.height);
+            text = text.replace(/^Drag this window to your main screen and make it full size\. /, "Main screen. ");
+          }
+          note.textContent = text;
+        }
+      } catch { /* already showing another site: it stays where it is */ }
+    }
+    sendAnchor(win);
+  });
 }
 
 // YouTube watch pages cut the link between the prompter and its window (their
@@ -952,35 +1518,245 @@ function showLink(si, li, fromUser) {
   const script = scripts.now;
   const s = script.sections[si];
   if (!s || !s.links[li]) return;
-  const url = screenUrl(s.links[li].url);
-  if (!connected()) {
-    if (connectBtn.dataset.on === "true") screenGone(); // before the watch saw it
-    if (!fromUser) {
-      if (connectBtn.dataset.on === "false") showHint(s.links[li].label); // cut off: the button already says reconnect
+  const link = s.links[li];
+  const url = screenUrl(link.url);
+  // During the first Connect's placement wait, a link button is the newest choice: nothing held
+  // before it goes over it when the wait ends.
+  if (placing && fromUser) placingHeld = { script, done: true };
+  // A page that could not go on the main screen by itself: Text only's strip says Missed, with Open.
+  const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
+  if (connectBtn.dataset.on === "true" && !connected()) screenGone(); // before the watch saw it
+  if (!fromUser && connectBtn.dataset.on === "false") { showHint(link.label); missed(); return; } // never connected: nothing opens by itself
+  if (!fromUser && url === skip.url) { missed(); return; } // held back: it may cut a window off too; its link button still sends it
+  if (cutsLink(link)) {
+    // A site known to cut the main screen off: a window of its own, on top of the main screen, which
+    // stays connected behind it. By itself once per page in an open script (the Prompter cannot close
+    // it again, and a site that cuts it off also drops its name, so another would pile up); its link
+    // button opens it again. It stays in front until it is closed by hand: bringing the main screen
+    // forward without a click would take the keys from the Prompter. Blocked (no click and pop-ups
+    // not allowed): never the main screen, which it would cut off; it waits for its link button (Text
+    // only says Missed, with Open).
+    if (!fromUser && script.ownShown.has(url)) return;
+    if (placing) placingHeld = { script, done: true }; // newer than a page held during the placement wait
+    const own = openScreen(url, `${WINDOW_NAME}-own`);
+    if (own) {
+      script.ownShown.add(url);
+      ownInFront = hostOf(link.url);
+      watchOwn(own, hostOf(link.url));
+      script.ownUrl = url; // marked as showing too; the main screen keeps its page (shownUrl)
+      script.missedKey = "";
+      markShown();
+      drawNext();
+      if (!fromUser) window.focus(); // the Prompter keeps the keys (clicker, Space) where the browser allows it
+      setStatus(`In its own window: ${link.label}`);
       return;
     }
-    mainWin = window.open(url, WINDOW_NAME, "popup=yes,width=1400,height=900");
-    if (!mainWin) { blocked(); return; }
+    if (fromUser) blocked();
+    else { missed(); setStatus(`Not opened: ${link.label} needs a window of its own, which the browser blocked. Its link button opens it.`); }
+    return;
+  }
+  // The first Connect is still waiting for the placement answer: it sends the page at the reading line
+  // once the window has moved; a page that comes meanwhile (a settled scroll, Follow my voice) is held
+  // and sent then instead. A window closed during the wait: the page opens a new main screen below.
+  if (!fromUser && placing && connected()) { placingHeld = { script, s: si, l: li }; return; }
+  const opened = !connected();
+  if (opened) {
+    // During the placement wait a page that opens a new main screen by itself holds back too: the
+    // window opens on its waiting page, the wait moves over to it (so it can still move to the main
+    // screen once allowed), and the page goes when the wait ends, unless a newer one came meanwhile.
+    const hold = !fromUser && placing;
+    // Cut off: the next page opens a new main screen by itself (Lex's pick); a link button does too.
+    mainWin = openScreen(hold ? "" : url, WINDOW_NAME);
+    if (!mainWin) {
+      if (fromUser) blocked();
+      else {
+        if (!cutSays.endsWith(CUT_BLOCKED)) showCutNote((cutSays + CUT_BLOCKED).trim()); // said once, not on every page
+        missed();
+      }
+      return;
+    }
     setConnected(true);
     watchScreen();
+    hideCutNote();
+    if (!fromUser) window.focus(); // the Prompter keeps the keys (clicker, Space) where the browser allows it
+    if (placing) {
+      // Nothing held before this page goes over it. A link button's page shows at once, where the
+      // window opened.
+      placingWin = mainWin;
+      placingHeld = hold ? { script, s: si, l: li } : { script, done: true };
+      if (hold) {
+        try { drawWaiting(mainWin, false, true); } catch { /* already showing another site: the page still goes there when the wait ends */ }
+        setStatus(""); // as Connect does: the cut-off words go from the status line too
+        script.shownUrl = "";
+        script.missedKey = "";
+        markShown();
+        drawNext();
+        return;
+      }
+    }
   }
-  if (!fromUser && url === skip.url) return; // held back: it may cut this window off too; its link button still sends it
-  if (url !== script.shownUrl || fromUser) {
-    try { mainWin.location.href = url; } catch { mainWin = window.open(url, WINDOW_NAME); }
+  if (opened || url !== script.shownUrl || fromUser) {
+    if (!opened) try { mainWin.location.href = url; } catch { mainWin = window.open(url, WINDOW_NAME); }
     script.shownUrl = url;
     sent = { url, site: hostOf(s.links[li].url), at: Date.now() };
     skip = { url: "", site: "" };
   }
+  script.missedKey = "";
+  script.ownUrl = "";
   markShown();
-  setStatus(`On main screen: ${s.links[li].label}`);
+  drawNext();
+  const covered =ownInFront ? `. ${ownInFront}'s own window may still cover it: close that window.` : "";
+  ownInFront = "";
+  setStatus(`On main screen: ${s.links[li].label}${covered}`);
 }
 
-// The link buttons for the page the main screen shows are marked.
+// The link buttons for the page the main screen shows are marked, and for the page last opened in a
+// window of its own until the next page goes to the main screen.
 function markShown() {
   const script = scripts.now;
   main.querySelectorAll(".link, .mark, .inlink").forEach((b) => {
-    b.dataset.shown = String(screenUrl(script.sections[b.dataset.s].links[b.dataset.l].url) === script.shownUrl);
+    const url = screenUrl(script.sections[b.dataset.s].links[b.dataset.l].url);
+    b.dataset.shown = String(url === script.shownUrl || (Boolean(script.ownUrl) && url === script.ownUrl));
   });
+}
+
+// Text only's strip (TOOLS-491): beside the text on a wide screen, a card at the top on a narrow one;
+// the switch that just happened and the next three, each with its kind word. A page that could not
+// go on the main screen says Missed, with Open: a click, so it may open a new window.
+const nextUp = $(".next-up");
+const nextList = $(".next-up .next-list");
+const dockWrap = $(".dock-wrap");
+const NEXT_GAP = 28; // the strip's distance from the reading line, as in the page's CSS
+const rowDrawn = new WeakMap(); // each row's html, so a row that stays is kept (and its Open button keeps focus)
+const SW_STATE = { done: "Just now", next: "Next" };
+const stripOn = () => textOnly() && !isEmpty() && scripts.now.switches.length > 0;
+function drawNext() {
+  const script = scripts.now;
+  const on = stripOn();
+  nextUp.hidden = !on;
+  root.toggleAttribute("data-next-up", on); // the column keeps room for it
+  const missed = script.missedKey && script.missedKey === script.anchorKey ? script.missedKey : "";
+  const rows = !on ? [] : nextUpRows(script.switches, script.passed, missed).map((r) =>
+    `<li data-state="${r.state}" data-at="${r.at}"><span class="sr-only">${r.state === "missed" ? "" : `${SW_STATE[r.state]}: `}</span><span class="sw-kind">${SWITCH_KINDS[r.kind]}</span> <span class="sw-what" title="${esc(r.text)}">${esc(r.text)}</span>${
+      r.state === "missed" ? ` <span class="sw-state">Missed</span> <button class="redo" type="button" data-action="redo" data-s="${r.s}" data-l="${r.l}" aria-label="Open ${esc(r.text)} on the main screen">Open</button>` : ""}</li>`);
+  // Rows that stay are kept as they are; only new ones are made and old ones taken away.
+  const old = new Map([...nextList.children].map((li) => [rowDrawn.get(li), li]));
+  const focused = nextList.contains(document.activeElement);
+  let made = false;
+  const lis = rows.map((html) => {
+    const kept = old.get(html);
+    if (kept) { old.delete(html); return kept; }
+    made = true;
+    const t = document.createElement("template");
+    t.innerHTML = html;
+    rowDrawn.set(t.content.firstChild, html);
+    return t.content.firstChild;
+  });
+  const changed = made || old.size > 0;
+  for (const li of old.values()) li.remove();
+  lis.forEach((li, n) => { if (nextList.children[n] !== li) nextList.insertBefore(li, nextList.children[n] ?? null); });
+  if (changed) placeNext(); // only when the rows change: never a layout on every scroll frame
+  if (focused && !nextList.contains(document.activeElement)) nextList.focus({ preventScroll: true }); // Open's row went: the keyboard stays in the strip
+}
+// On a narrow screen the card sits at the top, over text already read, unless the reading line (or the
+// cue pill just above it) is dragged up into it: then it goes above the control bar and the notes over it
+// (their height is --dock-h), and above the cue pill when that went low too.
+new ResizeObserver(() => root.style.setProperty("--dock-h", `${dockWrap.offsetHeight}px`)).observe(dockWrap);
+new ResizeObserver(() => placeNext()).observe(nextUp); // shown, or a row more or less: never a layout on every scroll frame
+new ResizeObserver(placePill).observe(recWrap); // the record light shown, gone or wider: the pill, the speech note and the card at the top keep clear of it
+// How far the Reconnecting note stands above the line, as the page's styles lift it.
+function noteLift() { return askPill.hidden ? 10 : askPill.dataset.place === "above" ? 60 : 34; }
+// Where the note stands by the page's styles (not where its fade has got to), or null while it is hidden.
+function noteBox() {
+  if (!toastEl.dataset.show) return null;
+  const low = toastEl.hasAttribute("data-low");
+  const bottom = low ? innerHeight - parseFloat(getComputedStyle(toastEl).insetBlockEnd) : reading.y - noteLift();
+  return { top: bottom - toastEl.offsetHeight, bottom, low };
+}
+
+// On a wide screen the strip hangs under the reading line; when it would run under the control bar it
+// goes above the line if there is more room there, and on a window too short for it either way the rows
+// furthest ahead wait (never the one just done, where Missed and Open show) until there is room.
+function placeNext() {
+  if (nextUp.hidden) return;
+  const narrow = matchMedia("(width < 1240px)").matches;
+  nextUp.removeAttribute("data-low");
+  nextUp.removeAttribute("data-up");
+  nextUp.style.removeProperty("inset-block-end");
+  for (const li of nextList.children) li.hidden = false;
+  if (narrow) {
+    // At the top the card ends above the line (and the cue pill or the note just above it); low it starts
+    // under the line being read, and above the speech note when that went low too. Where neither place
+    // fits, the row furthest ahead waits (never the one just done), then the place with the least overlap wins.
+    const note = noteBox();
+    const pillAbove = !askPill.hidden && askPill.dataset.place === "above";
+    const limit = Math.min(reading.y, pillAbove ? askPill.getBoundingClientRect().top : Infinity, note && !note.low ? note.top : Infinity);
+    const below = reading.y + parseFloat(getComputedStyle(main).lineHeight);
+    const shown = [...nextList.children].filter((li) => getComputedStyle(li).display !== "none");
+    const over = (low) => {
+      nextUp.toggleAttribute("data-low", low);
+      nextUp.style.removeProperty("inset-block-end");
+      if (low && note?.low) nextUp.style.insetBlockEnd = `${Math.max(parseFloat(getComputedStyle(nextUp).insetBlockEnd), innerHeight - note.top + 8)}px`;
+      const r = nextUp.getBoundingClientRect();
+      return Math.max(0, low ? below - r.top : r.bottom + 12 - limit);
+    };
+    let best = null;
+    for (let n = shown.length; n > 0; n--) {
+      shown.forEach((li, i) => { li.hidden = i >= n; });
+      for (const low of [false, true]) {
+        const o = over(low);
+        if (!o) return;
+        if (!best || o < best.o) best = { n, low, o };
+      }
+    }
+    if (!best) return;
+    shown.forEach((li, i) => { li.hidden = i >= best.n; });
+    over(best.low);
+    return;
+  }
+  // The Reconnecting note keeps its room: low, the strip stays above it; above the line, a strip moved up stays under it.
+  const note = noteBox();
+  const floor = Math.min(innerHeight - dockWrap.offsetHeight, note?.low ? note.top : Infinity) - 8;
+  const ceil = note && !note.low ? Math.min(note.top - 8, reading.y - NEXT_GAP) : reading.y - NEXT_GAP;
+  const box = nextUp.getBoundingClientRect();
+  if (box.bottom <= floor) return;
+  if (ceil - 8 > floor - box.top) {
+    nextUp.setAttribute("data-up", "");
+    if (ceil < reading.y - NEXT_GAP) nextUp.style.insetBlockEnd = `${innerHeight - ceil}px`;
+  }
+  const fits = () => { const r = nextUp.getBoundingClientRect(); return r.top >= 8 && r.bottom <= floor; };
+  const lis = [...nextList.children];
+  for (let n = lis.length - 1; n > 0 && !fits(); n--) lis[n].hidden = true;
+}
+
+// Text only: drawn again in place, the spoken line at the reading line staying put (and the line
+// being read staying marked). The cues and links above the line are not sent again: the cues look
+// afresh, and the page on the main screen stays until the reading moves on.
+let anchorQuiet = false;
+function setTextOnly(on, keep = true) {
+  on = prefs.save("textOnly", on);
+  showInputs.forEach((input) => { input.checked = input.value === (on ? "text" : "all"); });
+  if (textOnly() === on) return;
+  const set = () => {
+    if (on) root.dataset.textOnly = "on"; else delete root.dataset.textOnly;
+    const script = scripts.now;
+    if (isEmpty() || !script.sections.length) return;
+    const curK = main.querySelector(".cur")?.dataset.k;
+    script.voiceLines.length = 0;
+    script.cues.length = 0;
+    script.cueAbove = null;
+    script.switches = [];
+    script.active = -1;
+    render({ redraw: true });
+    root.toggleAttribute("data-next-up", stripOn()); // before the place is found again: the column's width may change
+    if (curK !== undefined) main.querySelector(`[data-k="${curK}"]`)?.classList.add("cur");
+    if (script.shownUrl || script.ownUrl) markShown(); // the main screen's page, or one in its own window
+  };
+  if (!keep || isEmpty()) { set(); drawNext(); return; }
+  anchorQuiet = true;
+  try { keepPlace(set, { redraw: true }); } finally { anchorQuiet = false; }
+  const script = scripts.now;
+  if (script.anchorDue !== null) script.anchorDue = window.scrollY; // where the place was found again
 }
 
 // Status messages are for screen readers only (the line is visually hidden); errors use showAlert.
@@ -1005,10 +1781,12 @@ const RECONNECTING = "Reconnecting to speech…";
 function showToast(text) {
   toastText.textContent = text;
   toastEl.dataset.show = "true";
+  placePill(); // the note's own height decides whether it fits above the line
   setStatus(text);
 }
 function hideToast() {
   delete toastEl.dataset.show;
+  placeNext(); // Text only's card comes back down when it made room for the note
 }
 
 // Once per page: a link would have opened by itself, but no main screen is connected.
@@ -1127,19 +1905,20 @@ function rowBoxes(el) {
 }
 
 // Line height, paragraph spacing and layout: the row at the reading line stays there.
-// Only while Follow my voice's own move is in progress (until its scrollend, the reader's wheel or touch, or 2 s if none comes)
+// Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
 // does the line being read go to the reading line instead.
-function keepPlace(change) {
+// `redraw`: change() draws the script again (Text only), so only a spoken line is kept, found again by its data-k.
+function keepPlace(change, { redraw = false } = {}) {
   // With no voice move in progress, keep what is under the reading line, as with Follow my voice off.
   const y = reading.y;
-  const cur = voiceOn && voiceScrolling ? main.querySelector(".cur") : null;
-  const lines = [...main.querySelectorAll("[data-k], p:not(.para, .bullet), .mark, .links")];
+  let cur = voiceOn && voiceScrolling ? main.querySelector(".cur") : null;
+  const lines = [...main.querySelectorAll(redraw ? "[data-k]" : "[data-k], p:not(.para, .bullet), .mark, .links")];
   // Several lines can share the row at the reading line: with Follow my voice on, keep the one
   // being read when it is on that row.
   const read = voiceOn ? main.querySelector(".cur") : null;
   const onRow = read && rowBoxes(read).some((r) => r.top <= y && r.top + r.height > y) ? read : null;
   // Below the last line (the page scrolls into the bottom padding): hold the last line's distance.
-  const keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
+  let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
   // others): inside it, a share of its height (rows grow too); above it (a heading, a link row or the
@@ -1154,8 +1933,13 @@ function keepPlace(change) {
   const frac = inside ? (y - row.top) / row.height : 0;
   const fromLetters = y - row.letters;
   change();
-  // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on.)
-  if (cur) reading.bring(cur);
+  if (redraw) {
+    keep = main.querySelector(`[data-k="${keep.dataset.k}"]`);
+    if (cur) cur = keep;
+  }
+  // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
+  // ends there, so that scroll is the voice's own, never taken for the reader's.)
+  if (cur) aimVoice(reading.bring(cur));
   else {
     const after = rowsOf();
     const r = after[Math.min(n, after.length - 1)] ?? none();
@@ -1199,6 +1983,8 @@ function setLayout(name, keep = true) {
 }
 
 function goSection(delta) {
+  stopTake(); // as the chosen mockup does: the next scene is a new take
+  endVoiceMove(); // the reader's own jump: the voice's move is over
   const els = main.querySelectorAll(".section");
   const target = els[Math.min(els.length - 1, Math.max(0, scripts.now.active + delta))];
   if (!target) return;
@@ -1212,15 +1998,63 @@ function goSection(delta) {
 // Scrolled by hand, a section jump or the line moved: follow on from the line
 // at the reading line (from the look `at`), marked there without scrolling. Still on
 // the followed line, or on another line of its row, the place in it is kept.
+// What was heard before (voiceHeard) is never followed from the new place.
 function voiceFromReadingLine(at) {
-  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine);
-  markLine(at.line < 0 ? -1 : scripts.now.voice.follow.line, false); // above the first line: none marked yet
+  const shown = main.querySelector(".cur");
+  scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine, voiceHeard, shown ? Number(shown.dataset.k) : undefined);
+  voiceBrought = at.line < 0 ? -1 : scripts.now.voice.follow.line; // above the first line: none marked yet
+  markLine(voiceBrought, false);
 }
 
 // The line being read is pure white (CSS); the lines after it stay white.
-// The prompter's own scroll is over at its "scrollend", the reader's wheel or touch, or after 2 s if none comes.
+// The prompter's own scroll is over at its "scrollend" where it was going (voiceTarget), when the reader
+// takes over (handScroll), or after 2 s if none comes. Where the browser says when a scroll ends, a line
+// heard while that move is still going is marked but waits (a scrollbar the page hears no press on can be
+// dragged the same way meanwhile): the move ends where it was going and then brings it (voiceCatchUp);
+// it ends anywhere else and the place comes from the reading line.
+const SCROLLEND = "onscrollend" in window;
 let voiceScrolling = false;
 let voiceScrollTimer = 0;
+let voiceTarget = NaN;
+let voiceBrought = -1; // the line the voice last brought to the reading line, or found there
+function endVoiceMove() {
+  voiceScrolling = false;
+  clearTimeout(voiceScrollTimer);
+}
+function voiceCatchUp() {
+  const cur = main.querySelector(".cur");
+  if (voiceOn && !handScrolling && !voiceScrolling && !askShowing && cur && Number(cur.dataset.k) !== voiceBrought) markLine(Number(cur.dataset.k));
+}
+// The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
+// move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
+// "scrollend", never while the scrollbar is held) words heard mark their line but do not move the page; then
+// following goes on from the line at the reading line. Where the browser says when a scroll ends and the
+// page did scroll, that end is waited for (a scrollbar the page hears no press on may be held still for a
+// while), or the pointer moving with no button down half a second after its last sign, with 10 s after
+// the last scroll as a last resort (a thumb held still that long cannot be told from one let go whose
+// scrollend never came, and following must never stay stuck); otherwise (no scroll came, as a wheel at the
+// top) half a second after the last sign.
+let handScrolling = false;
+let handHeld = false; // the page's scrollbar is held down: the reader's scroll lasts until it is let go
+let handMoved = false; // the page scrolled during this scroll by hand
+let handTimer = 0;
+let handSignAt = -Infinity; // the last sign of the scroll by hand (a wheel turn, a touch, a key, a scroll)
+function handScroll(moved = false) {
+  endVoiceMove();
+  if (!handScrolling) handMoved = false;
+  handScrolling = true;
+  handMoved ||= moved;
+  handSignAt = performance.now();
+  clearTimeout(handTimer);
+  handTimer = setTimeout(handEnd, SCROLLEND && handMoved ? 10000 : 500);
+}
+function handEnd() {
+  clearTimeout(handTimer);
+  if (handHeld || !handScrolling) return;
+  handScrolling = false;
+  // At once, not at the next frame: a word heard in between must already follow on from the new place.
+  if (voiceOn) followLine(); // the line at the reading line is the one being read
+}
 function markLine(k, scroll = true) {
   main.querySelector(".cur")?.classList.remove("cur");
   const el = main.querySelector(`[data-k="${k}"]`);
@@ -1229,8 +2063,26 @@ function markLine(k, scroll = true) {
   if (!scroll) return;
   voiceScrolling = true;
   clearTimeout(voiceScrollTimer);
-  voiceScrollTimer = setTimeout(() => { voiceScrolling = false; }, 2000);
+  voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
+  voiceBrought = k;
+  aimVoice(reading.topFor(el));
+  // Already there (the next line on the same row, or the page at its end): nothing scrolls, nothing waits. A
+  // scroll of a pixel or two would come after the move had ended and be taken for one by hand.
+  if (Math.abs(window.scrollY - voiceTarget) <= 2) { endVoiceMove(); return; }
   reading.bring(el, { smooth: !reducedMotion.matches });
+}
+// 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
+// scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
+// and the page waits for its end. Where it was going, a line read meanwhile is brought now.
+function voiceMoveLate() {
+  if (Math.abs(window.scrollY - voiceTarget) > 2) { handScroll(true); return; }
+  voiceScrolling = false;
+  voiceCatchUp();
+}
+// Where the voice's own move ends: the scroll top asked for, as far as the page can scroll.
+function aimVoice(top) {
+  const view = document.scrollingElement;
+  voiceTarget = Math.max(0, Math.min(view.scrollHeight - view.clientHeight, top));
 }
 
 function setVoiceButton() {
@@ -1262,7 +2114,7 @@ function newRecognition(local) {
 }
 const voiceKeeper = Recognition && speechKeeper({
   make: newRecognition,
-  onSession() { scripts.now.voice = voiceSession(scripts.now.voice); voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
+  onSession() { scripts.now.voice = voiceSession(scripts.now.voice); voiceHeard = []; voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
   onResult: onVoiceResult,
   onReconnecting(on) { if (on) showToast(RECONNECTING); else hideToast(); },
   onLocalFailed() { voiceLocal = false; }, // its language pack went away: ask again next time
@@ -1310,12 +2162,16 @@ function onVoiceResult(e) {
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
   const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
-  if (hold !== voiceHold) { voiceHold = hold; return; }
+  // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
+  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
+  voiceHeard = results;
   const { voice, line, link } = voiceStep(script.voiceLines, script.voice, results, { links: voiceLinkCandidates(), shownUrl: script.shownUrl });
   script.voice = voice;
   const cur = main.querySelector(".cur");
-  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line);
+  // While the reader scrolls, the line is marked but the page is not moved: the place comes from the scroll.
+  // While the voice's own move goes on, the line waits for it to end (voiceCatchUp).
+  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line, !handScrolling && !(SCROLLEND && voiceScrolling));
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
@@ -1535,17 +2391,52 @@ document.addEventListener("mousemove", (e) => {
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
 window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
-// Scrolling by hand while following the voice: continue from where the reader looks.
-// Keyboard and scrollbar scrolling end in "scrollend"; the prompter's own voice
-// scrolling is ignored. A wheel or touch move ends the voice move at once.
-for (const type of ["wheel", "touchmove", "scrollend"]) {
-  window.addEventListener(type, () => {
-    if (type === "scrollend" && voiceScrolling) { voiceScrolling = false; clearTimeout(voiceScrollTimer); return; }
-    // The reader's own hand takes over: the voice move is over, even if the browser sends no scrollend.
-    if (type !== "scrollend") { voiceScrolling = false; clearTimeout(voiceScrollTimer); }
-    if (voiceOn && !voiceScrolling) reading.ask({ voice: true });
+// Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
+// A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
+// that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
+// overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
+for (const type of ["wheel", "touchmove"]) {
+  window.addEventListener(type, (e) => {
+    // They scroll themselves, never the script; a wheel turn with no button down there still lets go of
+    // a scrollbar the page never heard released.
+    if (e.target.closest?.(".ask-text, .settings-pop")) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
+    if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
+    handScroll();
+    if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
 }
+let scrollWas = window.scrollY;
+window.addEventListener("scroll", () => {
+  const was = scrollWas;
+  scrollWas = window.scrollY;
+  if (!voiceOn) return;
+  if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
+  handScroll(true);
+}, { passive: true });
+// The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go:
+// its release, the window losing focus, or any sign that no button is held any more (a press elsewhere,
+// the pointer moving with no button down), so a release the page never hears cannot keep it held.
+const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); };
+document.addEventListener("pointerdown", (e) => {
+  const root = document.documentElement;
+  if (e.target === root && e.clientX >= root.clientWidth) { handHeld = true; handScroll(); } else handLetGo();
+}, { passive: true, capture: true });
+window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });
+window.addEventListener("pointercancel", handLetGo, { passive: true, capture: true });
+window.addEventListener("pointermove", (e) => {
+  if (e.buttons) return;
+  if (handHeld) handLetGo();
+  else if (handScrolling && performance.now() - handSignAt > 500) handEnd(); // a scrollbar let go unheard
+}, { passive: true, capture: true });
+window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
+window.addEventListener("scrollend", () => {
+  if (handHeld) return; // the thumb is still held: the place comes when it is let go
+  const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
+  endVoiceMove();
+  if (ours) { voiceCatchUp(); return; }
+  handScrolling = true;
+  handEnd();
+});
 clockBtn.addEventListener("click", startClock);
 autoBtn.addEventListener("click", toggleAuto);
 // The button shows whether it is on; the first turn-on waits for the notice's Turn on.
@@ -1554,7 +2445,33 @@ $(".prev").addEventListener("click", () => goSection(-1));
 $(".next").addEventListener("click", () => goSection(1));
 widthInputs.forEach((input) => input.addEventListener("change", () => setWidth(input.value)));
 layoutInputs.forEach((input) => input.addEventListener("change", () => setLayout(input.value)));
+showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly(input.value === "text")));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+obsBtn.addEventListener("click", () => setObsOn(!obs.on));
+obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
+// A tap on the closed strip only opens the rail (the scene that appears under the finger is not pressed);
+// the rail itself keeps focus, so it stays open until the next tap picks a scene or a take, or a tap elsewhere.
+let railOpening = false;
+recRail.addEventListener("pointerdown", (e) => { railOpening = e.pointerType !== "mouse" && !e.target.closest(".rail-go, .rail-take"); });
+recRail.addEventListener("pointercancel", () => { railOpening = false; }); // the touch became a scroll: no click follows
+recRail.addEventListener("click", (e) => {
+  if (railOpening) { railOpening = false; recRail.focus(); return; }
+  const b = e.target.closest(".rail-go, .rail-take");
+  if (b) railPress(b);
+  if (e.detail && recRail.contains(document.activeElement)) document.activeElement.blur(); // see letGo
+});
+// Esc closes the rail a keyboard (or a tap) opened: focus goes to the record light, and the key does nothing else.
+recRail.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (recRail.matches(":hover")) recRail.dataset.shut = ""; // a mouse resting over it does not hold it open; it opens again once the mouse comes back
+  recLight.focus();
+  if (recRail.contains(document.activeElement)) document.activeElement.blur(); // no light to go to
+});
+recRail.addEventListener("pointerleave", () => { delete recRail.dataset.shut; });
+// A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
+recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
 $("#settings").addEventListener("toggle", (e) => { if (e.newState === "open") camframe.check(); });
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
@@ -1589,6 +2506,10 @@ document.addEventListener("click", (e) => {
   else if (action === "voice-cancel") { voiceNotice.hidden = true; }
   else if (action === "ask-use") askUse();
   else if (action === "ask-skip") askSkip();
+  else if (action === "redo") showLink(Number(button.dataset.s), Number(button.dataset.l), true);
+  else if (action === "rec") toggleTake();
+  else if (action === "rec-star") starShownTake();
+  if (e.detail && button.closest(".rec")) button.blur(); // see letGo
 });
 // One file input for the start screen and the Open menu.
 fileInput.addEventListener("change", () => {
@@ -1616,18 +2537,24 @@ document.addEventListener("keydown", (e) => {
   if (isEmpty() || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest("textarea, select, input:not([type=range])")) return;
   const k = e.key;
-  // A focused slider keeps its arrow keys; every other shortcut still works.
-  if (e.target.matches?.("input[type=range]") && k.startsWith("Arrow")) return;
+  // Esc also closes the rail the mouse alone opened (focus elsewhere), until the mouse leaves and comes back.
+  if (k === "Escape" && !recRail.hidden && recRail.matches(":hover") && !recRail.hasAttribute("data-shut") && !document.querySelector(":popover-open")) { recRail.dataset.shut = ""; return; }
+  // A focused slider keeps its arrow keys, Home and End (they change it, never scroll the page); every other shortcut still works.
+  if (e.target.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
   // The focused reading line keeps its keys (arrows, Page Up/Down, Home, End).
   if (e.target.closest(".line-handle") && LINE_KEYS.includes(k)) return;
-  // Space on these buttons (and the Producer's cue pill, and Use and Skip in its box) presses them; on the control bar and the links it still means auto-scroll.
-  if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill")) return;
+  // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.
+  // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
+  // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
+  if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail")) return;
   if (k === " ") { e.preventDefault(); toggleAuto(); }
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
+  else if (SCROLL_KEYS.includes(k)) handScroll(); // the browser scrolls: the reader takes over from the voice
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));
+  else if ((k === "r" || k === "R") && obs.on) { e.preventDefault(); if (!e.repeat) toggleTake(); } // a held key (or a pedal) presses once
   else if (k === "f" || k === "F") {
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
   }
@@ -1642,5 +2569,8 @@ setWidth(prefs.read("width"));
 setLineHeight(prefs.read("lineHeight"), false);
 setParaSpace(prefs.read("paraSpace"), false);
 setLayout(prefs.read("layout"), false);
+setTextOnly(prefs.read("textOnly"), false);
 camframe.turn(prefs.read("camframe"));
+obsPassword.value = store.get(STORED.obsPassword) || "";
+setObsOn(prefs.read("obs"));
 route();

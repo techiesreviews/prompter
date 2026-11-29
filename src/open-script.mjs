@@ -1,7 +1,7 @@
 // The open script's own state, in one object made fresh each time a script opens and dropped when another
 // opens (or the start screen shows), so nothing from the script before is still there: its sections, the
 // section and link at the reading line, the link waiting to go on the main screen, the voice's place and
-// the links it opened, the camera cues. The page reads and writes that object; it keeps no loose copy.
+// the links it opened, the camera cues, the Text only switches. The page reads and writes that object; it keeps no loose copy.
 // scripts/build.mjs inlines this file into the page after src/follow.mjs and drops the import line below,
 // so keep it free of any other import and use only `export function`/`export const` forms.
 import { voiceStart } from "./follow.mjs";
@@ -12,13 +12,21 @@ import { voiceStart } from "./follow.mjs";
  * fills while it is read:
  * - `active`: the section at the reading line (-1 before the first look);
  * - `anchor`, `anchorKey`: the link above the reading line ({ s, l } and "s:l", see linkAt), and
- *   `settleTimer`, its wait before it goes on the main screen;
+ *   `settleTimer`, its wait before it goes on the main screen, and `anchorDue`, the scroll place where
+ *   turning Text only on or off carried a later link above the reading line without sending it (it goes
+ *   on the main screen at the reader's next move away from there; null when none);
  * - `shownUrl`: the page this script last put on the main screen;
+ * - `ownShown`: the pages this script opened in a window of their own (sites that cut the main screen
+ *   off), so none opens a second one by itself, and `ownUrl`, the last of them, marked as showing until
+ *   the next page goes to the main screen;
  * - `voiceLines` (speechWords of each spoken line, by data-k) and `voice` (Follow my voice's state, see
  *   voiceStart and voiceStep: where the voice is, the speech results already followed, the link the voice
  *   last opened by its label and the speech result it was heard in);
  * - `cues` (the camera cues by data-cue) and `cueAbove` (those above the reading line; null until the
  *   first look, which sends nothing);
+ * - `switches` (Text only: what the hidden lines do, in reading order, see switchesOf), `passed` (how many of
+ *   them reached the reading line) and `missedKey` (the page that belongs on the main screen now but could
+ *   not go there: no main screen, cut off, or held back; "" when none);
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
  *   there); a script opened before that link lands takes the entry over.
  */
@@ -31,11 +39,17 @@ export function scriptState({ text = "", saved = null, sections = [] } = {}) {
     anchor: null,
     anchorKey: "",
     settleTimer: 0,
+    anchorDue: null,
     shownUrl: "",
+    ownShown: new Set(),
+    ownUrl: "",
     voiceLines: [],
     voice: voiceStart(-1),
     cues: [],
     cueAbove: null,
+    switches: [],
+    passed: 0,
+    missedKey: "",
     pushOwed: false,
   };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, voiceHeld, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -184,7 +184,7 @@ const LINKS = [
 
 test("voice step: each final result is followed once; interim words are tried and dropped", () => {
   const v0 = voiceStart(0);
-  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1 });
+  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, from: 0, waiting: false });
   const first = voiceStep(lines, v0, [said("writing scripts takes too long"), said("reading them", false)]);
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
@@ -295,20 +295,201 @@ test("voice step: in a new session the remembered label reopens its link when an
 
 test("voice session: a new session counts its results from 0 and keeps the place and the link", () => {
   const v = { follow: { line: 4, word: 1, heard: [], moved: true }, final: 6, linkKey: "0:1", linkAt: 5 };
-  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1 });
+  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, from: 0, waiting: false });
   assert.equal(v.final, 6, "not changed in place");
 });
 
 test("voice at the reading line: a new line starts there, the same line keeps the place in it", () => {
   const v = { follow: { line: 4, word: 2, heard: [{ w: "sam", used: true }], moved: true }, final: 2, linkKey: "0:0", linkAt: 1 };
   assert.equal(voiceAt(v, 4), v, "still on the followed line: unchanged");
-  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6) });
+  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), from: 2, waiting: false }, "the results finished before the move never count again");
   assert.deepEqual(voiceAt(v, -1).follow, followStart(0), "before the first line counts as the first");
   assert.equal(voiceAt({ ...v, follow: followStart(0) }, -1).follow.line, 0);
   // Several lines on the row at the reading line (TOOLS-486): the followed one among them stays.
   assert.equal(voiceAt(v, 3, 5), v, "the followed line shares the row: unchanged");
   assert.deepEqual(voiceAt(v, 5, 7).follow, followStart(5), "not on that row: the first line on it");
   assert.deepEqual(voiceAt(v, 1, 3).follow, followStart(1));
+});
+
+// TOOLS-466: scrolled by hand while a phrase is still being heard. The speech service keeps that phrase as
+// unfinished results, sends them again with each new word, and may later split, merge or correct them, so
+// words from the old place were followed again from the new one and pulled the page back. After a hand
+// scroll nothing is followed until the service has finished every result it has (the reader's first
+// pause); then only the results after those count, for lines and link labels alike. The trade-off: new
+// words said before that pause are not followed.
+test("voice at the reading line: after a hand scroll nothing is followed until every result is final, then only newer ones", () => {
+  // Reading line 7 ("You answer, not recite.") aloud, still unfinished, when the reader scrolls back to line 3.
+  const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  assert.deepEqual([moved.follow, moved.from, moved.waiting], [followStart(3), 2, true]);
+  // The phrase goes on: its old words name lines 7 and 8, and the new words said behind them wait too.
+  const goesOn = [before[0], said("you answer not recite short lines hi im sam welcome the big", false)];
+  assert.equal(voiceStep(lines, moved, goesOn).line, -1, "nothing moves while a result is unfinished");
+  // The phrase finishes: still nothing from it, and the waiting ends.
+  const finished = [before[0], said("you answer not recite short lines hi im sam welcome the big")];
+  const done = voiceStep(lines, moved, finished);
+  assert.deepEqual([done.line, done.voice.final, done.voice.from, done.voice.waiting], [-1, 2, 2, false]);
+  assert.equal(voiceStep(lines, done.voice, [...finished, said("hi im sam welcome the big", false)]).line, 4, "the next result goes on from the line the reader moved to");
+  // Back on the followed line after the unfinished phrase marked the next one: the place stays, and the phrase waits the same.
+  const ahead = [said("reading them looks stiff", false)];
+  const marked = voiceStep(lines, voiceStart(0), ahead);
+  assert.equal(marked.line, 2);
+  const back = voiceAt(marked.voice, 0, 0, ahead, 2);
+  assert.equal(back.follow, marked.voice.follow, "the place in the followed line is kept");
+  assert.equal(voiceStep(lines, back, [said("reading them looks stiff today", false)]).line, -1, "the phrase going on never pulls the page forward");
+});
+
+test("voice at the reading line: a hand scroll with every result final counts only newer results, at once", () => {
+  const results = [said("writing scripts takes too long"), said("reading them looks stiff")];
+  const moved = voiceAt(voiceStep(lines, voiceStart(0), results).voice, 3, 3, results);
+  assert.deepEqual([moved.from, moved.waiting], [2, false]);
+  const on = [...results, said("hi im sam welcome the big")];
+  const read = voiceStep(lines, moved, on);
+  assert.equal(read.line, 4, "followed from the new place");
+  // A second hand scroll in the same session leaves out everything heard before it too.
+  const again = voiceAt(read.voice, 7, 7, on);
+  assert.deepEqual([again.from, again.waiting], [3, false]);
+  assert.equal(voiceStep(lines, again, [...on, said("short lines guide", false)]).line, 8, "and goes on from the second place");
+});
+
+// TOOLS-466 second looks (PR #74, #77): a link label heard before a hand scroll, finished or not, never
+// opens its link after it; said again after the first pause, it does.
+test("voice at the reading line: a link label heard before a hand scroll opens nothing until said again", () => {
+  const report = [{ key: "s:9", label: "Annual report", url: "https://report.test/" }];
+  // Finished before the scroll: still among the last three results, but a new word after it opens nothing.
+  const one = [said("reading them looks stiff annual report")];
+  const moved = voiceAt(voiceStep(lines, voiceStart(1), one).voice, 6, 6, one);
+  for (const final of [false, true]) {
+    assert.equal(voiceStep(lines, moved, [...one, said("another", final)], { links: report }).link, null, `a new word after it opens nothing (${final ? "final" : "unfinished"})`);
+  }
+  const quiet = voiceStep(lines, moved, [...one, said("another")], { links: report });
+  assert.equal(voiceStep(lines, quiet.voice, [...one, said("another"), said("annual report", false)], { links: report }).link?.url, "https://report.test/", "said again, it opens");
+  // Unfinished at the scroll, then going on as heard or corrected: it opens nothing either.
+  const open = [said("reading them looks stiff annual report", false)];
+  const cut = voiceAt(voiceStep(lines, voiceStart(1), open).voice, 6, 6, open);
+  for (const heard of ["reading them looks stiff annual report", "reading those looks stiff annual report"]) {
+    for (const final of [false, true]) {
+      assert.equal(voiceStep(lines, cut, [said(heard, final)], { links: report }).link, null, `"${heard}" (${final ? "final" : "unfinished"}) opens nothing`);
+    }
+  }
+  // A label begun before the scroll and ended after it opens nothing.
+  const half = [said("reading them looks stiff annual")];
+  const split = voiceAt(voiceStep(lines, voiceStart(1), half).voice, 6, 6, half);
+  assert.equal(voiceStep(lines, split, [...half, said("report", false)], { links: report }).link, null);
+});
+
+// TOOLS-466 reviews and second looks (PR #77, rounds 1 to 4 and the last one): the speech service split the
+// phrase heard at the scroll, dropped a word, put a filler in, or corrected the split-off rest. None of it
+// moves the line or opens a link; said again after the first pause, it does.
+test("voice at the reading line: a phrase split or corrected after a hand scroll never moves the line or opens a link", () => {
+  const cases = [
+    { lines: ["Today we check the wordfence.", "Then a short break.", "Wordfence.", "It blocks bad logins."], label: "Wordfence",
+      heard: "today we check the wordfence", steps: [["today we check", "wordfence"]], again: "wordfence it blocks bad" },
+    { lines: ["We test the annual report.", "Then a short break.", "Annual review.", "It shows the year."], label: "Review",
+      heard: "we test the annual report", steps: [["we test the", "annual report"], ["we test the", "annual review"]], again: "annual review it shows" },
+    { lines: ["We test the annual report.", "Then a short break.", "Review.", "It shows the year."], label: "Review",
+      heard: "we test the annual report", steps: [["we test the annual", "report"], ["we test the annual", "review"]], again: "review" },
+    { lines: ["We test the annual report.", "Then a short break.", "Report.", "It shows the year."], label: "Report",
+      heard: "we test the annual report", steps: [["we test the annual um", "report"]], again: "report it shows" },
+    { lines: ["Today we check the world fence.", "Then a short break.", "WordPress.", "It runs the blog."], label: "WordPress",
+      heard: "today we check the world fence", steps: [["today we check the", "world fence"], ["today we check the", "wordpress"]], again: "wordpress it runs" },
+  ];
+  for (const c of cases) {
+    const ls = c.lines.map(speechWords);
+    const links = [{ key: "s:2", label: c.label, url: "https://link.test/" }];
+    const heard = [said(c.heard, false)];
+    let v = voiceAt(voiceStep(ls, voiceStart(0), heard).voice, 2, 2, heard);
+    let done = null;
+    for (const [front, rest] of c.steps) {
+      for (const final of [false, true]) {
+        const results = [said(front), said(rest, final)];
+        const r = voiceStep(ls, v, results, { links });
+        assert.deepEqual([r.line, r.link], [-1, null], `"${front}" + "${rest}" (${final ? "final" : "unfinished"}) moves nothing and opens nothing`);
+        if (final) done = { voice: r.voice, results };
+        else v = r.voice;
+      }
+    }
+    const next = voiceStep(ls, done.voice, [...done.results, said(c.again, false)], { links });
+    assert.deepEqual([next.line, next.link?.url], [3, "https://link.test/"], `"${c.again}" said after the pause goes on and opens`);
+  }
+});
+
+// TOOLS-466 second look (PR #77, SL-1): the phrase heard at a hand scroll finished while the Producer's
+// cue box held the speech. Held events are never followed, but they still end the wait after the scroll,
+// so the reader's first new phrase after the box closes and the pause passes is followed at once.
+test("voice at the reading line: a phrase heard at a hand scroll that finishes while the cue box holds the speech ends the wait", () => {
+  const links = [{ label: "the demo site", key: "demo", url: "https://example.com/demo" }];
+  // Feeds speech events as the page does (onVoiceResult): [results, time in ms, whether the box shows], or
+  // { scroll: line } for a hand scroll to that line (voiceFromReadingLine, with the results as last heard).
+  const run = (voice, events) => {
+    let hold = VOICE_FREE;
+    let heard = [];
+    let line = -1;
+    const opened = [];
+    for (const event of events) {
+      if (event.scroll !== undefined) {
+        voice = voiceAt(voice, event.scroll, event.scroll, heard);
+        continue;
+      }
+      const [results, now, showing] = event;
+      const next = voiceHeld(hold, results, now, showing);
+      if (next !== hold) {
+        hold = next;
+        heard = results;
+        voice = voiceHeldStep(voice, results);
+        continue;
+      }
+      heard = voiceUnheld(results, hold);
+      const step = voiceStep(lines, voice, heard, { links });
+      voice = step.voice;
+      if (step.line >= 0) line = step.line;
+      if (step.link) opened.push(step.link.key);
+    }
+    return { line, opened, voice };
+  };
+  // Reading line 7 aloud, still unfinished, when the reader scrolls back to line 3.
+  const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  assert.equal(moved.waiting, true);
+  // The cue box opens and the old phrase goes on and finishes while it shows: held, never followed.
+  const finished = [before[0], said("you answer not recite short lines")];
+  const held = [
+    [[before[0], said("you answer not recite short lines", false)], 0, true],
+    [finished, 300, true],
+  ];
+  const quiet = run(moved, held);
+  assert.deepEqual([quiet.line, quiet.opened], [-1, []], "nothing heard while the box shows is followed");
+  // The box closes, a pause passes, and the reader goes on from line 3 in a new, still unfinished phrase.
+  const after = [...held, [[...finished, said("hi im sam welcome the big show the demo site", false)], 300 + VOICE_PAUSE_MS, false]];
+  const r = run(moved, after);
+  assert.equal(r.line, 4, "the new phrase moves the line from where the reader scrolled to");
+  assert.deepEqual(r.opened, ["demo"], "and its link label opens the link");
+  // Scrolled by hand again while still held: the held results (the page keeps them as heard) are all
+  // final, so there is no new wait, and the new phrase is followed from the second place.
+  const again = voiceAt(quiet.voice, 6, 6, finished);
+  assert.deepEqual([again.from, again.waiting], [2, false]);
+  assert.equal(run(again, [[[...finished, said("one question keeps you", false)], 300 + VOICE_PAUSE_MS, false]]).line, 6);
+  assert.match(readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8"), /voiceHeard = heard; script\.voice = voiceHeldStep\(script\.voice, heard\)/, "the page ends the wait on held events too");
+  // Scrolled by hand while the box holds an unfinished phrase: a wait starts, and the held event that
+  // finishes the phrase ends it, so the new phrase after the pause is followed from line 3.
+  const start = voiceStep(lines, voiceStart(6), [before[0]]).voice;
+  const during = [held[0], { scroll: 3 }];
+  assert.equal(run(start, during).voice.waiting, true, "a hand scroll while the box holds an unfinished phrase waits");
+  assert.deepEqual([run(start, [...during, held[1]]).voice.waiting, run(start, [...during, held[1]]).voice.from], [false, 2], "the held phrase finishing ends the wait");
+  assert.deepEqual(run(start, [...during, ...after.slice(1)]).line, 4, "the new phrase after the pause is followed from line 3");
+  // A held event with a result still unfinished keeps the wait: the words still being heard never count.
+  assert.equal(voiceHeldStep(moved, held[0][0]), moved);
+  // Without a hand scroll there is no wait to end.
+  const plain = voiceStep(lines, voiceStart(0), [said("writing scripts takes")]).voice;
+  assert.equal(voiceHeldStep(plain, [said("writing scripts takes"), said("one question")]), plain);
+});
+
+test("voice at the reading line: a new speech session after a hand scroll starts clean", () => {
+  const before = [said("one question keeps you focused"), said("you answer not recite short", false)];
+  const moved = voiceAt(voiceStep(lines, voiceStart(6), before).voice, 3, 3, before);
+  const fresh = voiceSession(moved);
+  assert.deepEqual([fresh.follow, fresh.from, fresh.waiting], [followStart(3), 0, false]);
+  assert.equal(voiceStep(lines, fresh, [said("hi im sam welcome the big", false)]).line, 4, "its results are followed from the new place at once");
 });
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {

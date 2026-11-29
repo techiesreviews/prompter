@@ -36,7 +36,7 @@ const DEMO_SECTIONS = parse(DEMO_SCRIPT).length;
 // in doubleStarts), and each start is a new session whose results number
 // from 0. On-device recognition answers window.__speechOnDevice (unset:
 // "unavailable"); install() resolves true. window.__speechBroken makes start() throw.
-const SPEECH_STUB = () => {
+export const SPEECH_STUB = () => {
   const state = { started: 0, made: 0, aborted: 0, doubleStarts: 0, reused: 0, installs: 0, startedAt: [], instance: null, results: [] };
   class FakeRecognition {
     constructor() { state.made++; }
@@ -178,6 +178,38 @@ QL: Which Scene?
 
 ${CUE_FILL}
 [Face: Demo]
+${CUE_FILL}
+`;
+// Text only (TOOLS-491): a top link, a cue with other words, a link on its own line, a reminder and a
+// cue on its own, each followed by a spoken line with words of its own (for the stubbed voice).
+const TEXT_ONLY_SCRIPT = `### **PREP**
+
+- Water within reach
+
+### **INTRO · 00:00**
+
+- Intro: https://example.com/intro
+
+QL: Why text only?
+
+Welcome to the quiet show.
+[Share screen. Face small.]
+Here comes the first screen.
+${CUE_FILL}
+- Patchstack: https://patchstack.com
+Patchstack finds the holes.
+${CUE_FILL}
+[Smile at the camera]
+Purple elephants dance quietly tonight.
+${CUE_FILL.split("\n").slice(0, 4).join("\n")}
+[Face full]
+Back to the full camera.
+${CUE_FILL}
+[Face small]
+
+### **1 · DOCS · 01:00**
+
+The docs explain it all.
 ${CUE_FILL}
 `;
 // Distinct words around one cue, so the stubbed voice follows line by line.
@@ -1134,17 +1166,17 @@ export async function run({ browser, base, mode, dist, out }) {
   // voice (only with the speech API), the main screen and the CamFrame link (off).
   await (await dock(page, ".settings-btn")).click();
   await popAbove(page, "#settings", ".settings-btn", "desktop Settings");
-  assert.deepEqual(await page.locator("#settings").evaluate((el) => [...el.querySelectorAll(".setting")].map((row) => row.querySelector("legend, label").textContent.trim())),
-    ["Text size", "Scroll speed", "Line height", "Paragraph spacing", "Width", "Layout"]);
+  assert.deepEqual(await page.locator("#settings").evaluate((el) => [...el.querySelectorAll(".setting:not([hidden])")].map((row) => row.querySelector("legend, label").textContent.trim())),
+    ["Text size", "Scroll speed", "Line height", "Paragraph spacing", "Width", "Layout", "Show"], "the OBS password row shows only while the OBS link is on (record-light.mjs)");
   assert.equal(await page.locator("#settings .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
   // Follow my voice, the main screen and the CamFrame link: big buttons side by side (icons only).
   const bigButtons = (p) => p.locator("#settings .big-toggle:not([hidden])").evaluateAll((els) => els.map((el) => [el.getAttribute("aria-label"), el.innerText.trim()]));
-  assert.deepEqual(await bigButtons(page), [["Connect main screen", ""], ["CamFrame link: off", ""]], "icons only; no Follow my voice without the speech API; the main screen's and CamFrame's buttons");
-  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 16, "four sliders with their value boxes, three width and two layout choices, the voice, main screen and CamFrame buttons, nothing else");
+  assert.deepEqual(await bigButtons(page), [["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]], "icons only; no Follow my voice without the speech API; the main screen's, CamFrame's and OBS's buttons");
+  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 20, "four sliders with their value boxes, three width, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, nothing else");
   assert.equal(await page.locator("#settings .camframe-status, #settings .check-row").count(), 0, "no CamFrame status text in Settings");
   const screenBox = await page.locator("#settings .screen").boundingBox();
   const rowBox = await page.locator("#settings .big-toggles").boundingBox();
-  assert.ok(Math.abs(screenBox.width * 2 + 8 - rowBox.width) < 1.5, "without voice the main screen's and CamFrame's buttons share the row");
+  assert.ok(Math.abs(screenBox.width * 3 + 16 - rowBox.width) < 1.5, "without voice the main screen's, CamFrame's and OBS's buttons share the row");
   const dockHeight = (await page.locator(".dock").boundingBox()).height;
   assert.ok(screenBox.height >= dockHeight && screenBox.height <= dockHeight + 24, `about as tall as the control bar: ${screenBox.height} vs ${dockHeight}`);
   assert.deepEqual(await page.locator("#settings .screen").evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]), ["oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"], "not connected: quiet indigo");
@@ -1775,9 +1807,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(v, ".settings-btn")).click();
   await popAbove(v, "#settings", ".settings-btn", "Settings with voice on");
   assert.deepEqual(await v.locator("#settings .big-toggle").evaluateAll((els) => els.map((el) => [el.innerText.trim(), getComputedStyle(el).backgroundColor, getComputedStyle(el).color])),
-    [["", "oklch(0.33 0.096 282)", "oklch(0.7 0.19 32.3)"], ["", "oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"], ["", "oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"]], "icons only; on: an orange icon, off: a quiet one, on the same indigo button; side by side");
-  const [vb, sb, cb] = await Promise.all([v.locator("#settings .voice").boundingBox(), v.locator("#settings .screen").boundingBox(), v.locator("#settings .camframe").boundingBox()]);
-  assert.ok(Math.abs(vb.y - sb.y) < 1 && Math.abs(sb.y - cb.y) < 1 && Math.abs(vb.width - sb.width) < 1 && Math.abs(sb.width - cb.width) < 1 && vb.x < sb.x && sb.x < cb.x, "three equal buttons side by side");
+    [["", "oklch(0.33 0.096 282)", "oklch(0.7 0.19 32.3)"], ["", "oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"], ["", "oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"], ["", "oklch(0.33 0.096 282)", "oklch(0.763 0.027 282)"]], "icons only; on: an orange icon, off: a quiet one, on the same indigo button; side by side");
+  const [vb, sb, cb, ob] = await Promise.all([v.locator("#settings .voice").boundingBox(), v.locator("#settings .screen").boundingBox(), v.locator("#settings .camframe").boundingBox(), v.locator("#settings .obs").boundingBox()]);
+  assert.ok(Math.abs(vb.y - sb.y) < 1 && Math.abs(sb.y - cb.y) < 1 && Math.abs(cb.y - ob.y) < 1 && Math.abs(vb.width - sb.width) < 1 && Math.abs(sb.width - cb.width) < 1 && Math.abs(cb.width - ob.width) < 1 && vb.x < sb.x && sb.x < cb.x && cb.x < ob.x, "four equal buttons side by side");
   await shot(v, "settings-voice-on-desktop");
   await v.evaluate(() => document.querySelector("#settings").hidePopover());
   assert.equal(await v.locator(".auto").getAttribute("aria-pressed"), "false", "auto-scroll pauses");
@@ -2090,6 +2122,74 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual([await c.locator(".ask-pill").isHidden(), await autoState()], [true, "true"], "gone quiet: no box, no pill, scrolling goes on");
     await cued.close();
     ok("the Producer's cues with Follow my voice: words heard while the box shows (split or not), and the rest of a phrase begun then, also when it comes late and split, are never followed, and following goes on after the first pause once the phrase has ended; voice turned on while a cue shows keeps auto-scroll off until voice goes off, and voice going off while it shows lets scrolling wait for the box; the box and pill hide by themselves two minutes after the last push, and auto-scroll goes on");
+
+    // A line read while Follow my voice's own move is still going waits for that move to end (TOOLS-466).
+    // When a cue box opens meanwhile, the page does not catch up under the box: it waits, and catches up
+    // once the box closes.
+    const CATCH = ["Alpha rivers cross the valley.", "Bravo mountains stand alone.", "Charlie forests hide small birds.", "Delta lakes reflect bright clouds.", "Echo canyons repeat every shout.", "Foxtrot meadows bloom each spring.", "Golf islands drift far away.", "Hotel bridges join both banks.", "India deserts burn at noon.", "Juliet glaciers carve deep grooves.", "Kilo volcanoes sleep for ages.", "Lima harbours shelter fishing boats."];
+    const catchSpoken = (n) => CATCH[n].toLowerCase().replace(/[^a-z ]/g, "");
+    const { token: catchToken } = await (await fetch(`${base}/api/agent-token`, { method: "POST" })).json();
+    const caught = await browser.newContext(DESKTOP);
+    await caught.addInitScript(SPEECH_STUB);
+    await caught.addInitScript(([t]) => { if (!localStorage.getItem("prompter-agent")) localStorage.setItem("prompter-agent", JSON.stringify({ token: t, createdAt: Date.now() })); }, [catchToken]);
+    const k = await caught.newPage();
+    watch(k, "catch-up under a cue");
+    await k.goto(await makeLink(`### **INTRO · 00:00**\n\n${CATCH.join("\n")}\n`, "lex", base));
+    await k.locator(".section").first().waitFor();
+    await k.evaluate(() => document.fonts.ready);
+    assert.equal((await agentRpc(catchToken, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } })).status, 200);
+    await k.waitForFunction(() => document.querySelector(".open-btn").dataset.dot === "on");
+    await viaSettings(k, ".voice");
+    await k.locator('[data-action="voice-ok"]').click();
+    await k.keyboard.press("Escape");
+    await k.mouse.move(683, 500);
+    // The spoken line that has reached the reading line, and until the page stops scrolling.
+    const catchAt = () => k.evaluate(() => {
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4)?.textContent ?? null;
+    });
+    const catchSettle = async () => {
+      for (let last = NaN, n = 0; n < 40; n++) {
+        await k.waitForTimeout(120);
+        const y = await k.evaluate(() => scrollY);
+        if (y === last) return;
+        last = y;
+      }
+    };
+    for (let i = 0; i <= 3; i++) await k.evaluate((t) => window.__speech.say(t), catchSpoken(i));
+    await k.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, CATCH[4]);
+    await catchSettle();
+    // A long cue, so its own text scrolls.
+    const longCue = "Name the one thing that matters, then say why it matters to the people watching tonight, give one example from your own week, say what you would do differently next time, and ask the audience what they would pick themselves before you move on to the next part of the show.";
+    await agentCall(catchToken, "push_suggestions", { items: [{ kind: "point", text: longCue }] });
+    await k.locator(".ask-pill").waitFor();
+    await k.evaluate(async ([t, next]) => {
+      window.__speech.say(t); // Echo read: the voice moves on to Foxtrot...
+      await new Promise((r) => setTimeout(r, 60));
+      window.__speech.say(next); // ...and Foxtrot is read while that move still goes on
+      document.querySelector(".ask-pill").click(); // the cue box opens before the move ends
+    }, [catchSpoken(4), catchSpoken(5)]);
+    await k.locator(".ask-box").waitFor();
+    await catchSettle();
+    await k.waitForTimeout(2300); // past the voice's own move, also its 2 s fallback
+    await catchSettle();
+    assert.equal(await catchAt(), CATCH[5], "the cue box shows: the page does not catch up under it");
+    // Scrolling the long cue's text with the wheel moves neither the script nor the line waiting for the box.
+    const scriptAt = await k.evaluate(() => scrollY);
+    const cueBox = await k.locator(".ask-text").boundingBox();
+    await k.mouse.move(cueBox.x + cueBox.width / 2, cueBox.y + cueBox.height / 2);
+    await k.mouse.wheel(0, 200);
+    await k.waitForTimeout(800); // past the half second a scroll by hand would last
+    assert.equal(await k.evaluate(() => scrollY), scriptAt, "the wheel over the cue's text does not scroll the script");
+    await k.mouse.move(12, 12);
+    await k.mouse.click(12, 12); // a tap beside closes the box
+    await k.locator(".ask-box").waitFor({ state: "hidden" });
+    await catchSettle();
+    await k.waitForTimeout(300);
+    await catchSettle();
+    assert.deepEqual([await catchAt(), await k.locator(".cur").textContent()], [CATCH[6], CATCH[6]], "the box closed: the page catches up with the line read during the voice's own move");
+    await caught.close();
+    ok("Follow my voice: a line read while its own move is still going, when a cue box opens before that move ends, waits for the box (also while the cue’s own text is scrolled with the wheel) and is brought to the reading line once it closes");
   }
 
   // ---- Links open at the point where they are talked about ----
@@ -2390,7 +2490,8 @@ export async function run({ browser, base, mode, dist, out }) {
   await HC.locator('.screen-hint [data-action="connect"]').click();
   assert.equal(await HC.locator(".screen-hint").isHidden(), true);
   assert.equal(await HC.locator(".settings-btn").getAttribute("data-hint"), null);
-  assert.equal(await HC.evaluate(() => window.__screen.visits.at(-1)), "https://example.com/intro");
+  // Once the browser has answered the window placement ask (here it says no at once).
+  await HC.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 3000 });
   assert.equal(await HC.locator("#settings .screen").getAttribute("data-on"), "true");
   assert.equal(await HC.locator("#settings .screen").getAttribute("aria-label"), "Main screen connected, reconnect");
   await hintConnect.close();
@@ -2401,7 +2502,8 @@ export async function run({ browser, base, mode, dist, out }) {
   // X-Frame-Options: SAMEORIGIN. Shown in the main screen window, the browser cuts that window off
   // from the Prompter for good (it still shows the page; the Prompter sees it as closed). A local
   // stand-in on another address sends the same headers; no real network. /slowcuts answers only once
-  // the check lets it (a slow site).
+  // the check lets it (a slow site). The pages that cut come from their own names (cut1.localhost and
+  // so on, which the browser keeps on this computer), as each site that cuts is remembered.
   let letSlowAnswer;
   const slowAnswer = new Promise((done) => { letSlowAnswer = done; });
   const standIn = createServer(async (req, res) => {
@@ -2414,14 +2516,32 @@ export async function run({ browser, base, mode, dist, out }) {
   await new Promise((done) => standIn.listen(0, done));
   standIn.unref(); // a failing check never keeps the run alive
   const site = `http://localhost:${standIn.address().port}`; // the page is on 127.0.0.1: another site
-  const CUT_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · DATA LEAKS · 02:00**\n\n- Leak rules: ${site}/cuts\n\nThe regulator says what to do.\nRead the page with me.\n\n### **2 · NEXT · 04:00**\n\n- After: ${site}/after\n\nAnd then the next page.\nIt opens here too.\n\n### **3 · SLOW SITE · 06:00**\n\n- Slow rules: ${site}/slowcuts\n\nThis site takes its time.\nIt cuts the window off too.\n`;
+  const [cut1, cut2, cut3] = [1, 2, 3].map((n) => `http://cut${n}.localhost:${standIn.address().port}`);
+  const CUT_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · DATA LEAKS · 02:00**\n\n- Leak rules: ${cut1}/cuts\n\nThe regulator says what to do.\nRead the page with me.\n\n### **2 · NEXT · 04:00**\n\n- After: ${site}/after\n\nAnd then the next page.\nIt opens here too.\n\n### **3 · MORE RULES · 05:00**\n\n- More rules: ${cut2}/cuts\n\nAnother site that cuts.\nIt cuts the window off too.\n\n### **4 · SLOW SITE · 06:00**\n\n- Slow rules: ${cut3}/slowcuts\n\nThis site takes its time.\nIt cuts the window off too.\n`;
   const cutCtx = await browser.newContext(DESKTOP);
   await cutCtx.addInitScript(NO_SPEECH);
+  // window.__noPopups stands in for the browser's pop-up blocker: no window opens.
+  await cutCtx.addInitScript(() => {
+    const real = window.open;
+    window.open = function (...args) { return window.__noPopups ? null : real.apply(this, args); };
+  });
   // window.__holdWatch keeps the Prompter's own look at the main screen window (every 500 ms) from
   // running, so a check can act before it.
   await cutCtx.addInitScript(() => {
     const real = window.setInterval;
     window.setInterval = (fn, ms, ...rest) => real((...a) => { if (!(ms === 500 && window.__holdWatch)) fn(...a); }, ms, ...rest);
+  });
+  // window.__focus counts the Prompter asking for the keys back; window.__said lists what the status
+  // line read out.
+  await cutCtx.addInitScript(() => {
+    const real = window.focus;
+    window.__focus = 0;
+    window.focus = function () { window.__focus++; return real.apply(this); };
+    window.__said = [];
+    addEventListener("DOMContentLoaded", () => {
+      const el = document.querySelector(".status");
+      if (el) new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+    });
   });
   const CW = await cutCtx.newPage();
   watch(CW, "page cuts the link");
@@ -2436,22 +2556,34 @@ export async function run({ browser, base, mode, dist, out }) {
   const later = (ms) => CW.evaluate((n) => { const real = Date.now.bind(Date); Date.now = () => real() + n; }, ms); // shifts add up
   const noAlert = () => CW.locator(".note-row.alert").isHidden();
   const hold = (on) => CW.evaluate((v) => { window.__holdWatch = v; }, on);
+  const popups = (on) => CW.evaluate((v) => { window.__noPopups = !v; }, on);
+  const noteOf = () => CW.locator(".cut-note").evaluate((el) => (el.hidden ? "" : el.querySelector(".cut-text").textContent));
+  const stored = () => CW.evaluate(() => JSON.parse(localStorage.getItem("prompter-cut-sites")));
+  const linkOf = (i) => CW.locator(`.section[data-i="${i}"] .links .link`).first();
   const firstWin = await reconnect();
   await scrollToSection(CW, 0);
   await firstWin.waitForURL(`${site}/plain`);
   await hold(true);
   await scrollToSection(CW, 1);
-  await firstWin.waitForURL(`${site}/cuts`);
+  await firstWin.waitForURL(`${cut1}/cuts`);
   await CW.waitForTimeout(700);
   assert.equal((await screenOf(CW))[0], "true", "the Prompter has not looked yet");
-  // The next section before the Prompter's own look at the window: cut off, still no alert.
-  await scrollToSection(CW, 2);
-  await cutOff();
   await hold(false);
+  await cutOff();
   assert.deepEqual(await screenOf(CW), ["cut", "Main screen cut off, reconnect", "Settings · main screen cut off"], "the button says the main screen is cut off, on itself, with a dot on Settings");
-  assert.match(await CW.locator("#settings .screen").getAttribute("title"), /^Main screen cut off, reconnect\. Its window was closed, or the page in it cut it off .*still shows its page/, "its title says either may have happened, and that a cut-off window still shows its page");
-  assert.match(await CW.locator(".status").textContent(), /main screen was cut off/, "read out once through the status line");
+  assert.match(await CW.locator("#settings .screen").getAttribute("title"), /^Main screen cut off, reconnect\. Its window was closed, or the page in it cut it off .*still shows its page.*The next page tries to open a new main screen by itself \(the browser may block that/, "its title says either may have happened, that a cut-off window still shows its page, and what comes next");
+  assert.equal(await CW.locator(".status").textContent(), "cut1.localhost may have cut the main screen off.", "read out once through the status line");
+  assert.equal(await noteOf(), "cut1.localhost may have cut the main screen off.", "one plain note names the site, as one that may have done it (a window closed by hand looks the same)");
+  assert.equal(await CW.locator(".cut-note button").textContent(), "Open a new main screen", "with one button");
   assert.equal(await noAlert(), true, "no alert");
+  assert.deepEqual(await stored(), ["cut1.localhost"], "the site is remembered on this device, its name only");
+  const [cutBox, cutDock] = [await CW.locator(".cut-note").boundingBox(), await CW.locator(".dock").boundingBox()];
+  assert.ok(cutBox.y + cutBox.height <= cutDock.y, "the note sits above the control bar");
+  assert.deepEqual(await CW.locator(".cut-note").evaluate((el) => {
+    const s = getComputedStyle(el);
+    return [s.borderStyle, s.outlineStyle, /inset/.test(s.boxShadow), s.boxShadow !== "none"];
+  }), ["none", "none", false, true], "lifted by its shadow only: no border, ring or 1px highlight");
+  await closeUp(CW, ".cut-note", "screen-cut-note-close-up");
   await (await dock(CW, ".settings-btn")).click();
   await CW.locator("#settings:popover-open").waitFor();
   await closeUp(CW, "#settings .big-toggles", "screen-cut-close-up");
@@ -2469,113 +2601,547 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual((await cutLook())[0], dashed[0], "still orange under the pointer");
   await CW.evaluate(() => document.querySelector("#settings").hidePopover());
   await CW.waitForTimeout(1200);
-  assert.deepEqual([cutCtx.pages().length, firstWin.url(), await noAlert(), (await screenOf(CW))[0]], [2, `${site}/cuts`, true, "cut"], "the cut-off page stays in its window; no new window opens by itself (it could land on the Prompter's own screen), no alert");
-  // Reconnect: a new main screen window that takes the page at the reading line and the next ones.
-  const secondWin = await reconnect();
+  assert.deepEqual([cutCtx.pages().length, firstWin.url(), await noAlert(), (await screenOf(CW))[0]], [2, `${cut1}/cuts`, true, "cut"], "the cut-off page stays in its window; nothing opens before the next page, no alert");
+  // The next page opens a new main screen by itself, and the note goes.
+  const [secondWin] = await Promise.all([cutCtx.waitForEvent("page"), scrollToSection(CW, 2)]);
   await secondWin.waitForURL(`${site}/after`);
-  assert.deepEqual([(await screenOf(CW))[0], firstWin.url()], ["true", `${site}/cuts`], "connected again; the old window still shows the page that cut it off");
+  assert.deepEqual([(await screenOf(CW))[0], await noteOf(), firstWin.url()], ["true", "", `${cut1}/cuts`], "connected again, the note gone; the old window still shows the page that cut it off");
+  // From then on that site opens in a window of its own, and the main screen stays connected; the
+  // Prompter asks for the keys back (the clicker and Space keep working on the script).
+  const focusBefore = await CW.evaluate(() => window.__focus);
+  const [ownWin] = await Promise.all([cutCtx.waitForEvent("page"), scrollToSection(CW, 1)]);
+  await ownWin.waitForURL(`${cut1}/cuts`);
+  await CW.waitForTimeout(1200);
+  assert.deepEqual([(await screenOf(CW))[0], secondWin.url(), await noteOf()], ["true", `${site}/after`, ""], "the remembered site opens in its own window: the main screen stays connected and keeps its page");
+  assert.equal(await CW.locator(".status").textContent(), "In its own window: Leak rules", "read out");
+  assert.equal(await linkOf(1).getAttribute("data-shown"), "true", "its link is marked as showing");
+  assert.ok(await CW.evaluate((n) => window.__focus > n, focusBefore), "the Prompter asks for the keys back");
+  assert.equal(await linkOf(2).getAttribute("data-shown"), "true", "the main screen's page stays marked too");
+  // Back at the section before: the main screen already shows its page, so it is not loaded again
+  // (a playing video would start over).
+  await secondWin.evaluate(() => { window.__kept = true; });
+  await scrollToSection(CW, 2);
+  await CW.waitForTimeout(1200);
+  assert.equal(await secondWin.evaluate(() => window.__kept === true), true, "the main screen's page is not loaded again");
+  assert.equal(await CW.locator(".status").textContent(), "On main screen: After. cut1.localhost's own window may still cover it: close that window.", "the next page says the own window may still cover it");
+  assert.deepEqual([await linkOf(1).getAttribute("data-shown"), await linkOf(2).getAttribute("data-shown")], ["false", "true"]);
   await scrollToSection(CW, 0);
   await secondWin.waitForURL(`${site}/plain`);
-  // Reconnecting while the page that cut it off is still the one at the reading line does not send it
-  // again (it would cut the new window off too), also when Reconnect comes before the Prompter's own
-  // look and when it is pressed twice: the new window waits for the next page, and no link is marked
-  // as showing.
-  await hold(true);
+  assert.equal(await CW.locator(".status").textContent(), "On main screen: Plain", "said once");
+  // Back at that section, no second own window opens by itself (the first cannot be closed from here,
+  // and they would pile up), and the main screen keeps its page.
+  const pagesNow = cutCtx.pages().length;
   await scrollToSection(CW, 1);
-  await secondWin.waitForURL(`${site}/cuts`);
+  await CW.waitForTimeout(1200);
+  assert.deepEqual([cutCtx.pages().length, secondWin.url()], [pagesNow, `${site}/plain`], "once per page by itself: no second own window, the main screen keeps its page");
+  await scrollToSection(CW, 0);
+  await CW.waitForTimeout(600);
+  // Before the Prompter's own look, the next page finds the main screen cut off and opens a new one at
+  // once. Blocked (no click, pop-ups not allowed), the note says so, once, and its button opens one.
+  await hold(true);
+  await scrollToSection(CW, 3);
+  await secondWin.waitForURL(`${cut2}/cuts`);
   await CW.waitForTimeout(700);
   assert.equal((await screenOf(CW))[0], "true", "the Prompter has not looked yet");
-  const thirdWin = await reconnect();
+  await popups(false);
+  await scrollToSection(CW, 2);
+  await cutOff();
   await hold(false);
+  const blockedSays = "cut2.localhost may have cut the main screen off. The browser blocked a new main screen: allow pop-ups for this page so the next one opens by itself.";
+  assert.deepEqual([await noteOf(), await CW.locator(".status").textContent(), await noAlert(), cutCtx.pages().length], [blockedSays, blockedSays, true, 4], "blocked: the note says so, no alert, no window");
+  await CW.evaluate(() => { window.__said = []; });
+  await scrollToSection(CW, 0);
+  await CW.waitForTimeout(300);
+  assert.equal(await noteOf(), blockedSays, "the same note after another blocked page");
+  assert.deepEqual(await CW.evaluate(() => window.__said), [], "said once: not read out again on the next blocked page");
+  // The longest note (the blocked sentence and a long site name) fits a phone and 200% zoom, above
+  // the control bar.
+  for (const width of [390, 195]) {
+    await CW.setViewportSize({ width, height: 800 });
+    await CW.waitForTimeout(200);
+    assert.deepEqual(await CW.evaluate(() => {
+      const text = document.querySelector(".cut-text");
+      const before = text.textContent;
+      text.textContent = before.replace("cut2.localhost", "a-very-long-site-name-that-goes-on-and-on.autoriteitpersoonsgegevens.nl");
+      const [note, bar] = [document.querySelector(".cut-note").getBoundingClientRect(), document.querySelector(".dock").getBoundingClientRect()];
+      const fits = [document.documentElement.scrollWidth <= innerWidth && note.left >= 0 && note.right <= innerWidth && text.scrollWidth <= text.clientWidth, note.bottom <= bar.top, note.top >= 0];
+      text.textContent = before;
+      return fits;
+    }), [true, true, true], `the longest note fits ${width}px, above the control bar`);
+  }
+  await CW.setViewportSize(DESKTOP.viewport);
+  await CW.waitForTimeout(300);
+  await popups(true);
+  const [thirdWin] = await Promise.all([cutCtx.waitForEvent("page"), CW.locator('.cut-note [data-action="connect"]').click()]);
+  await thirdWin.waitForURL(`${site}/plain`);
+  assert.deepEqual([(await screenOf(CW))[0], await noteOf(), await stored()], ["true", "", ["cut1.localhost", "cut2.localhost"]], "the note's button opens a new main screen with the page at the reading line; the second site is remembered too");
+  // A slow site that cuts the window off well after it was sent (15 s): the same note, no alert.
+  await scrollToSection(CW, 4);
+  await CW.waitForTimeout(300);
+  await later(15000);
+  letSlowAnswer();
+  await thirdWin.waitForURL(`${cut3}/slowcuts`);
+  await cutOff();
+  assert.deepEqual([await noteOf(), await noAlert()], ["cut3.localhost may have cut the main screen off.", true], "a slow site: the same note, no alert");
+  // Reconnecting while the page that cut it off is still the one at the reading line does not send it
+  // again (it would cut the new window off too), also when pressed twice: the new window waits for the
+  // next page, and no link is marked as showing.
+  const fourthWin = await reconnect();
   await viaSettings(CW, ".screen");
   await CW.waitForTimeout(1200);
-  assert.deepEqual([thirdWin.url(), (await screenOf(CW))[0], cutCtx.pages().length], ["about:blank", "true", 4], "the new window waits with its drag-me message, after a second Reconnect too");
-  assert.match(await thirdWin.locator("body").textContent(), /Drag this window to your main screen.*The last page \(localhost\) was not sent again.*its link button opens it anyway/);
+  assert.deepEqual([fourthWin.url(), (await screenOf(CW))[0], cutCtx.pages().length, await noteOf()], ["about:blank", "true", 6, ""], "the new window waits with its message, after a second Reconnect too");
+  assert.deepEqual(await fourthWin.evaluate(() => [...document.querySelectorAll("[data-full]")].map((l) => l.textContent)), ["Press F11 for full screen"], "a page held back: the line is there too, once after a second Reconnect");
+  assert.match(await fourthWin.locator("[data-note]").textContent(), /Drag this window to your main screen.*The last page \(cut3\.localhost\) was not sent again.*its link button opens it anyway/);
   assert.equal(await CW.locator('[data-shown="true"]').count(), 0, "no link marked as showing");
-  assert.match(await CW.locator(".status").textContent(), /^Main screen connected\. The last page \(localhost\) was not sent again: its link button opens it\.$/, "read out once");
+  assert.match(await CW.locator(".status").textContent(), /^Main screen connected\. The last page \(cut3\.localhost\) was not sent again: its link button opens it\.$/, "read out once");
   // A long site name in a narrow window (a phone, or 200% zoom) wraps: no sideways scrolling.
   for (const width of [390, 195]) {
-    await thirdWin.setViewportSize({ width, height: 800 });
-    assert.equal(await thirdWin.evaluate(() => {
-      const before = document.body.textContent;
-      document.body.textContent = before.replace("localhost", "autoriteitpersoonsgegevens.nl");
+    await fourthWin.setViewportSize({ width, height: 800 });
+    assert.equal(await fourthWin.evaluate(() => {
+      const note = document.querySelector("[data-note]");
+      const before = note.textContent;
+      note.textContent = before.replace("cut3.localhost", "autoriteitpersoonsgegevens.nl");
+      document.querySelector("[data-full]").hidden = false;
       const fits = document.documentElement.scrollWidth <= innerWidth;
-      document.body.textContent = before;
+      note.textContent = before;
       return fits;
     }), true, `the waiting window's note fits ${width}px`);
   }
   await scrollToSection(CW, 2);
-  await thirdWin.waitForURL(`${site}/after`);
-  // Cut off, a link button opens a new main screen with its page; the page that cut it off may go there again.
-  await scrollToSection(CW, 1);
-  await thirdWin.waitForURL(`${site}/cuts`);
-  await cutOff();
-  const [fourthWin] = await Promise.all([cutCtx.waitForEvent("page"), CW.locator('.section[data-i="2"] .links .link').first().click()]);
   await fourthWin.waitForURL(`${site}/after`);
-  assert.equal((await screenOf(CW))[0], "true", "a link button connects a new main screen");
+  // A window someone closes: the same state (from here it looks the same). Long after its page was
+  // sent, Reconnect sends that page again, and a link button opens a new main screen with its page.
   await scrollToSection(CW, 0);
   await fourthWin.waitForURL(`${site}/plain`);
-  await scrollToSection(CW, 1);
-  await fourthWin.waitForURL(`${site}/cuts`);
+  await later(60000);
+  await fourthWin.close();
   await cutOff();
-  // A slow site that cuts the window off well after it was sent (15 s): the same, no alert, not sent again.
+  assert.deepEqual([await noteOf(), await noAlert()], ["The main screen was closed or cut off.", true], "a closed window: the note names no site, no alert");
   const fifthWin = await reconnect();
-  await scrollToSection(CW, 3);
-  await CW.waitForTimeout(300);
-  await later(15000);
-  letSlowAnswer();
-  await fifthWin.waitForURL(`${site}/slowcuts`);
+  await fifthWin.waitForURL(`${site}/plain`);
+  await later(60000);
+  await fifthWin.close();
   await cutOff();
-  assert.equal(await noAlert(), true, "a slow site: no alert");
-  const sixthWin = await reconnect();
-  await CW.waitForTimeout(1200);
-  assert.equal(sixthWin.url(), "about:blank", "a slow site: not sent again");
-  // A window someone closes: the same state (from here it looks the same). Long after its page was
-  // sent, Reconnect sends that page again; straight after, it waits for the next page, as after a cut.
+  const [sixthWin] = await Promise.all([cutCtx.waitForEvent("page"), linkOf(2).click()]);
+  await sixthWin.waitForURL(`${site}/after`);
+  assert.deepEqual([(await screenOf(CW))[0], await noteOf()], ["true", ""], "a link button connects a new main screen");
+  // Closed straight after its page was sent: from here that looks like a cut (the Prompter cannot
+  // tell them apart), so that page waits for its link button and its site is remembered.
   await scrollToSection(CW, 0);
   await sixthWin.waitForURL(`${site}/plain`);
-  await later(60000);
   await sixthWin.close();
   await cutOff();
-  assert.equal(await noAlert(), true, "a closed window: no alert");
+  assert.equal(await noteOf(), "localhost may have cut the main screen off.", "a window closed by hand: the note says the site may have done it, not that it did");
   const seventhWin = await reconnect();
-  await seventhWin.waitForURL(`${site}/plain`);
-  await seventhWin.close();
-  await cutOff();
-  const eighthWin = await reconnect();
   await CW.waitForTimeout(1200);
-  assert.equal(eighthWin.url(), "about:blank", "closed straight after its page was sent: not sent again");
-  // Another script with that page at the reading line: still held back; its link button sends it.
+  assert.deepEqual([seventhWin.url(), await stored()], ["about:blank", ["cut1.localhost", "cut2.localhost", "cut3.localhost", "localhost"]], "closed straight after its page was sent: not sent again, its site remembered");
+  // Another script with that page at the reading line: still held back; its link button opens it, in a
+  // window of its own now, and the main screen stays as it is.
   await (await dock(CW, ".open-btn")).click();
   await CW.locator('#open-menu [data-action="paste"]').click();
   await CW.locator(".paste-dialog[open]").waitFor();
   await CW.locator("#paste-text").fill(`### **OTHER · 00:00**\n\n- Plain again: ${site}/plain\n\nA second script.\nWith the same page.\n`);
+  const pagesBefore = cutCtx.pages().length;
   await CW.locator('[data-action="open-paste"]').click();
   await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
   await CW.waitForTimeout(1500);
-  assert.deepEqual([eighthWin.url(), await CW.locator('[data-shown="true"]').count()], ["about:blank", 0], "another script does not send the held-back page by itself");
-  await CW.locator(".links .link").first().click();
-  await eighthWin.waitForURL(`${site}/plain`);
-  // Reconnect with a script without links in between does not forget when that page was sent.
-  const paste = async (text) => {
-    await (await dock(CW, ".open-btn")).click();
-    await CW.locator('#open-menu [data-action="paste"]').click();
-    await CW.locator(".paste-dialog[open]").waitFor();
-    await CW.locator("#paste-text").fill(text);
-    await CW.locator('[data-action="open-paste"]').click();
-    await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  };
-  await paste("### **NO LINKS · 00:00**\n\nJust words here.\nNothing to show.\n");
-  await viaSettings(CW, ".screen");
-  await eighthWin.close();
-  await cutOff();
-  await paste(`### **OTHER · 00:00**\n\n- Plain again: ${site}/plain\n\nA third script.\nWith the same page.\n`);
-  const ninthWin = await reconnect();
-  await CW.waitForTimeout(1500);
-  assert.deepEqual([ninthWin.url(), await CW.locator('[data-shown="true"]').count()], ["about:blank", 0], "after a Reconnect that sent nothing, the page is still held back");
+  assert.deepEqual([seventhWin.url(), await CW.locator('[data-shown="true"]').count(), cutCtx.pages().length], ["about:blank", 0, pagesBefore], "another script does not send the held-back page by itself");
+  const [ownPlain] = await Promise.all([cutCtx.waitForEvent("page"), CW.locator(".links .link").first().click()]);
+  await ownPlain.waitForURL(`${site}/plain`);
+  assert.deepEqual([seventhWin.url(), (await screenOf(CW))[0]], ["about:blank", "true"], "its own window; the main screen stays connected");
+  // Closed by hand within 30 s: that says nothing, the site stays on the list.
+  await CW.waitForTimeout(1000);
+  await ownPlain.close();
+  await later(31000);
+  await CW.waitForTimeout(1200);
+  assert.deepEqual(await stored(), ["cut1.localhost", "cut2.localhost", "cut3.localhost", "localhost"], "an own window closed by hand changes nothing");
+  // An own window still connected 30 s on shows the site did not cut it off (the main screen had only
+  // been closed): it comes off the list, and the device is not stuck with it.
+  const [ownAgain] = await Promise.all([cutCtx.waitForEvent("page"), CW.locator(".links .link").first().click()]);
+  await ownAgain.waitForURL(`${site}/plain`);
+  await CW.waitForTimeout(700);
+  assert.deepEqual(await stored(), ["cut1.localhost", "cut2.localhost", "cut3.localhost", "localhost"], "not before 30 s");
+  await later(31000);
+  await CW.waitForFunction(() => !JSON.parse(localStorage.getItem("prompter-cut-sites")).includes("localhost"), null, { timeout: 3000 });
+  assert.deepEqual(await stored(), ["cut1.localhost", "cut2.localhost", "cut3.localhost"], "a site whose own window stayed connected comes off the list; the sites that cut stay");
+  // A remembered site whose own window the browser blocks (no click, pop-ups not allowed) never goes
+  // to the connected main screen, which it would cut off: the main screen keeps its page, and the
+  // page waits for its link button.
+  await ownAgain.close();
+  await (await dock(CW, ".open-btn")).click();
+  await CW.locator('#open-menu [data-action="paste"]').click();
+  await CW.locator(".paste-dialog[open]").waitFor();
+  await CW.locator("#paste-text").fill(`### **FIRST · 00:00**\n\n- After: ${site}/after\n\nA plain page.\nOn the main screen.\n\n### **RULES · 01:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window is blocked.\n`);
+  await CW.locator('[data-action="open-paste"]').click();
+  await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  await scrollToSection(CW, 0);
+  await seventhWin.waitForURL(`${site}/after`);
+  await popups(false);
+  const pagesThen = cutCtx.pages().length;
+  await scrollToSection(CW, 1);
+  await CW.waitForTimeout(1200);
+  assert.deepEqual([seventhWin.url(), (await screenOf(CW))[0], cutCtx.pages().length, await CW.locator(".status").textContent()],
+    [`${site}/after`, "true", pagesThen, "Not opened: Leak rules needs a window of its own, which the browser blocked. Its link button opens it."],
+    "a blocked own window: the main screen keeps its page and stays connected; said through the status line");
+  await popups(true);
   await cutCtx.close();
   await new Promise((done) => standIn.close(done));
-  ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings, read out once), no alert, no window opens by itself, also when the next page comes before the Prompter looked and for a slow site; Reconnect or a link button opens a new main screen for the next pages, and Reconnect does not send again a page that may have cut it off");
+  ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings), one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
+
+  // With the window placement permission, a new main screen opens full size on the screen the Prompter
+  // is not on; until it is allowed (asked from the Connect click), a plain window that moves there once
+  // it is. Every main screen's own page says "Press F11 for full screen" while it is not full screen
+  // (TOOLS-492: a page cannot make it full screen across sites, the browser's own F11 can).
+  const placeCtx = await browser.newContext(DESKTOP);
+  await placeCtx.addInitScript(NO_SPEECH);
+  // A 1920 × 1080 screen (headless pop-ups otherwise report a screen as big as their page).
+  await placeCtx.addInitScript(() => {
+    Object.defineProperty(Screen.prototype, "width", { get: () => 1920, configurable: true });
+    Object.defineProperty(Screen.prototype, "height", { get: () => 1080, configurable: true });
+  });
+  await placeCtx.addInitScript(() => {
+    const screens = [{ isPrimary: false, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }, { isPrimary: true, availLeft: 1366, availTop: 0, availWidth: 1920, availHeight: 1040 }];
+    window.getScreenDetails = () => Promise.resolve({ screens, currentScreen: screens[0] });
+    const real = window.open;
+    window.__features = [];
+    window.open = function (...args) { window.__features.push(args[2]); return real.apply(this, args); };
+  });
+  const PL = await placeCtx.newPage();
+  watch(PL, "main screen placement");
+  await PL.goto(await makeLink("### **WORDS · 00:00**\n\nJust words here.\nNothing to show.\n", "lex", base));
+  await PL.locator(".section").first().waitFor();
+  const [placedWin] = await Promise.all([placeCtx.waitForEvent("page"), viaSettings(PL, ".screen")]);
+  await placedWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent === "Main screen. Pages will open here.");
+  assert.deepEqual(await PL.evaluate(() => window.__features), ["popup=yes,width=1400,height=900"], "the first one opens plain and asks for the permission");
+  const fullLine = (win) => win.evaluate(() => {
+    const line = document.querySelector("[data-full]");
+    return line && { text: line.textContent, shown: !line.hidden && line.offsetHeight > 0, size: parseFloat(getComputedStyle(line).fontSize) };
+  });
+  const line = await fullLine(placedWin);
+  assert.deepEqual([line.text, line.shown], ["Press F11 for full screen", true], "not full screen: one plain line says how");
+  assert.ok(line.size >= 48, `the line is large (${line.size}px)`);
+  await shot(placedWin, "main-screen-f11-desktop");
+  await placedWin.setViewportSize({ width: 1920, height: 1080 });
+  await placedWin.waitForFunction(() => document.querySelector("[data-full]").hidden, null, { timeout: 3000 });
+  assert.equal((await fullLine(placedWin)).shown, false, "full screen (the page fills the screen): the line goes");
+  await placedWin.setViewportSize({ width: 1366, height: 900 });
+  await placedWin.waitForFunction(() => !document.querySelector("[data-full]").hidden, null, { timeout: 3000 });
+  assert.equal((await fullLine(placedWin)).shown, true, "out of full screen again: the line comes back");
+  // The browser's own word for it (a page's full screen, or F11 where it reports it), at any size.
+  await placedWin.evaluate(() => {
+    Object.defineProperty(Document.prototype, "fullscreenElement", { get: () => document.body, configurable: true });
+    document.dispatchEvent(new Event("fullscreenchange"));
+  });
+  assert.equal((await fullLine(placedWin)).shown, false, "the browser says full screen: the line goes");
+  await placedWin.evaluate(() => {
+    delete Document.prototype.fullscreenElement;
+    document.dispatchEvent(new Event("fullscreenchange"));
+  });
+  assert.equal((await fullLine(placedWin)).shown, true, "and comes back when it leaves");
+  await placedWin.close();
+  await PL.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  const [nextWin] = await Promise.all([placeCtx.waitForEvent("page"), PL.locator('.cut-note [data-action="connect"]').click()]);
+  assert.equal(await PL.evaluate(() => window.__features.at(-1)), "popup=yes,left=1366,top=0,width=1920,height=1040", "the next one opens full size on the other screen");
+  assert.equal(await nextWin.evaluate(() => document.querySelector("[data-note]").textContent), "Main screen. Pages will open here.", "no drag-me message");
+  assert.deepEqual(await fullLine(nextWin).then((l) => [l.text, l.shown]), ["Press F11 for full screen", true], "a later main screen says it too");
+  await placeCtx.close();
+  // The first Connect with a page at the reading line: the window waits on its own page until the
+  // permission is answered, moves to the other screen, and only then gets the page (a window showing
+  // another site can no longer be moved).
+  const slowCtx = await browser.newContext(DESKTOP);
+  await slowCtx.addInitScript(NO_SPEECH);
+  await slowCtx.addInitScript(() => {
+    const screens = [{ isPrimary: false, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }, { isPrimary: true, availLeft: 1366, availTop: 0, availWidth: 1920, availHeight: 1040 }];
+    window.getScreenDetails = () => {
+      window.__asked = [navigator.userActivation.isActive, Boolean(window.__opened)]; // the browser shows the ask only from a click
+      return new Promise((done) => { window.__allow = () => done({ screens, currentScreen: screens[0] }); });
+    };
+    const real = window.open;
+    window.__moved = [];
+    window.open = function (...args) {
+      window.__opened = true;
+      const win = real.apply(this, args);
+      if (win) win.moveTo = (...at) => window.__moved.push([...at, win.location.href]);
+      return win;
+    };
+  });
+  const SL = await slowCtx.newPage();
+  watch(SL, "main screen placement, slow answer");
+  await SL.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n\nA page at the reading line.\nWaiting for the answer.\n`, "lex", base));
+  await SL.locator(".section").first().waitFor();
+  await scrollToSection(SL, 0);
+  const [slowWin] = await Promise.all([slowCtx.waitForEvent("page"), viaSettings(SL, ".screen")]);
+  await SL.waitForTimeout(1200);
+  assert.equal(slowWin.url(), "about:blank", "the page waits for the permission's answer");
+  assert.deepEqual(await SL.evaluate(() => window.__asked), [true, false], "asked from the click, before the window opens and uses it up");
+  assert.equal(await slowWin.evaluate(() => document.querySelector("[data-full]")?.textContent), "Press F11 for full screen", "the window waiting for the answer has the line too");
+  assert.match(await slowWin.evaluate(() => document.querySelector("[data-note]").textContent), /Pages will open here\. Allow window placement in the Prompter to move this window to your main screen\.$/, "the waiting window says where the ask is");
+  assert.equal(await SL.evaluate(() => document.hasFocus()), true, "the Prompter comes back to the front, so the ask is not hidden behind the new window");
+  await SL.evaluate(() => window.__allow());
+  await slowWin.waitForURL(`${base}/fonts/OFL.txt`);
+  assert.deepEqual(await SL.evaluate(() => window.__moved), [[1366, 0, "about:blank"]], "moved to the other screen before the page went to it");
+  await slowCtx.close();
+  // No answer at all: after 10 s the page goes anyway (the window stays where it is), and a page that
+  // came during the wait (here a scroll to the next section that settled) goes instead, once.
+  const muteCtx = await browser.newContext(DESKTOP);
+  await muteCtx.addInitScript(NO_SPEECH);
+  await muteCtx.addInitScript(() => {
+    window.getScreenDetails = () => new Promise(() => {});
+    const real = window.open;
+    window.__moved = [];
+    window.open = function (...args) {
+      const win = real.apply(this, args);
+      if (win) win.moveTo = (...at) => window.__moved.push(at);
+      return win;
+    };
+  });
+  const ML = await muteCtx.newPage();
+  watch(ML, "main screen placement, no answer");
+  await ML.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n\nA page at the reading line.\nWaiting for the answer.\n\n### **NEXT · 00:30**\n\n- Licence again: ${base}/fonts/OFL.txt?next=1\n\nThe next section.\nReached during the wait.\n`, "lex", base));
+  await ML.locator(".section").first().waitFor();
+  await scrollToSection(ML, 0);
+  const [muteWin] = await Promise.all([muteCtx.waitForEvent("page"), viaSettings(ML, ".screen")]);
+  const muteVisits = [];
+  muteWin.on("framenavigated", (frame) => { if (frame === muteWin.mainFrame() && frame.url() !== "about:blank") muteVisits.push(frame.url()); });
+  await scrollToSection(ML, 1);
+  await ML.waitForTimeout(1500);
+  assert.equal(muteWin.url(), "about:blank", "still waiting: the settled scroll's page is held back");
+  await muteWin.waitForURL(`${base}/fonts/OFL.txt?next=1`, { timeout: 12000 });
+  await ML.waitForTimeout(800);
+  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt?next=1`], "only the page that came during the wait, once");
+  assert.deepEqual(await ML.evaluate(() => window.__moved), [], "with no answer the window stays where it is");
+  await muteCtx.close();
+  // A link chosen by hand during the wait is the newest choice: the page held before it is not sent
+  // over it when the answer comes.
+  const pickCtx = await browser.newContext(DESKTOP);
+  await pickCtx.addInitScript(NO_SPEECH);
+  await pickCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  const PK = await pickCtx.newPage();
+  watch(PK, "main screen placement, a pick during the wait");
+  await PK.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n- Other: ${base}/fonts/OFL.txt?other=1\n\nA page at the reading line.\nWaiting for the answer.\n\n### **NEXT · 00:30**\n\n- Licence again: ${base}/fonts/OFL.txt?next=1\n\nThe next section.\nReached during the wait.\n`, "lex", base));
+  await PK.locator(".section").first().waitFor();
+  await scrollToSection(PK, 0);
+  const [pickWin] = await Promise.all([pickCtx.waitForEvent("page"), viaSettings(PK, ".screen")]);
+  const pickVisits = [];
+  pickWin.on("framenavigated", (frame) => { if (frame === pickWin.mainFrame() && frame.url() !== "about:blank") pickVisits.push(frame.url()); });
+  await scrollToSection(PK, 1);
+  await PK.waitForTimeout(1500); // the next section's page is held now
+  await PK.locator('.section[data-i="0"] .links .link').nth(1).dispatchEvent("click");
+  await pickWin.waitForURL(`${base}/fonts/OFL.txt?other=1`);
+  await PK.evaluate(() => window.__deny());
+  await PK.waitForTimeout(800);
+  assert.deepEqual(pickVisits, [`${base}/fonts/OFL.txt?other=1`], "the held page does not go over the link chosen during the wait");
+  await pickCtx.close();
+  // Connect pressed twice during the wait: still one wait, so a link chosen after the second press is
+  // not overwritten by the reading line's page when the answer comes.
+  const twiceCtx = await browser.newContext(DESKTOP);
+  await twiceCtx.addInitScript(NO_SPEECH);
+  await twiceCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  const TW2 = await twiceCtx.newPage();
+  watch(TW2, "main screen placement, Connect twice during the wait");
+  await TW2.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n- Other: ${base}/fonts/OFL.txt?other=1\n\nA page at the reading line.\nWaiting for the answer.\n`, "lex", base));
+  await TW2.locator(".section").first().waitFor();
+  await scrollToSection(TW2, 0);
+  const [twiceWin] = await Promise.all([twiceCtx.waitForEvent("page"), viaSettings(TW2, ".screen")]);
+  const twiceVisits = [];
+  twiceWin.on("framenavigated", (frame) => { if (frame === twiceWin.mainFrame() && frame.url() !== "about:blank") twiceVisits.push(frame.url()); });
+  await viaSettings(TW2, ".screen");
+  await TW2.waitForTimeout(300);
+  assert.equal(twiceCtx.pages().length, 2, "the second press opens no other window");
+  await TW2.locator('.section[data-i="0"] .links .link').nth(1).dispatchEvent("click");
+  await twiceWin.waitForURL(`${base}/fonts/OFL.txt?other=1`);
+  await TW2.evaluate(() => window.__deny());
+  await TW2.waitForTimeout(800);
+  assert.deepEqual(twiceVisits, [`${base}/fonts/OFL.txt?other=1`], "the reading line's page does not go over the link chosen after a second Connect");
+  await twiceCtx.close();
+  // A link chosen during the wait, then Connect pressed again while that link still loads: the window
+  // still gets that link, so it stays marked as showing after the wait.
+  const markCtx = await browser.newContext(DESKTOP);
+  await markCtx.addInitScript(NO_SPEECH);
+  await markCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  let markLoading;
+  const markHeld = new Promise((done) => { markLoading = done; });
+  let markRelease;
+  const markGo = new Promise((done) => { markRelease = done; });
+  await markCtx.route(/OFL\.txt\?other=1$/, async (route) => { markLoading(); await markGo; await route.continue(); });
+  const MK = await markCtx.newPage();
+  watch(MK, "main screen placement, a pick then Connect again during the wait");
+  await MK.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n- Other: ${base}/fonts/OFL.txt?other=1\n\nA page at the reading line.\nWaiting for the answer.\n`, "lex", base));
+  await MK.locator(".section").first().waitFor();
+  await scrollToSection(MK, 0);
+  const [pickedWin] = await Promise.all([markCtx.waitForEvent("page"), viaSettings(MK, ".screen")]);
+  const otherLink = MK.locator('.section[data-i="0"] .links .link').nth(1);
+  await MK.waitForTimeout(1000); // the scroll to the reading line's page has settled
+  await otherLink.dispatchEvent("click");
+  await markHeld; // the link is still loading: its answer waits
+  await viaSettings(MK, ".screen");
+  markRelease();
+  await MK.evaluate(() => window.__deny());
+  await pickedWin.waitForURL(`${base}/fonts/OFL.txt?other=1`);
+  await MK.waitForTimeout(800);
+  const firstLink = MK.locator('.section[data-i="0"] .links .link').first();
+  assert.deepEqual([pickedWin.url(), await otherLink.getAttribute("data-shown"), await firstLink.getAttribute("data-shown")], [`${base}/fonts/OFL.txt?other=1`, "true", "false"], "the link the window shows stays marked after a second Connect, and only that one");
+  await markCtx.close();
+  // The waiting window is closed, the next page opens a new main screen by itself, which waits too, and
+  // a later page comes while the wait still runs: that later page goes to the new main screen when the
+  // wait ends, and the one before it never does.
+  const goneCtx = await browser.newContext(DESKTOP);
+  await goneCtx.addInitScript(NO_SPEECH);
+  await goneCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  const GW = await goneCtx.newPage();
+  watch(GW, "main screen placement, the waiting window closed");
+  await GW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nThe waiting window is gone.\nA new main screen opens.\n\n### **C · 01:00**\n\n- Page C: ${base}/fonts/OFL.txt?c=1\n\nStill during the wait.\nIt goes there when the wait ends.\n`, "lex", base));
+  await GW.locator(".section").first().waitFor();
+  await scrollToSection(GW, 0);
+  const [goneWin] = await Promise.all([goneCtx.waitForEvent("page"), viaSettings(GW, ".screen")]);
+  await goneWin.close();
+  await GW.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  const [newWin] = await Promise.all([goneCtx.waitForEvent("page"), scrollToSection(GW, 1)]);
+  const newVisits = [];
+  newWin.on("framenavigated", (frame) => { if (frame === newWin.mainFrame() && frame.url() !== "about:blank") newVisits.push(frame.url()); });
+  await GW.waitForTimeout(300);
+  assert.equal(newWin.url(), "about:blank", "the new main screen waits too");
+  assert.match(await newWin.evaluate(() => document.body.textContent), /Allow window placement in the Prompter/, "and says where the ask is");
+  await viaSettings(GW, ".screen"); // Connect pressed again finds that window: still the one wait
+  await GW.waitForTimeout(300);
+  assert.deepEqual([goneCtx.pages().length, newWin.url()], [2, "about:blank"], "no other window, and it still waits");
+  await scrollToSection(GW, 2);
+  await GW.waitForTimeout(1500); // page C is held now
+  await GW.evaluate(() => window.__deny());
+  await newWin.waitForURL(`${base}/fonts/OFL.txt?c=1`, { timeout: 3000 });
+  await GW.waitForTimeout(500);
+  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?c=1`], "the page held during the wait goes to the new main screen, once");
+  await goneCtx.close();
+  // A page held before the waiting window closed does not go over the new main screen's page.
+  const heldCtx = await browser.newContext(DESKTOP);
+  await heldCtx.addInitScript(NO_SPEECH);
+  await heldCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  const HW = await heldCtx.newPage();
+  watch(HW, "main screen placement, a page held before the waiting window closed");
+  await HW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **A · 00:30**\n\n- Page A: ${base}/fonts/OFL.txt?a=1\n\nHeld during the wait.\nIts window is closed next.\n\n### **B · 01:00**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nA new main screen opens.\nIt keeps this page.\n`, "lex", base));
+  await HW.locator(".section").first().waitFor();
+  await scrollToSection(HW, 0);
+  const [heldWin] = await Promise.all([heldCtx.waitForEvent("page"), viaSettings(HW, ".screen")]);
+  await scrollToSection(HW, 1);
+  await HW.waitForTimeout(1500); // page A is held now
+  assert.equal(heldWin.url(), "about:blank", "page A waits");
+  await heldWin.close();
+  await HW.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  const freshVisits = [];
+  heldCtx.on("page", (win) => win.on("framenavigated", (frame) => { if (frame === win.mainFrame() && frame.url() !== "about:blank") freshVisits.push(frame.url()); }));
+  const [freshWin] = await Promise.all([heldCtx.waitForEvent("page"), scrollToSection(HW, 2)]);
+  await HW.waitForTimeout(300);
+  assert.deepEqual([freshWin.url(), await HW.locator(".status").textContent()], ["about:blank", ""], "page B waits too, and the status line no longer says cut off");
+  await HW.evaluate(() => window.__deny());
+  await freshWin.waitForURL(`${base}/fonts/OFL.txt?b=1`);
+  await HW.waitForTimeout(800);
+  assert.deepEqual(freshVisits, [`${base}/fonts/OFL.txt?b=1`], "page A never goes over page B");
+  await heldCtx.close();
+  // Allowed during the wait, after the waiting window was closed and a page opened a new main screen:
+  // that window moves to the other screen before its page goes to it.
+  const allowCtx = await browser.newContext(DESKTOP);
+  await allowCtx.addInitScript(NO_SPEECH);
+  await allowCtx.addInitScript(() => {
+    const screens = [{ isPrimary: false, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }, { isPrimary: true, availLeft: 1366, availTop: 0, availWidth: 1920, availHeight: 1040 }];
+    window.getScreenDetails = () => new Promise((done) => { window.__allow = () => done({ screens, currentScreen: screens[0] }); });
+    const real = window.open;
+    window.__moved = [];
+    window.open = function (...args) {
+      const win = real.apply(this, args);
+      if (win) win.moveTo = (...at) => window.__moved.push([...at, win.location.href]);
+      return win;
+    };
+  });
+  const AW = await allowCtx.newPage();
+  watch(AW, "main screen placement, allowed after the waiting window closed");
+  await AW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nA new main screen opens.\nIt moves first.\n`, "lex", base));
+  await AW.locator(".section").first().waitFor();
+  await scrollToSection(AW, 0);
+  const [allowWin] = await Promise.all([allowCtx.waitForEvent("page"), viaSettings(AW, ".screen")]);
+  await allowWin.close();
+  await AW.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  const [movedWin] = await Promise.all([allowCtx.waitForEvent("page"), scrollToSection(AW, 1)]);
+  await AW.waitForTimeout(300);
+  await AW.evaluate(() => window.__allow());
+  await movedWin.waitForURL(`${base}/fonts/OFL.txt?b=1`);
+  assert.deepEqual(await AW.evaluate(() => window.__moved), [[1366, 0, "about:blank"]], "moved to the other screen before page B went to it");
+  await allowCtx.close();
+  // Connect pressed after the waiting window was closed: the wait serves that new window, which gets
+  // the page that came meanwhile.
+  const againCtx = await browser.newContext(DESKTOP);
+  await againCtx.addInitScript(NO_SPEECH);
+  await againCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  const RW = await againCtx.newPage();
+  watch(RW, "main screen placement, Connect again after the waiting window closed");
+  await RW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nReached during the wait.\nIt goes to the new window.\n`, "lex", base));
+  await RW.locator(".section").first().waitFor();
+  await scrollToSection(RW, 0);
+  const [closedWin] = await Promise.all([againCtx.waitForEvent("page"), viaSettings(RW, ".screen")]);
+  await closedWin.close();
+  await RW.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  const [againWin] = await Promise.all([againCtx.waitForEvent("page"), RW.locator('.cut-note [data-action="connect"]').click()]);
+  await scrollToSection(RW, 1);
+  await RW.waitForTimeout(1500); // page B is held now
+  assert.equal(againWin.url(), "about:blank", "page B waits");
+  await RW.evaluate(() => window.__deny());
+  await againWin.waitForURL(`${base}/fonts/OFL.txt?b=1`, { timeout: 3000 });
+  await againCtx.close();
+  // Answered once with no second screen: later Connects do not ask again, so the Prompter does not
+  // jump to the front and the new window shows no waiting line.
+  const oneCtx = await browser.newContext(DESKTOP);
+  await oneCtx.addInitScript(NO_SPEECH);
+  await oneCtx.addInitScript(() => {
+    const screens = [{ isPrimary: true, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }];
+    window.getScreenDetails = () => Promise.resolve({ screens, currentScreen: screens[0] });
+    const realFocus = window.focus;
+    window.__focus = 0;
+    window.focus = function (...a) { window.__focus += 1; return realFocus.apply(this, a); };
+    const real = window.open;
+    window.__texts = [];
+    window.open = function (...args) {
+      const win = real.apply(this, args);
+      // Every text the waiting window is given, also one replaced straight after.
+      try { new win.MutationObserver(() => window.__texts.push(win.document.body.textContent)).observe(win.document.body, { childList: true, characterData: true, subtree: true }); } catch { /* another site */ }
+      return win;
+    };
+  });
+  const OS = await oneCtx.newPage();
+  watch(OS, "main screen placement, one screen");
+  await OS.goto(await makeLink("### **WORDS · 00:00**\n\nJust words here.\nNothing to show.\n", "lex", base));
+  await OS.locator(".section").first().waitFor();
+  const [oneWin] = await Promise.all([oneCtx.waitForEvent("page"), viaSettings(OS, ".screen")]);
+  await OS.waitForTimeout(300);
+  assert.equal(await OS.evaluate(() => window.__focus), 1, "the first Connect asks, and brings the Prompter to the front for it");
+  await oneWin.close();
+  await OS.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut");
+  await OS.evaluate(() => { window.__texts = []; });
+  const [oneAgain] = await Promise.all([oneCtx.waitForEvent("page"), OS.locator('.cut-note [data-action="connect"]').click()]);
+  await OS.waitForTimeout(300);
+  assert.equal(await OS.evaluate(() => window.__focus), 1, "answered already: the next Connect does not pull the Prompter to the front");
+  assert.ok((await OS.evaluate(() => window.__texts)).every((t) => !t.includes("Allow window placement")), "and its window never shows the waiting line");
+  assert.equal(await oneAgain.evaluate(() => document.querySelector("[data-note]").textContent), "Drag this window to your main screen and make it full size. Pages will open here.", "a plain window to drag");
+  await oneCtx.close();
+  ok("with the window placement permission (asked from the Connect click), a new main screen opens full size on the other screen; without it, a plain window to drag; every main screen's own page says Press F11 for full screen (large, one line) until the window is full screen, and again when it leaves full screen; the first Connect sends the page only once the permission is answered and the window has moved (the Prompter comes to the front for the ask; with no answer, after 10 s), and a page that came meanwhile goes instead, once; Connect pressed twice keeps one wait (a link chosen before the second press stays marked); a waiting window closed and replaced by the next page's new main screen (which waits and moves too) or by Connect gets the newest page, and a page held before the close never goes over it; once answered, later Connects do not ask again");
+
+  // A page in a window of its own, with no main screen connected yet, stays marked as showing after
+  // Text only is turned on and off.
+  const ownBase = base.replace("://127.0.0.1", "://localhost"); // the same server under another site's name
+  assert.notEqual(ownBase, base, "the own window's site differs from the Prompter's");
+  const ownCtx = await browser.newContext(DESKTOP);
+  await ownCtx.addInitScript(NO_SPEECH);
+  await ownCtx.addInitScript(() => { localStorage.setItem("prompter-cut-sites", JSON.stringify(["localhost"])); });
+  const OW = await ownCtx.newPage();
+  watch(OW, "own window mark and Text only");
+  await OW.goto(await makeLink(`### **RULES · 00:00**\n\n- Leak rules: ${ownBase}/fonts/OFL.txt\n\nA site that cuts.\nIt opens in its own window.\n`, "lex", base));
+  await OW.locator(".section").first().waitFor();
+  const [markWin] = await Promise.all([ownCtx.waitForEvent("page"), OW.locator(".links .link").first().click()]);
+  await markWin.waitForURL(`${ownBase}/fonts/OFL.txt`);
+  assert.equal(await OW.locator(".links .link").first().getAttribute("data-shown"), "true", "the own window's link is marked as showing");
+  await viaSettings(OW, 'input[name="show"][value="text"]');
+  await viaSettings(OW, 'input[name="show"][value="all"]');
+  assert.equal(await OW.locator(".links .link").first().getAttribute("data-shown"), "true", "still marked after Text only on and off");
+  await ownCtx.close();
+  ok("a page in a window of its own stays marked as showing after Text only is turned on and off, also with no main screen connected");
 
   // ---- The reading line: dragged to camera height; read text fades above it ----
   const lineOf = (page) => page.evaluate(() => {
@@ -2875,13 +3441,20 @@ export async function run({ browser, base, mode, dist, out }) {
   await popAbove(m, "#settings", ".settings-btn", "mobile Settings");
   await noOverflow(m, "mobile Settings popover");
   await m.locator('#settings .seg label:has-text("Narrow")').click();
-  assert.deepEqual(await bigButtons(m), [["Follow my voice", ""], ["Connect main screen", ""], ["CamFrame link: off", ""]]);
-  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width label", "#settings .layout label"]) {
+  assert.deepEqual(await bigButtons(m), [["Follow my voice", ""], ["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]]);
+  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .obs", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width label", "#settings .layout label"]) {
     for (const loc of await m.locator(sel).all()) {
       const box = await loc.boundingBox();
       assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `${sel} fits a phone as a 44px target: ${JSON.stringify(box)}`);
     }
   }
+  assert.ok(await m.evaluate(() => {
+    const note = document.querySelector(".cut-note");
+    note.hidden = false;
+    const height = note.querySelector(".btn").getBoundingClientRect().height;
+    note.hidden = true;
+    return height >= 44;
+  }), "the cut-off note's Open a new main screen is a 44px target on a phone");
   assert.deepEqual(await settingsSliderHits(m), [["size", false], ["value", true]], "mobile Settings: the name presses the slider, the value takes typing");
   await m.locator("#settings .size-field .range-value").tap();
   assert.equal(await m.evaluate(() => document.activeElement.classList.contains("size-val")), true, "a tap on the value opens it for typing");
@@ -3696,6 +4269,538 @@ export async function run({ browser, base, mode, dist, out }) {
   await layPhone.close();
   await cam.stop();
   ok("Camera layouts: an older CamFrame gets no save and the Camera cues list says nothing about layouts; a CamFrame with API 2 gets the two layout Scenes saved by themselves when it connects (Live small corner, following the small size, then Live right large at 1.5 times it, inside the right 30%), never with replace or apply, no cue and no small-size call, and not read out over \"connected\"; later checks save nothing more; there is no Camera layouts button or window; the one line under the Camera cues list says where the layouts stand: saved, a different Scene of Lex's own left alone, no room (how many Scenes to delete), saving would fill CamFrame (the Prompter waits), a refusal or a lost answer in plain words, a layout deleted later not saved until the next connect; a slow save from before the link was turned off and on never holds up the new session; the list fits a phone")
+
+  // ---- Text only: hidden cues and links still happen at the next spoken line (TOOLS-491) ----
+  {
+    const textOnlyLink = await makeLink(TEXT_ONLY_SCRIPT, "lex", base);
+    // Scrolls `page` so the element `sel` (the n-th match) sits just above the reading line (plus `dy`).
+    const passEl = (page, sel, dy = 0, n = 0) => page.evaluate(([q, d, i]) => {
+      const el = document.querySelectorAll(q)[i];
+      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top - 2 + d);
+    }, [sel, dy, n]);
+    const lineOf = (page, words) => page.evaluate((w) => [...document.querySelectorAll("[data-k]")].find((el) => el.textContent === w).dataset.k, words);
+    const stripRows = (page) => page.locator(".next-up li").evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== "none")
+      .map((el) => [el.dataset.state, el.querySelector(".sw-kind").textContent, el.querySelector(".sw-what").textContent, el.querySelector(".redo") ? el.querySelector(".redo").textContent : ""].join(" | ")));
+    const hiddenLook = (page) => page.evaluate(() => ({
+      notes: document.querySelectorAll(".script .note").length,
+      marks: document.querySelectorAll(".script .mark").length,
+      links: document.querySelectorAll(".script .links").length,
+      cues: document.querySelectorAll(".script [data-cue]").length,
+      spoken: [...document.querySelectorAll("[data-k]")].map((el) => el.textContent),
+      cueBoxes: [...document.querySelectorAll(".script [data-cue]")].map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), el.textContent]; }),
+    }));
+    const toCtx = await browser.newContext(DESKTOP);
+    await toCtx.addInitScript(SCREEN_STUB);
+    await toCtx.addInitScript(SPEECH_STUB);
+    const T = await toCtx.newPage();
+    watch(T, "text only");
+    await T.goto(textOnlyLink);
+    await T.locator(".section").first().waitFor();
+    // Off by default: the page draws exactly what it drew before, and Settings offers the choice.
+    const offHtml = await T.locator(".script").innerHTML();
+    const offLook = await hiddenLook(T);
+    assert.deepEqual([offLook.notes, offLook.marks, offLook.links, offLook.cues], [4, 1, 1, 3], "off: reminders, cue lines, the link line and the top link row all show");
+    assert.equal(await T.locator(".next-up").isVisible(), false, "off: no strip");
+    assert.equal(await T.evaluate(() => localStorage.getItem("prompter-text-only")), null, "nothing stored");
+    await (await dock(T, ".settings-btn")).click();
+    await T.locator("#settings:popover-open").waitFor();
+    assert.deepEqual(await T.locator("#settings fieldset.show").evaluate((el) => [el.querySelector("legend").textContent, [...el.querySelectorAll("label")].map((l) => l.textContent), el.querySelector("input:checked").value]),
+      ["Show", ["Everything", "Text only"], "all"], "Settings: Show, Everything (chosen) or Text only");
+    await T.locator('#settings input[name="show"][value="text"]').click();
+    await T.evaluate(() => document.querySelector("#settings").hidePopover());
+    assert.equal(await T.evaluate(() => localStorage.getItem("prompter-text-only")), "on", "remembered on this device");
+    const onLook = await hiddenLook(T);
+    assert.deepEqual([onLook.notes, onLook.marks, onLook.links], [0, 0, 0], "on: no reminder, cue line, link line or top link row");
+    assert.deepEqual(onLook.spoken, offLook.spoken, "every spoken line is still there, numbered as before");
+    assert.deepEqual(onLook.cueBoxes, [[0, ""], [0, ""], [0, ""]], "the cues are still marked in place, with nothing to see");
+    assert.equal(await T.evaluate(() => document.querySelector(".script").textContent.includes("Share screen")), false);
+    // The strip: small, muted, beside the text (never over it), no border or ring.
+    await T.locator(".next-up").waitFor();
+    assert.deepEqual(await stripRows(T), ["next | Page | Intro | ", "next | Camera | face small | ", "next | You | Share screen. | "], "the next three switches, each with its kind word");
+    const stripLook = await T.evaluate(() => {
+      const strip = document.querySelector(".next-up");
+      const r = strip.getBoundingClientRect();
+      const right = Math.max(...[...document.querySelectorAll("[data-k]")].map((el) => el.getBoundingClientRect().right));
+      const cs = getComputedStyle(strip);
+      const row = getComputedStyle(strip.querySelector("li"));
+      return { clear: r.left >= right, inside: r.right <= innerWidth, border: cs.borderTopStyle, shadow: cs.boxShadow, color: row.color, size: parseFloat(row.fontSize) };
+    });
+    assert.deepEqual([stripLook.clear, stripLook.inside, stripLook.border, stripLook.shadow], [true, true, "none", "none"], "beside the text, inside the window, no border, ring or shadow");
+    assert.equal(stripLook.color, "oklch(0.763 0.027 282)", "muted");
+    assert.ok(stripLook.size <= 14, "small");
+    // The column stays centred (a camera over the middle of the screen), only narrower.
+    const colMid = (page) => page.evaluate(() => {
+      const m = document.querySelector(".script");
+      const r = m.getBoundingClientRect();
+      const cs = getComputedStyle(m);
+      return Math.round((r.left + parseFloat(cs.paddingLeft) + r.right - parseFloat(cs.paddingRight)) / 2 - innerWidth / 2);
+    });
+    assert.ok(Math.abs(await colMid(T)) <= 2, `the column stays centred beside the strip (${await colMid(T)}px off)`);
+    // Top link: the main screen opens it at the section start, as before.
+    await viaSettings(T, ".screen");
+    const tVisits = () => T.evaluate(() => window.__screen.visits.slice());
+    await scrollToSection(T, 1);
+    await T.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
+    assert.deepEqual((await stripRows(T))[0], "done | Page | Intro | ", "the switch that just happened leads the strip");
+    // The hidden link line opens at the next spoken line, once that line reaches the reading line.
+    await passEl(T, ".link-at", -30);
+    await T.waitForTimeout(900);
+    assert.equal((await tVisits()).at(-1), "https://example.com/intro", "not before its spoken line");
+    const markAt = await T.evaluate(() => { const at = document.querySelector(".link-at"); return Math.abs(at.getBoundingClientRect().top - at.nextElementSibling.getBoundingClientRect().top) <= 2 && at.nextElementSibling.textContent; });
+    assert.equal(markAt, "Patchstack finds the holes.", "its place is the start of the next spoken line");
+    await passEl(T, ".link-at");
+    await T.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
+    assert.deepEqual((await stripRows(T)).slice(0, 2), ["done | Page | Patchstack | ", "next | You | Smile at the camera | "], "done, then a reminder for Lex's own hands");
+    await shot(T, "text-only-desktop");
+    // Follow my voice and the Paragraphs layout work with Text only on (from two lines before the reminder).
+    const purple = await lineOf(T, "Purple elephants dance quietly tonight.");
+    await passEl(T, "[data-k]", 0, Number(purple) - 2);
+    await T.evaluate(() => localStorage.setItem("prompter-voice-ok", "yes"));
+    await viaSettings(T, ".voice");
+    await T.waitForFunction(() => window.__speech.started === 1);
+    // A line said in full: the line after it is the one being read.
+    const afterPurple = String(Number(purple) + 1);
+    await T.evaluate(() => window.__speech.say("purple elephants dance quietly tonight"));
+    await T.waitForFunction((k) => document.querySelector(".cur")?.dataset.k === k, afterPurple, { timeout: 2000 });
+    await spaceTo(T, "layout", "paragraphs");
+    assert.equal(await T.evaluate(() => document.querySelector(".cur")?.dataset.k), afterPurple, "Paragraphs: the line being read stays marked");
+    assert.deepEqual((await hiddenLook(T)).notes, 0, "Paragraphs: still text only");
+    await T.evaluate(() => window.__speech.say("back to the full camera"));
+    const back = String(Number(await lineOf(T, "Back to the full camera.")) + 1);
+    await T.waitForFunction((k) => document.querySelector(".cur")?.dataset.k === k, back, { timeout: 2000 });
+    // Turned off while the voice's move is still under way: the line being read stays marked and is
+    // at the reading line (as for any layout change during a voice move), and the strip goes.
+    const visitsBefore = await tVisits();
+    await viaSettings(T, 'input[name="show"][value="all"]');
+    assert.equal(await T.evaluate(() => document.querySelector(".cur")?.dataset.k), back, "the line being read stays marked");
+    await T.waitForTimeout(900);
+    assert.deepEqual(await tVisits(), visitsBefore, "turning it off opens no page by itself");
+    const curAtLine = await T.evaluate(() => {
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      return [...document.querySelector(".cur").getClientRects()].some((r) => r.top <= y + 4 && r.bottom >= y - 4);
+    });
+    assert.equal(curAtLine, true, "and sits at the reading line");
+    assert.equal(await T.locator(".next-up").isVisible(), false);
+    assert.equal(await T.evaluate(() => localStorage.getItem("prompter-text-only")), null);
+    await viaSettings(T, ".voice");
+    await spaceTo(T, "layout", "lines");
+    await toCtx.close();
+    // Off again on a fresh page: exactly what the page drew before it was ever turned on.
+    const offAgain = await browser.newContext(DESKTOP);
+    await offAgain.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const T2 = await offAgain.newPage();
+    watch(T2, "text only off again");
+    await T2.goto(textOnlyLink);
+    await T2.locator(".section").first().waitFor();
+    assert.equal((await hiddenLook(T2)).notes, 0, "read at start-up");
+    await viaSettings(T2, 'input[name="show"][value="all"]');
+    assert.equal(await T2.locator(".script").innerHTML(), offHtml, "Text only off draws the script exactly as before");
+    await offAgain.close();
+    ok("Text only (off by default, nothing stored): Settings' Show offers Everything or Text only, remembered on this device; on hides reminders, camera cue lines, link lines and the top link row and keeps every spoken line; a quiet strip beside the text shows the switch that just happened and the next three with a kind word; the hidden link opens on the main screen at the next spoken line; Follow my voice and Paragraphs keep working; turned off, the page is drawn exactly as before");
+
+    // Missed: no main screen, or one cut off: the strip says Missed, and its Open button opens the page by hand.
+    const missCtx = await browser.newContext(DESKTOP);
+    await missCtx.addInitScript(SCREEN_STUB);
+    await missCtx.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const M = await missCtx.newPage();
+    watch(M, "text only missed");
+    await M.goto(textOnlyLink);
+    await M.locator(".section").first().waitFor();
+    await scrollToSection(M, 1);
+    await M.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 2000 });
+    assert.deepEqual((await stripRows(M))[0], "missed | Page | Intro | Open", "no main screen: Missed, with an Open button");
+    assert.equal(await M.locator(".next-up .redo").getAttribute("aria-label"), "Open Intro on the main screen");
+    assert.deepEqual(await M.evaluate(() => window.__screen.visits.slice()), [], "nothing opened by itself");
+    await shot(M, "text-only-missed-desktop");
+    await M.locator(".next-up .redo").click();
+    await M.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
+    await M.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done");
+    // Where the keyboard is in the strip: a fill on its first row (never a ring), only when it came by keyboard.
+    const stripFocus = () => M.evaluate(() => {
+      const row = document.querySelector(".next-up li");
+      return { inStrip: Boolean(document.activeElement?.closest(".next-up")), marked: getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)", ring: getComputedStyle(document.activeElement).outlineStyle };
+    });
+    assert.deepEqual(await stripFocus(), { inStrip: true, marked: false, ring: "none" }, "Open clicked with the mouse: the keyboard stays in the strip, with no focus mark");
+    assert.equal(await M.locator("#settings .screen").getAttribute("data-on"), "true", "opened by hand, so the main screen is connected");
+    // The main screen is cut off (TOOLS-492) and the browser blocks a new window without a click (pop-ups
+    // not allowed): the next page is missed too, and nothing opens by itself.
+    await M.evaluate(() => {
+      window.open().closed = true;
+      const open = window.open;
+      window.open = (...args) => (["click", "keydown", "keyup"].includes(window.event?.type) ? open(...args) : null);
+    });
+    await M.waitForFunction(() => document.querySelector("#settings .screen").dataset.on === "cut", null, { timeout: 2000 });
+    await passEl(M, ".link-at");
+    await M.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed" && document.querySelector(".next-up li .sw-what").textContent === "Patchstack", null, { timeout: 2000 });
+    assert.equal((await M.evaluate(() => window.__screen.visits.slice())).at(-1), "https://example.com/intro", "cut off and blocked: nothing opens by itself");
+    // A later camera cue happened: the missed page still comes first, and its Open button keeps focus.
+    await M.locator(".next-up .redo").focus();
+    await passEl(M, "[data-cue]", 0, 1);
+    await M.waitForTimeout(100);
+    assert.equal(await M.evaluate(() => document.activeElement?.matches(".next-up .redo")), true, "the Open button keeps focus while the rows change");
+    const openRest = await M.evaluate(() => { const b = document.querySelector(".next-up .redo"); b.blur(); return getComputedStyle(b).backgroundColor; });
+    await M.keyboard.press("Shift+Tab");
+    await M.keyboard.press("Tab"); // back to Open from the keyboard
+    assert.deepEqual(await M.evaluate((rest) => {
+      const b = document.activeElement, cs = getComputedStyle(b);
+      return { open: b.matches(".next-up .redo:focus-visible"), ring: cs.outlineStyle, filled: cs.backgroundColor !== rest };
+    }, openRest), { open: true, ring: "none", filled: true }, "Open focused from the keyboard: a fill of its own, no ring");
+    assert.deepEqual((await stripRows(M)).slice(0, 2), ["missed | Page | Patchstack | Open", "done | Camera | face full | "]);
+    await M.keyboard.press(" "); // Space on the focused Open button opens the page, as Enter or a click would
+    await M.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
+    await M.waitForFunction(() => !document.querySelector('.next-up li[data-state="missed"]'));
+    assert.deepEqual(await stripFocus(), { inStrip: true, marked: true, ring: "none" }, "Open's row went: the keyboard stays in the strip, and its first row shows it with a fill, no ring");
+    await passEl(M, "[data-cue]", 0, 2); // the rows change while the keyboard is there
+    await M.waitForFunction(() => document.querySelector(".next-up li .sw-what")?.textContent !== "face full");
+    assert.deepEqual(await stripFocus(), { inStrip: true, marked: true, ring: "none" }, "the rows changed: still in the strip, still marked");
+    assert.equal(await M.locator(".dock-btn.auto").getAttribute("aria-pressed"), "false", "Space on Open did not start auto-scroll");
+    assert.equal(await M.locator(".next-up .sw-what").first().getAttribute("title"), await M.locator(".next-up .sw-what").first().textContent(), "a name cut at two lines shows in full on hover");
+    await missCtx.close();
+    ok("Text only, missed: with no main screen, or one cut off whose new window the browser blocked, the page's row says Missed (also after a later cue) and nothing opens by itself; its Open button opens it by hand (a click, or Space from the keyboard)");
+
+    // Turned off just before a hidden link reaches the reading line: the link line moves above the line
+    // without sending anything, and the page goes on the main screen once the reader moves on.
+    const quietCtx = await browser.newContext(DESKTOP);
+    await quietCtx.addInitScript(SCREEN_STUB);
+    await quietCtx.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const TS = await quietCtx.newPage();
+    watch(TS, "text only, switched before a link");
+    await TS.goto(textOnlyLink);
+    await TS.locator(".section").first().waitFor();
+    await viaSettings(TS, ".screen");
+    await scrollToSection(TS, 1);
+    await TS.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
+    await passEl(TS, ".link-at", -6); // the reading line in the room just above the spoken line the link waits for
+    await TS.waitForTimeout(900);
+    await viaSettings(TS, 'input[name="show"][value="all"]');
+    const linkAbove = await TS.evaluate(() => {
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const line = [...document.querySelectorAll(".script .mark")].find((el) => el.textContent.includes("Patchstack"));
+      return line.getBoundingClientRect().top < y;
+    });
+    assert.equal(linkAbove, true, "Everything draws the link line above the reading line");
+    await TS.waitForTimeout(900);
+    assert.equal((await TS.evaluate(() => window.__screen.visits.slice())).at(-1), "https://example.com/intro", "switching sends no page by itself");
+    await TS.mouse.wheel(0, 40);
+    await TS.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
+    await quietCtx.close();
+    ok("Text only switched off just before a hidden link: nothing is sent by the switch, and the page still goes on the main screen once the reader moves on");
+
+    // A wide but short window with the reading line low: the strip goes above the line, every row in view.
+    const longRows = `### **SHORT · 00:00**\n\nThe first words to say.\n[Pick up the remote control that lies on the desk next to the keyboard]\nSecond words to say.\n[Look at the second camera on the left side of the room for a while]\nThird words to say.\n[Hold the product box up to the camera so the label can be read clearly]\nFourth words to say.\n[Put the box down again and slide it out of the shot to the right]\nFifth words to say.\n`;
+    const shortCtx = await browser.newContext({ ...DESKTOP, viewport: { width: 1240, height: 600 } });
+    await shortCtx.addInitScript(SPEECH_STUB);
+    await shortCtx.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.75"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    const TL = await shortCtx.newPage();
+    watch(TL, "text only, short window");
+    await TL.goto(await makeLink(longRows, "lex", base));
+    await TL.locator(".next-up").waitFor();
+    await passEl(TL, "[data-k]", 0, 1); // past the first reminder: the one just done and the next three
+    await TL.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done");
+    await TL.waitForTimeout(200);
+    const shortLook = await TL.evaluate(() => {
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const bar = document.querySelector(".dock-wrap").getBoundingClientRect().top;
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect());
+      return { rows: rows.length, inView: rows.every((r) => r.top >= 0 && r.bottom <= bar), clear: rows.every((r) => r.bottom < y - 8 || r.top > y + 8), twoLines: rows.filter((r) => r.height > 30).length };
+    });
+    assert.deepEqual([shortLook.rows, shortLook.inView, shortLook.clear], [4, true, true], "four rows, all in view above the control bar and clear of the reading line");
+    assert.ok(shortLook.twoLines >= 3, "long names take two lines");
+    await shot(TL, "text-only-short-window");
+    // Speech keeps failing: "Reconnecting to speech…" shows just above the low line, and the strip above
+    // the line moves up to keep clear of it, every row still in view.
+    await viaSettings(TL, ".voice");
+    await TL.waitForFunction(() => window.__speech.started === 1);
+    for (let i = 0; i < 4; i++) {
+      const n = await TL.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
+      await TL.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
+    }
+    await TL.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
+    await TL.waitForTimeout(500); // the note's fade-in
+    const withNote = await TL.evaluate(() => {
+      const note = document.querySelector(".toast").getBoundingClientRect();
+      const bar = document.querySelector(".dock-wrap").getBoundingClientRect().top;
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect());
+      const apart = (r) => r.bottom <= note.top || r.top >= note.bottom || r.right <= note.left || r.left >= note.right;
+      return { low: document.querySelector(".toast").hasAttribute("data-low"), first: rows.length > 0, apart: rows.every(apart), inView: rows.every((r) => r.top >= 0 && r.bottom <= bar) };
+    });
+    assert.deepEqual(withNote, { low: false, first: true, apart: true, inView: true }, "the note above the line, the strip's rows clear of it and in view");
+    await shot(TL, "text-only-short-window-speech-note");
+    // The line near the top of a short wide window: the note goes low above the control bar, and the strip
+    // under the line stops above it (the rows furthest ahead wait), every row on screen.
+    const lowNoteCtx = await browser.newContext({ ...DESKTOP, viewport: { width: 1240, height: 300 } });
+    await lowNoteCtx.addInitScript(SPEECH_STUB);
+    await lowNoteCtx.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.08"); localStorage.setItem("prompter-voice-ok", "yes"); }); // the lowest line the setting allows
+    const TLN = await lowNoteCtx.newPage();
+    watch(TLN, "text only, short window, low note");
+    await TLN.goto(await makeLink(longRows, "lex", base));
+    await TLN.locator(".next-up").waitFor();
+    await viaSettings(TLN, ".voice");
+    await TLN.waitForFunction(() => window.__speech.started === 1);
+    for (let i = 0; i < 4; i++) {
+      const n = await TLN.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
+      await TLN.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
+    }
+    await TLN.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
+    await TLN.waitForTimeout(500); // the note's fade-in
+    assert.deepEqual(await TLN.evaluate(() => {
+      const note = document.querySelector(".toast").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect());
+      return { low: document.querySelector(".toast").hasAttribute("data-low"), first: rows.length > 0, waits: rows.length < document.querySelectorAll(".next-up li").length,
+        above: rows.every((r) => r.bottom <= note.top - 8), inView: rows.every((r) => r.top >= 0) };
+    }), { low: true, first: true, waits: true, above: true, inView: true }, "the note low; the strip's rows above it, the furthest ahead waiting, all on screen");
+    await shot(TLN, "text-only-short-window-low-note");
+    await lowNoteCtx.close();
+    await TL.setViewportSize({ width: 1240, height: 260 });
+    await TL.waitForTimeout(200);
+    const tiny = await TL.evaluate(() => {
+      const bar = document.querySelector(".dock-wrap").getBoundingClientRect().top;
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      return { first: rows[0] === document.querySelector(".next-up li"), inView: rows.every((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= bar; }) };
+    });
+    assert.deepEqual(tiny, { first: true, inView: true }, "too short for all of them: the rows furthest ahead wait, the first stays");
+    await shortCtx.close();
+    ok("Text only on a short wide window: the strip moves above a low reading line with every row in view, clear of the Reconnecting to speech note, and on a window too short for it the rows furthest ahead wait");
+
+    // A hidden camera cue reaches CamFrame at the next spoken line, once per pass, not before.
+    const toCam = fakeCamFrame();
+    await toCam.start();
+    const camOnly = await browser.newContext(DESKTOP);
+    await camOnly.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-camframe", "on"); });
+    const TC = await camOnly.newPage();
+    TC.on("pageerror", (e) => errors.push(`text only camframe pageerror: ${e.message}`));
+    await TC.goto(textOnlyLink);
+    await TC.locator(".section").first().waitFor();
+    await TC.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
+    const cueAt = await TC.evaluate(() => { const at = document.querySelector('[data-cue="0"]'); const next = at.nextElementSibling; return Math.abs(at.getBoundingClientRect().top - next.getBoundingClientRect().top) <= 2 && next.textContent; });
+    assert.equal(cueAt, "Here comes the first screen.", "the cue's place is the start of the next spoken line");
+    await passCueOn(TC, 0, -40);
+    await TC.mouse.wheel(0, 1);
+    await TC.waitForTimeout(400);
+    assert.deepEqual(toCam.cues(), [], "not before its spoken line");
+    await passCueOn(TC, 0);
+    await TC.waitForTimeout(400);
+    assert.deepEqual(toCam.cues(), [{ size: "small" }], "reached: sent once");
+    await passCueOn(TC, 0, 60);
+    await TC.waitForTimeout(300);
+    assert.deepEqual(toCam.cues(), [{ size: "small" }], "reading on sends nothing again");
+    // Turning Text only off and on again sends no cue by itself.
+    await viaSettings(TC, 'input[name="show"][value="all"]');
+    await viaSettings(TC, 'input[name="show"][value="text"]');
+    await TC.waitForTimeout(400);
+    assert.deepEqual(toCam.cues(), [{ size: "small" }], "switching Text only sends nothing");
+    // A cue at a section's very end happens at that section's end, as its line would, before the next heading.
+    assert.equal(await TC.evaluate(() => document.querySelector('[data-cue="2"]').closest(".sw-end, .section")?.classList.contains("sw-end") && document.querySelector('[data-cue="2"]').closest(".section").dataset.i), "1", "its place is the end of its own section");
+    await passCueOn(TC, 2, -40);
+    await TC.waitForTimeout(400);
+    const sentBefore = toCam.cues().length;
+    await passCueOn(TC, 2);
+    await TC.waitForTimeout(400);
+    assert.deepEqual(toCam.cues().slice(sentBefore), [{ size: "small" }], "sent when the section's end reaches the line");
+    assert.equal(await TC.evaluate(() => document.querySelectorAll(".section")[2].getBoundingClientRect().top > document.querySelector(".reading-line").getBoundingClientRect().top), true, "the next heading is still below the line");
+    await camOnly.close();
+    await toCam.stop();
+    ok("Text only: a hidden camera cue still reaches CamFrame when the next spoken line reaches the reading line, once per pass, not before");
+
+    // Phone: a compact card at the top, clear of the script's width, nothing scrolls sideways.
+    const toPhone = await browser.newContext(MOBILE);
+    await toPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const TP = await toPhone.newPage();
+    watch(TP, "text only phone");
+    await TP.goto(textOnlyLink);
+    await TP.locator(".section").first().waitFor();
+    await scrollToSection(TP, 1);
+    await TP.waitForTimeout(900);
+    const card = await TP.evaluate(() => {
+      const r = document.querySelector(".next-up").getBoundingClientRect();
+      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
+    });
+    assert.deepEqual([card.fits, card.top < 40, card.aboveLine], [true, true, true], "a card at the top, above the reading line, nothing scrolls sideways");
+    assert.equal((await stripRows(TP)).length, 2, "the switch that just happened and the next one");
+    assert.equal(await TP.evaluate(() => { const cs = getComputedStyle(document.querySelector(".script")); return cs.paddingLeft === cs.paddingRight; }), true, "the column's sides stay even");
+    await shot(TP, "text-only-mobile");
+    await toPhone.close();
+    // A page with a long name that missed the main screen, with the reading line dragged high: Missed and
+    // Open stay in view, and the card moves clear of the line being read.
+    const longLink = await makeLink(TEXT_ONLY_SCRIPT.replace("- Intro: https", "- The introduction page with a very long name that keeps on going for a good while: https"), "lex", base);
+    const highPhone = await browser.newContext(MOBILE);
+    await highPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.1"); });
+    const TH = await highPhone.newPage();
+    watch(TH, "text only phone, high line");
+    await TH.goto(longLink);
+    await TH.locator(".section").first().waitFor();
+    await scrollToSection(TH, 1);
+    await TH.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 2000 });
+    const high = await TH.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const inCard = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= card.top && r.bottom <= card.bottom && r.left >= card.left && r.right <= card.right; };
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const note = document.querySelector(".dock-wrap").getBoundingClientRect();
+      const hint = document.querySelector(".screen-hint");
+      return { open: inCard(document.querySelector(".next-up .redo")), missed: inCard(document.querySelector(".next-up .sw-state")), clear: card.bottom < y || card.top > y + 60,
+        hint: !hint.hidden, uncovered: card.bottom <= note.top };
+    });
+    assert.deepEqual(high, { open: true, missed: true, clear: true, hint: true, uncovered: true }, "Missed and Open in view; the card clear of the reading line and above the main screen note");
+    await shot(TH, "text-only-mobile-high-line");
+    await highPhone.close();
+    // A very small phone window with two long reminders next: too tall at the top and too tall above the
+    // control bar, so the row further ahead waits and the card keeps clear of the line being read.
+    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const TT = await tinyPhone.newPage();
+    watch(TT, "text only, tiny phone");
+    await TT.goto(await makeLink(longRows, "lex", base));
+    await TT.locator(".next-up").waitFor();
+    await TT.waitForTimeout(300);
+    const tinyCard = await TT.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight); // the line being read, under the reading line
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      return { first: rows[0] === document.querySelector(".next-up li"), clear: card.bottom < y || card.top >= y + row, inView: card.top >= 0 && card.bottom <= innerHeight };
+    });
+    assert.deepEqual(tinyCard, { first: true, clear: true, inView: true }, "the first row in view, the card clear of the reading line and the line being read");
+    await shot(TT, "text-only-tiny-phone");
+    // Shorter still: neither place fits even with one row, so only the first row shows, on screen.
+    await TT.setViewportSize({ width: 320, height: 160 });
+    await TT.waitForTimeout(300);
+    assert.deepEqual(await TT.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight);
+      return { rows: rows.length, first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight,
+        clear: card.bottom < y || card.top >= y + row, low: document.querySelector(".next-up").hasAttribute("data-low") };
+    }), { rows: 1, first: true, inView: true, clear: false, low: false }, "no place fits: only the first row, at the top where it overlaps least, on screen");
+    // The window grows again: both rows come back, on screen and clear of the line being read.
+    await TT.setViewportSize({ width: 390, height: 844 });
+    await TT.waitForTimeout(300);
+    assert.deepEqual(await TT.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight);
+      return { rows: rows.length, inView: card.top >= 0 && card.bottom <= innerHeight, clear: card.bottom < y || card.top >= y + row };
+    }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
+    await tinyPhone.close();
+    // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
+    // run into the note, so it goes low, clear of the note and of the line being read.
+    const notePhone = await browser.newContext(MOBILE);
+    await notePhone.addInitScript(SPEECH_STUB);
+    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.15"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    const TN = await notePhone.newPage();
+    watch(TN, "text only phone, speech note");
+    await TN.goto(await makeLink(longRows, "lex", base));
+    await TN.locator(".next-up").waitFor();
+    await viaSettings(TN, ".voice");
+    await TN.waitForFunction(() => window.__speech.started === 1);
+    for (let i = 0; i < 4; i++) {
+      const n = await TN.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
+      await TN.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
+    }
+    await TN.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
+    await TN.waitForTimeout(500); // the note's fade-in
+    assert.deepEqual(await TN.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const note = document.querySelector(".toast").getBoundingClientRect();
+      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight);
+      return { noteLow: document.querySelector(".toast").hasAttribute("data-low"), low: document.querySelector(".next-up").hasAttribute("data-low"), apart: card.bottom <= note.top || card.top >= note.bottom, clear: card.bottom < y || card.top >= y + row };
+    }), { noteLow: false, low: true, apart: true, clear: true }, "the note above the line; the card goes low, clear of it and of the line being read");
+    await shot(TN, "text-only-phone-speech-note");
+    await notePhone.close();
+    // The Producer's cue pill on a phone with the line high: the card never covers the pill or the line,
+    // with the pill just above the line, or low above the control bar on a short screen.
+    if (mode === "wrangler") {
+      const { token: stripToken } = await (await fetch(`${base}/api/agent-token`, { method: "POST" })).json();
+      const pillPhone = await browser.newContext(MOBILE);
+      await pillPhone.addInitScript(([t]) => {
+        localStorage.setItem("prompter-text-only", "on");
+        localStorage.setItem("prompter-line", "0.12");
+        if (!localStorage.getItem("prompter-agent")) localStorage.setItem("prompter-agent", JSON.stringify({ token: t, createdAt: Date.now() }));
+      }, [stripToken]);
+      const TQ = await pillPhone.newPage();
+      watch(TQ, "text only phone, cue pill");
+      await TQ.goto(textOnlyLink);
+      await TQ.locator(".section").first().waitFor();
+      assert.equal((await agentRpc(stripToken, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "claude-code", version: "2.1" } })).status, 200);
+      await TQ.waitForFunction(() => document.querySelector(".open-btn").dataset.dot === "on");
+      await agentCall(stripToken, "push_suggestions", { items: [{ kind: "point", text: "The cookie is the proof of login." }] });
+      await TQ.locator(".ask-pill").waitFor();
+      const apart = () => TQ.evaluate(() => {
+        const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const card = box(".next-up");
+        const pill = box(".ask-pill");
+        const y = box(".reading-line").top;
+        const overlap = !(card.bottom <= pill.top || card.top >= pill.bottom || card.right <= pill.left || card.left >= pill.right);
+        return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60 };
+      });
+      assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true }, "the pill just above the line, the card clear of both");
+      // The cue box covers the card: the keyboard cannot reach it behind the box.
+      await TQ.locator(".ask-pill").click();
+      await TQ.locator(".ask-box").waitFor();
+      assert.equal(await TQ.evaluate(() => document.querySelector(".next-up").inert), true, "the card is out of reach while the cue box shows");
+      for (const key of ["Shift+Tab", "Shift+Tab", "Tab", "Tab", "Tab"]) {
+        await TQ.keyboard.press(key);
+        assert.equal(await TQ.evaluate(() => Boolean(document.activeElement?.closest(".next-up"))), false, `${key} never reaches the card behind the cue box`);
+      }
+      await TQ.keyboard.press("Escape");
+      await TQ.waitForFunction(() => !document.querySelector(".next-up").inert);
+      await agentCall(stripToken, "push_suggestions", { items: [{ kind: "point", text: "The session cookie proves the login." }] }); // Esc skipped the first
+      await TQ.locator(".ask-pill").waitFor();
+      await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
+      await TQ.setViewportSize({ width: 390, height: 440 });
+      await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "low");
+      assert.deepEqual(await apart(), { place: "low", overlap: false, clear: true }, "on a short screen the pill goes low, and the card above it");
+      await pillPhone.close();
+    }
+    // A script with nothing hidden: Text only draws the column exactly where Everything does.
+    const plainCtx = await browser.newContext(DESKTOP);
+    await plainCtx.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const TPl = await plainCtx.newPage();
+    watch(TPl, "text only, nothing hidden");
+    await TPl.goto(await makeLink("### **ONLY WORDS · 00:00**\n\nJust words to say here.\nAnd a few more of them.\n", "lex", base));
+    await TPl.locator(".section").first().waitFor();
+    const colBox = () => TPl.evaluate(() => { const r = document.querySelector("[data-k]").getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; });
+    const textOnlyBox = await colBox();
+    assert.equal(await TPl.locator(".next-up").isVisible(), false, "no strip with nothing hidden");
+    await viaSettings(TPl, 'input[name="show"][value="all"]');
+    assert.deepEqual(await colBox(), textOnlyBox, "the column stays where Everything puts it");
+    await plainCtx.close();
+    // Beside the strip the column keeps the width the reader chose wherever the strip fits beside it, and
+    // never loses much of it; under 1240px wide the card takes the strip's place and the column stays as is.
+    const widthCtx = await browser.newContext(DESKTOP);
+    const TW = await widthCtx.newPage();
+    watch(TW, "text only widths");
+    await TW.goto(textOnlyLink);
+    await TW.locator(".section").first().waitFor();
+    const colWidth = () => TW.evaluate(() => {
+      const m = document.querySelector(".script");
+      const cs = getComputedStyle(m);
+      const strip = document.querySelector(".next-up").getBoundingClientRect();
+      const right = Math.max(...[...document.querySelectorAll("[data-k]")].map((el) => el.getBoundingClientRect().right));
+      return { w: Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), side: getComputedStyle(document.querySelector(".next-up")).backgroundColor === "rgba(0, 0, 0, 0)", clear: strip.width === 0 || strip.left >= right || strip.bottom <= document.querySelector(".reading-line").getBoundingClientRect().top };
+    });
+    for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"]]) {
+      await TW.setViewportSize({ width, height });
+      await viaSettings(TW, `input[name="width"][value="${choice}"]`);
+      await viaSettings(TW, 'input[name="show"][value="all"]');
+      const all = await colWidth();
+      await viaSettings(TW, 'input[name="show"][value="text"]');
+      const text = await colWidth();
+      const at = `${width}px, ${choice} width`;
+      assert.equal(text.clear, true, `${at}: the strip covers no word`);
+      if (width < 1240) assert.deepEqual([text.side, text.w], [false, all.w], `${at}: the card, and the column as in Everything`);
+      else {
+        assert.equal(text.side, true, `${at}: the strip beside the text`);
+        assert.ok(text.w >= 0.8 * all.w, `${at}: the column keeps most of its width (${text.w} of ${all.w}px)`);
+        const room = (width - all.w) / 2;
+        if (room >= 232) assert.equal(text.w, all.w, `${at}: with room for the strip the column keeps its width`);
+      }
+    }
+    await widthCtx.close();
+    ok("Text only on a phone: the strip is a compact card at the top with two rows, above the reading line; nothing scrolls sideways");
+  }
 
   // ---- Offline (file://) ----
   const offline = await browser.newContext(DESKTOP);

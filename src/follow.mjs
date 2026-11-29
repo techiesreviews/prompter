@@ -193,25 +193,38 @@ export function heardLink(links, heard, { tailWords = 8 } = {}) {
  * Follow my voice for one open script, fresh, at `line` (the line at the reading line; -1 before the
  * first): `follow` is where the voice is (followStart, then followWords), `final` how many of this speech
  * session's results are final and already followed, `linkKey` and `linkAt` the link the voice last opened
- * by its label ("s:l") and the session's result it was heard in.
+ * by its label ("s:l") and the session's result it was heard in, `from` the first of the session's results
+ * whose words count (for lines and labels), and `waiting` true while nothing counts: the reader moved the
+ * place (voiceAt) while the speech service had not finished every result yet.
  */
 export function voiceStart(line) {
-  return { follow: followStart(line), final: 0, linkKey: "", linkAt: -1 };
+  return { follow: followStart(line), final: 0, linkKey: "", linkAt: -1, from: 0, waiting: false };
 }
 
-/** A new speech session numbers its results from 0 again: the place and the opened link stay. */
+/** A new speech session numbers its results from 0 again and starts clean: the place and the opened link stay. */
 export function voiceSession(voice) {
-  return { ...voice, final: 0, linkAt: -1 };
+  return { ...voice, final: 0, linkAt: -1, from: 0, waiting: false };
 }
 
 /**
  * Scrolled by hand, a section jump or the line moved: follow on from `line`, the line at the reading
- * line. Still on the followed line, the place in it is kept (the same state comes back); so it is
- * when the followed line shares the row there, `line` (the first on it) to `upTo` (the last).
+ * line. Still on the followed line, the place in it is kept; so it is when the followed line shares the
+ * row there, `line` (the first on it) to `upTo` (the last). `results` are the session's results heard so
+ * far (as voiceStep last had them). Words heard before the move were said at the old place and never count
+ * after it, for lines or labels: the results there now, also the finished ones (followed already), so a
+ * label said before the move opens its link only when said again. While a result is unfinished, the speech
+ * service may still correct it, split it or move its words into a newer result, so nothing counts at all
+ * (`waiting`) until it has finished every result; only the results after those count then (voiceStep), so
+ * Follow my voice goes on at the reader's first pause after the move. `shown` is the line marked as being
+ * read (the followed one when none is): when it is on that row too, nothing has moved and the same state
+ * comes back.
  */
-export function voiceAt(voice, line, upTo = line) {
-  const at = voice.follow.line;
-  return at >= Math.max(0, line) && at <= Math.max(0, upTo) ? voice : { ...voice, follow: followStart(line) };
+export function voiceAt(voice, line, upTo = line, results = [], shown = voice.follow.line) {
+  const on = (k) => k >= Math.max(0, line) && k <= Math.max(0, upTo);
+  const kept = on(voice.follow.line);
+  if (kept && on(shown)) return voice;
+  const waiting = results.some((r) => !r.isFinal);
+  return { ...voice, follow: kept ? voice.follow : followStart(line), from: Math.max(voice.final, results.length), waiting };
 }
 
 /**
@@ -238,6 +251,16 @@ export const VOICE_FREE = { upTo: 0, at: -Infinity, open: false };
 export function voiceHeld(hold, results, now, showing) {
   if (!showing && !hold.open && now - hold.at >= VOICE_PAUSE_MS) return hold;
   return { upTo: results.length, at: now, open: results.some((r) => !r.isFinal) };
+}
+
+/**
+ * A speech result event held back (voiceHeld): `voice` with none of its words followed. Once the speech
+ * service has finished every result, the wait after a hand scroll (voiceAt) ends there too, and only
+ * the results after these count, so the reader's first phrase after the hold is followed.
+ */
+export function voiceHeldStep(voice, results) {
+  if (!voice.waiting || results.some((r) => !r.isFinal)) return voice;
+  return { ...voice, waiting: false, from: Math.max(voice.from, results.length) };
 }
 
 /**
@@ -271,22 +294,29 @@ export function voiceUnheld(results, hold) {
  * result it starts in: the speech service can end a result in the middle of a label). That echo of
  * a label never opens its link again: only the label heard in a later result does, and only when the
  * main screen shows something else (heard while it is already there, its echo stays quiet too).
+ * Words heard before the reader moved the place (voiceAt: `from`, `waiting`) count for neither lines nor
+ * labels.
  */
 export function voiceStep(lines, voice, results, { links = [], shownUrl = "" } = {}) {
-  const words = (i) => speechWords(results[i].transcript);
-  let { follow, final, linkKey, linkAt } = voice;
-  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words(final));
+  let { follow, final, linkKey, linkAt, from = 0, waiting = false } = voice;
+  // After the move, once the speech service has finished every result, only the results after those count.
+  if (waiting && results.every((r) => r.isFinal)) {
+    waiting = false;
+    from = results.length;
+  }
+  const words = results.map((r, i) => (waiting || i < from ? [] : speechWords(r.transcript)));
+  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final]);
   let now = follow;
-  for (let i = final; i < results.length; i++) now = followWords(lines, now, words(i));
+  for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i]);
   const line = now.moved ? now.line : -1;
   // The words heard from result `i` to the newest.
-  const from = (i) => results.slice(i).map((r) => ` ${r.transcript}`).join("");
-  const said = heardLink(links, from(Math.max(0, results.length - 3)));
-  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt }, line, link });
+  const heardFrom = (i) => words.slice(i).map((w) => ` ${w.join(" ")}`).join("");
+  const said = heardLink(links, heardFrom(Math.max(0, results.length - 3)));
+  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, waiting }, line, link });
   if (!said) return next();
   // Heard in the result the label starts in, also when the speech service split it over two results.
   let at = results.length - 1;
-  while (at > 0 && !heardLink([said], from(at))) at--;
+  while (at > 0 && !heardLink([said], heardFrom(at))) at--;
   const fresh = said.key !== linkKey || (at > linkAt && said.url !== shownUrl);
   if (!fresh) {
     if (said.key === linkKey) linkAt = Math.max(linkAt, at);

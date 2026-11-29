@@ -1,0 +1,596 @@
+// TOOLS-466 (Lex, 2026-11-27: "Follow where I am reading now"): after a scroll by hand (the wheel, the
+// keys, a clicker or the scrollbar) Follow my voice never pulls the page back. It goes on from the line at
+// the reading line, and that line is the one marked as being read (pure white): the reading line itself is
+// the marker, with no arrow (Lex on the TOOLS-486 sketch: "The arrow is not needed").
+// Two ways the page was pulled back, each tried here:
+// - A hand scroll that ended while the voice's own move was still under way (keys, scrollbar) was taken for
+//   the voice's move and ignored, so the next words read at the old place moved the page back there.
+// - The phrase being heard when the reader scrolled (the speech service sends all of it again with every
+//   new word) was followed again from the new place, and its old words jumped back to where they were said.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { SPEECH_STUB } from "./page.mjs";
+
+// Four short sections of five lines, every line with words of its own, so each heard phrase names one place.
+const SCRIPT = `### **INTRO · 00:00**
+
+Alpha rivers cross the valley.
+Bravo mountains stand alone.
+Charlie forests hide small birds.
+Delta lakes reflect bright clouds.
+Echo canyons repeat every shout.
+
+### **1 · MIDDLE · 01:00**
+
+Foxtrot meadows bloom each spring.
+Golf islands drift far away.
+Hotel bridges join both banks.
+India deserts burn at noon.
+Juliet glaciers carve deep grooves.
+
+### **2 · LATER · 02:00**
+
+Kilo volcanoes sleep for ages.
+Lima harbours shelter fishing boats.
+Mike orchards drop ripe apples.
+November storms shake old windows.
+Oscar lanterns glow through fog.
+
+### **3 · END · 03:00**
+
+Papa gardens grow sweet herbs.
+Quebec towers watch the square.
+Romeo trains rush past fields.
+Sierra rivers widen near towns.
+Tango dancers spin in circles.
+`;
+const LINES = SCRIPT.split("\n").filter((l) => /^[A-Z][a-z]+ /.test(l));
+const spoken = (k) => LINES[k].toLowerCase().replace(/[^a-z ]/g, "");
+
+export async function run({ browser, base, out }) {
+  const checks = [];
+  const screenshots = [];
+  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
+  const shot = async (page, name) => {
+    const file = join(out, `hand-scroll-${name}.png`);
+    await page.screenshot({ path: file });
+    screenshots.push(file);
+  };
+
+  // A fresh tab with the script open and Follow my voice on, the mouse resting over the script.
+  const start = async ({ reducedMotion = "no-preference" } = {}) => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion });
+    await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
+    await context.addInitScript(SPEECH_STUB);
+    const page = await context.newPage();
+    await page.goto(base);
+    await page.locator('.empty [data-action="paste"]').click();
+    await page.locator("#paste-text").fill(SCRIPT);
+    await page.locator('[data-action="open-paste"]').click();
+    await page.locator(".section").nth(3).waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator(".dock .settings-btn").click();
+    await page.locator("#settings .voice").click();
+    assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "true");
+    await page.evaluate(() => { document.querySelector("#settings").hidePopover(); document.activeElement?.blur(); });
+    await page.mouse.move(683, 500);
+    return { context, page };
+  };
+  const say = (page, text, interim = false) => page.evaluate(([t, i]) => window.__speech.say(t, i), [text, interim]);
+  const cur = (page) => page.evaluate(() => document.querySelector(".cur")?.textContent ?? null);
+  // The spoken line that has reached the reading line (the last whose top is at most 4 px under it, as the page counts).
+  const atLine = (page) => page.evaluate(() => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4)?.textContent ?? null;
+  });
+  // Until the page stops scrolling.
+  const settle = async (page) => {
+    for (let last = NaN, n = 0; n < 40; n++) {
+      await page.waitForTimeout(120);
+      const y = await page.evaluate(() => scrollY);
+      if (y === last) return;
+      last = y;
+    }
+  };
+  // Read the lines up to `k` aloud, one final result each: the voice marks line k + 1 and brings it to the line.
+  const readTo = async (page, k) => {
+    for (let i = 0; i <= k; i++) await say(page, spoken(i));
+    await page.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, LINES[k + 1]);
+  };
+  const index = (text) => LINES.indexOf(text);
+  // Until line `text` is the one marked as being read (3 s at most).
+  const marked = async (page, text, why) => {
+    try { await page.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, text, { timeout: 3000 }); }
+    catch { assert.equal(await cur(page), text, why); }
+  };
+  // After the hand scroll: the page stays where the reader put it, the line there is the one marked, and
+  // reading that line moves on to the next one.
+  const goesOnFromHere = async (page, here, kind) => {
+    assert.equal(await atLine(page), here, `${kind}: the page stays where the reader scrolled to`);
+    assert.equal(await cur(page), here, `${kind}: the line at the reading line is the one being read (the marker)`);
+    await say(page, spoken(index(here)));
+    await marked(page, LINES[index(here) + 1], `${kind}: reading the line at the reading line marks the next one`);
+    await settle(page);
+    assert.equal(await atLine(page), LINES[index(here) + 1], `${kind}: reading on from there moves to the next line`);
+  };
+
+  // The wheel, scrolling back up while a phrase is still being heard.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 2); // the voice is on line 3, Delta
+      await say(page, "delta lakes reflect", true);
+      await settle(page);
+      await page.mouse.wheel(0, -240);
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) >= 0 && index(here) < 2, `the wheel went back up to an earlier line (${here})`);
+      await marked(page, here, "after the hand scroll, the line at the reading line is the one being read");
+      // The same phrase goes on with one more word: its words were said at Delta, before the scroll.
+      await say(page, "delta lakes reflect bright", true);
+      await settle(page);
+      assert.equal(await atLine(page), here, "the wheel: the phrase heard before the scroll does not pull the page back");
+      await say(page, "delta lakes reflect bright");
+      await settle(page);
+      await goesOnFromHere(page, here, "the wheel");
+      await shot(page, "after-wheel");
+      ok("Follow my voice: after scrolling back with the wheel mid-phrase, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // The keys (arrow up, pressed while the voice's own move is still under way).
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await say(page, spoken(5)); // the voice moves on to Golf, smoothly...
+      for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowUp"); // ...and the reader goes back up at once
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the keys went back up to an earlier line (${here})`);
+      await marked(page, here, "after the hand scroll, the line at the reading line is the one being read");
+      // The start of the line after Golf: from Golf it is the next line, so the old place took it.
+      await say(page, "hotel bridges");
+      await settle(page);
+      assert.equal(await atLine(page), here, "the keys: words of the old place do not pull the page back");
+      await goesOnFromHere(page, here, "the keys");
+      ok("Follow my voice: after scrolling with the arrow keys during the voice's own move, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // Words heard while the keys still scroll (the browser's key scroll is smooth: a key press, then the
+  // scroll): the voice marks its line but never moves the page under the reader.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate((t) => {
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+        window.scrollBy({ top: -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight), behavior: "smooth" });
+        window.__speech.say(t); // Foxtrot, read at the old place, while the keys scroll up
+      }, spoken(5));
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the keys went back up to an earlier line (${here})`);
+      await marked(page, here, "words heard while the keys scrolled: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "words heard while the keys scroll");
+      ok("Follow my voice: words heard while the keys still scroll do not move the page; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // The scrollbar (to the page, a scroll with no wheel, key or touch), dragged during the voice's own move.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate((t) => {
+        window.__speech.say(t); // the voice moves on to Golf, smoothly...
+        const root = document.documentElement;
+        const down = { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 };
+        root.dispatchEvent(new PointerEvent("pointerdown", down));
+        root.dispatchEvent(new MouseEvent("mousedown", down));
+        window.scrollBy(0, 4 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight)); // ...the thumb dragged further down
+      }, spoken(5));
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) > 7, `the scrollbar went further down (${here})`);
+      // The thumb is still held (a browser may end the scroll before it is let go), well over half a second
+      // on: the place is not taken yet, so reading the line there does not move the page on to the next one.
+      const heldAt = await page.evaluate(() => { window.dispatchEvent(new Event("scrollend")); return scrollY; });
+      await page.waitForTimeout(800);
+      await say(page, spoken(index(here)));
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar, still held: words heard do not move the page");
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        const up = { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 };
+        root.dispatchEvent(new PointerEvent("pointerup", up));
+        root.dispatchEvent(new MouseEvent("mouseup", up));
+      });
+      await marked(page, here, "the scrollbar let go: the line at the reading line is the one being read");
+      await say(page, "hotel bridges");
+      await settle(page);
+      assert.equal(await atLine(page), here, "the scrollbar: words of the old place do not pull the page back");
+      await goesOnFromHere(page, here, "the scrollbar");
+      ok("Follow my voice: after a scrollbar drag during the voice's own move, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears no press on (overlay scrollbars, Firefox): a scroll away from where the
+  // voice's own move is going is the reader's.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t); // the voice moves on to Golf, smoothly...
+        window.scrollBy({ top: -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight), behavior: "smooth" }); // ...the thumb dragged up
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next); // Golf read at the old place while the drag still moves
+      }, [spoken(5), spoken(6)]);
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the unheard scrollbar went back up to an earlier line, words heard during it did not pull it back (${here})`);
+      await marked(page, here, "a scrollbar with no press: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "a scrollbar with no press");
+      ok("Follow my voice: after a scrollbar drag the page hears no press for, the page is not pulled back; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // The same unheard scrollbar dragged the way the voice's own move is going, stopping short of it, with a
+  // line read meanwhile: the voice waits for its move to end instead of moving the page under the drag.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t); // two lines read at once: the voice moves on two lines, smoothly...
+        window.scrollBy({ top: 0.5 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight), behavior: "smooth" }); // ...the thumb dragged half a line down
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next); // the next line read while the drag still moves
+      }, [`${spoken(5)} ${spoken(6)}`, spoken(7)]);
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 7, `the drag that stopped short is where the page stays, words heard during it did not move the page on (${here})`);
+      await marked(page, here, "a drag the voice's way: the line at the reading line is the one being read");
+      await goesOnFromHere(page, here, "a drag the voice's way");
+      ok("Follow my voice: a scrollbar dragged the way the voice is going, with no press heard, is not overtaken by words heard during it");
+    } finally { await context.close(); }
+  }
+
+  // Lines read quickly, the next while the voice's own move is still going: it waits for that move to end
+  // where it was going, then the page catches up with it.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async ([t, next]) => {
+        window.__speech.say(t);
+        await new Promise((r) => setTimeout(r, 60));
+        window.__speech.say(next);
+      }, [spoken(5), spoken(6)]);
+      await marked(page, LINES[7], "the line after the two read is the one being read");
+      await settle(page);
+      await page.waitForTimeout(300);
+      await settle(page);
+      assert.equal(await atLine(page), LINES[7], "the page caught up with the line read during the voice's own move");
+      ok("Follow my voice: a line read while its own move is still going is brought to the reading line once that move ends");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears no press on, held still for a while (the browser says the scroll has ended
+  // only once it is let go): words heard meanwhile never move the page.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => {
+        window.__holdEnd = true; // the thumb is still held: no scrollend yet
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      const heldAt = await page.evaluate(() => scrollY);
+      await page.waitForTimeout(900); // held still for well over half a second
+      await say(page, spoken(index(here)));
+      await say(page, spoken(index(here) + 1));
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the scrollbar held still with no press heard: words heard do not move the page");
+      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
+      await goesOnFromHere(page, here, "the scrollbar held still with no press heard");
+      ok("Follow my voice: a scrollbar the page hears no press on, held still for a while, is not moved by words heard meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears neither a press nor a release for, and whose scrollend never reaches the page:
+  // the mouse moving with no button down ends the scroll by hand, and with no mouse at all, 10 s after the
+  // last scroll does. (A thumb held still that long cannot be told from one let go: the page goes on.)
+  for (const mouse of [true, false]) {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => {
+        document.addEventListener("scrollend", (e) => e.stopImmediatePropagation(), true); // never reaches the page
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      if (mouse) {
+        await page.waitForTimeout(700);
+        await page.mouse.move(700, 520); // let go, and the mouse moves on
+      } else await page.waitForTimeout(10500); // let go, the hand off the mouse
+      await goesOnFromHere(page, here, `a scrollbar let go with no scrollend (${mouse ? "the mouse moves" : "no mouse"})`);
+      ok(`Follow my voice: a scrollbar let go with no release and no scrollend heard goes on from the line at the reading line (${mouse ? "the mouse moves" : "no mouse, after 10 s"})`);
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar the page hears no press on, dragged the same way as the voice's own move and held short of
+  // where that move was going: the move is over there, and a line read meanwhile does not move the page
+  // under the held thumb once the move's 2 s are up; the page waits for the thumb to be let go.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      const heldAt = await page.evaluate(async (t) => {
+        window.__holdEnd = true; // the thumb is still held: no scrollend yet
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        const from = scrollY;
+        window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+        window.scrollTo({ top: scrollY + 1, behavior: "instant" }); // the thumb takes over, the same way, and stops
+        return scrollY;
+      }, spoken(5));
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "the thumb stopped the voice's move short of where it was going");
+      const here = await atLine(page);
+      await say(page, spoken(6)); // Golf read while the thumb is held
+      await page.waitForTimeout(2300); // past the voice's move's 2 s
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), heldAt, "a drag the voice's way held short: the line read meanwhile does not move the page under the thumb");
+      await page.evaluate(() => { window.__holdEnd = false; window.dispatchEvent(new Event("scrollend")); }); // let go
+      await goesOnFromHere(page, here, "a drag the voice's way held short");
+      ok("Follow my voice: a scrollbar the page hears no press on, dragged the voice's way and held short of where its move was going, is not moved by a line read meanwhile; it goes on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // Paragraphs: the next line read is on the same row, so the voice's move asks for no scroll at all. The
+  // line after it, on the next row, is brought at once, never only once 2 s are up.
+  {
+    const { context, page } = await start();
+    try {
+      await page.evaluate(() => {
+        const r = document.querySelector('input[name="layout"][value="paragraphs"]');
+        r.checked = true;
+        r.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const k = await page.evaluate((lines) => {
+        const top = (i) => [...document.querySelectorAll(".script [data-k]")].find((el) => el.textContent === lines[i]).getBoundingClientRect().top;
+        for (let i = 1; i + 2 < lines.length; i++) if (top(i) === top(i + 1) && top(i + 2) > top(i + 1)) return i;
+        return -1;
+      }, LINES);
+      assert.ok(k > 0, "in Paragraphs two lines share a row and the next starts a new one");
+      await readTo(page, k - 1); // the voice marks line k and brings its row to the reading line
+      await settle(page);
+      const before = await page.evaluate(() => scrollY);
+      await say(page, spoken(k)); // line k + 1, on the same row: nothing to scroll
+      await page.waitForTimeout(80);
+      await say(page, spoken(k + 1)); // line k + 2, on the next row
+      await marked(page, LINES[k + 2], "the line on the next row is the one being read");
+      await page.waitForTimeout(1200);
+      const early = await page.evaluate(() => scrollY);
+      await settle(page);
+      assert.ok(early > before, "the next row is on its way to the reading line well before 2 s");
+      assert.equal(early, await page.evaluate(() => scrollY), "the next row reached the reading line well before 2 s");
+      ok("Follow my voice: in Paragraphs, a line read on the same row asks for no scroll and the next row comes at once");
+    } finally { await context.close(); }
+  }
+
+  // A wheel turned up at the top scrolls nothing, then the mouse moves at once: the scroll by hand still
+  // lasts half a second after that wheel turn, so a line read in that moment does not move the page.
+  {
+    const { context, page } = await start();
+    try {
+      const top = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, -240);
+      await page.mouse.move(700, 520);
+      await say(page, spoken(0)); // the voice marks line 1, which would move the page
+      await page.waitForTimeout(250);
+      assert.equal(await page.evaluate(() => scrollY), top, "a mouse move right after the wheel turn does not end the scroll by hand");
+      await settle(page);
+      ok("Follow my voice: a mouse move right after a wheel turn at the top does not end the scroll by hand early");
+    } finally { await context.close(); }
+  }
+
+  // Reduced motion: the voice's own move is a jump, at the place before its scroll event comes. That jump is
+  // never taken for a scroll by hand, so the rest of the phrase still moves the page on.
+  {
+    const { context, page } = await start({ reducedMotion: "reduce" });
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(async ([one, two]) => {
+        window.__holdEnd = true; // the jump's scrollend comes late
+        document.addEventListener("scrollend", (e) => { if (window.__holdEnd) e.stopImmediatePropagation(); }, true);
+        const from = scrollY;
+        window.__speech.say(one, true); // Foxtrot heard, not finished: the page jumps to Golf
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+        for (let n = 0; n < 3; n++) await new Promise((r) => requestAnimationFrame(r)); // its scroll event has come
+        window.__speech.say(two, true); // the same phrase goes on through Golf before the jump's scrollend
+        window.__holdEnd = false;
+        window.dispatchEvent(new Event("scrollend"));
+      }, [spoken(5), `${spoken(5)} ${spoken(6)}`]);
+      await marked(page, LINES[7], "the rest of the phrase marks the line after Golf");
+      await settle(page);
+      assert.equal(await atLine(page), LINES[7], "with reduced motion the voice's jump is not a scroll by hand: the page goes on");
+      ok("Follow my voice: with reduced motion its own jump is never taken for a scroll by hand");
+    } finally { await context.close(); }
+  }
+
+  // Home or End on a Settings slider changes that setting, never scrolls the page: pressed during the voice's
+  // own move, the line being read still comes to the reading line.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await page.evaluate(() => { document.querySelector("#settings").showPopover(); document.querySelector("#line-height").focus(); });
+      await page.evaluate(async (t) => {
+        const from = scrollY;
+        window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
+        for (let n = 0; scrollY === from && n < 60; n++) await new Promise((r) => requestAnimationFrame(r));
+      }, spoken(5));
+      await page.keyboard.press("End"); // before that move ends
+      assert.equal(await page.locator("#line-height").inputValue(), "200", "End moved the slider to its end");
+      await settle(page);
+      await page.waitForTimeout(700);
+      await settle(page);
+      assert.deepEqual([await atLine(page), await cur(page)], [LINES[6], LINES[6]], "End on a slider during the voice's move: the line being read comes to the reading line");
+      ok("Follow my voice: Home or End on a Settings slider during the voice's own move changes the setting and still brings the line being read to the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A wheel turn up at the very top scrolls nothing, so no scroll end comes: half a second on, the page
+  // follows the voice again.
+  {
+    const { context, page } = await start();
+    try {
+      assert.equal(await page.evaluate(() => scrollY), 0, "the script opens at the top");
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(800);
+      assert.equal(await page.evaluate(() => scrollY), 0, "a wheel up at the top scrolls nothing");
+      await say(page, spoken(0));
+      await say(page, spoken(1));
+      await marked(page, LINES[2], "reading the first lines marks the third");
+      await settle(page);
+      assert.equal(await atLine(page), LINES[2], "a wheel turn that scrolled nothing does not stop the page following the voice");
+      ok("Follow my voice: a wheel turn that scrolls nothing (at the top) does not stop the page following the voice");
+    } finally { await context.close(); }
+  }
+
+  // A word heard in the same moment the scrollbar is let go (before the next frame): it already follows on
+  // from the line at the reading line, never from the place the phrase began.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4); // the voice is on line 5, Foxtrot
+      await settle(page);
+      await say(page, "foxtrot meadows bloom", true); // a phrase begun at the old place
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        const down = { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 };
+        root.dispatchEvent(new PointerEvent("pointerdown", down));
+        window.scrollBy(0, -3 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      const here = await atLine(page);
+      assert.ok(index(here) < 5, `the scrollbar went back up to an earlier line (${here})`);
+      await page.evaluate((t) => {
+        const root = document.documentElement;
+        root.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 }));
+        window.__speech.say(t, true); // the phrase goes on in the same moment
+      }, "foxtrot meadows bloom golf islands"); // from the old place, the next line
+      await settle(page);
+      assert.equal(await atLine(page), here, "a word heard as the scrollbar is let go does not pull the page back");
+      await say(page, "foxtrot meadows bloom golf islands"); // the phrase ends
+      await settle(page);
+      await goesOnFromHere(page, here, "words heard as the scrollbar is let go");
+      ok("Follow my voice: a word heard in the same moment the scrollbar is let go follows on from the line at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
+  // button down, the window losing focus or a wheel turn (also over Settings) lets go of it, and Follow my voice moves the
+  // page again.
+  const letGo = {
+    // A press on the script (already read, no link there), with no release or move heard either.
+    "a press on the script": (page) => page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 }))),
+    "a mouse move with no button down": (page) => page.mouse.move(700, 500),
+    "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
+    "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await settle(page); await page.waitForTimeout(700); },
+    // Settings scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
+    "a wheel turn over the open Settings": (page) => page.evaluate(() => {
+      const pop = document.querySelector("#settings");
+      pop.showPopover();
+      pop.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40, buttons: 0 }));
+      pop.hidePopover();
+    }),
+  };
+  for (const [how, release] of Object.entries(letGo)) {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        root.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 }));
+        window.scrollBy(0, 2 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      });
+      await settle(page);
+      await page.waitForTimeout(700); // held well past the half second a scroll by hand waits for its end
+      await release(page);
+      await page.waitForTimeout(200);
+      const here = await atLine(page);
+      await marked(page, here, `a press never let go, then ${how}: the line at the reading line is the one being read`);
+      await goesOnFromHere(page, here, `a press never let go, then ${how}`);
+    } finally { await context.close(); }
+  }
+  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Settings, lets it go)");
+
+  // A clicker (Page Up: the section before) while a phrase is still being heard.
+  {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 9); // the voice is on line 10, Kilo, the first of section 2
+      await say(page, "kilo volcanoes sleep", true);
+      await settle(page);
+      await page.keyboard.press("PageUp");
+      await settle(page);
+      const reached = await page.evaluate(() => {
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        const sec = document.querySelector(".section.active");
+        return [sec.dataset.i, Math.abs(sec.getBoundingClientRect().top - y) <= 4];
+      });
+      assert.deepEqual(reached, ["1", true], "Page Up brought section 1 to the reading line");
+      const before = await page.evaluate(() => scrollY);
+      await say(page, "kilo volcanoes sleep for", true);
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), before, "the clicker: the phrase heard before Page Up does not pull the page back");
+      await say(page, "kilo volcanoes sleep for");
+      await say(page, spoken(5)); // reading on from the top of section 1: Foxtrot
+      await marked(page, LINES[6], "the clicker: reading Foxtrot marks the line after it");
+      await settle(page);
+      assert.equal(await atLine(page), LINES[6], "the clicker: reading on from the section reached moves to its next line");
+      ok("Follow my voice: after Page Up on a clicker mid-phrase, the page is not pulled back; it goes on from the section reached");
+    } finally { await context.close(); }
+  }
+
+  // The voice's own move at the end of the script (the page may not scroll as far as asked): still the
+  // voice's, so the line it marked stays marked.
+  {
+    const { context, page } = await start();
+    try {
+      // No room under the script, so the page cannot scroll as far as the voice's move asks.
+      await page.evaluate(() => { document.querySelector(".script").style.paddingBottom = "0px"; });
+      await readTo(page, 18); // the voice is on the last line, Tango
+      await settle(page);
+      await page.waitForTimeout(300);
+      assert.ok(await page.evaluate(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1), "the page went as far down as it can");
+      assert.equal(await cur(page), LINES[19], "the end of the script: the voice's own move keeps the line it marked");
+      ok("Follow my voice: at the end of the script its own move is never taken for a scroll by hand");
+    } finally { await context.close(); }
+  }
+
+  return { checks, screenshots };
+}
