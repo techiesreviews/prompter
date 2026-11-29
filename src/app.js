@@ -2144,7 +2144,8 @@ function onVoiceResult(e) {
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
   const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
-  if (hold !== voiceHold) { voiceHold = hold; return; }
+  // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
+  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const { voice, line, link } = voiceStep(script.voiceLines, script.voice, results, { links: voiceLinkCandidates(), shownUrl: script.shownUrl });

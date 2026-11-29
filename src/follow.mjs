@@ -254,6 +254,16 @@ export function voiceHeld(hold, results, now, showing) {
 }
 
 /**
+ * A speech result event held back (voiceHeld): `voice` with none of its words followed. Once the speech
+ * service has finished every result, the wait after a hand scroll (voiceAt) ends there too, and only
+ * the results after these count, so the reader's first phrase after the hold is followed.
+ */
+export function voiceHeldStep(voice, results) {
+  if (!voice.waiting || results.some((r) => !r.isFinal)) return voice;
+  return { ...voice, waiting: false, from: Math.max(voice.from, results.length) };
+}
+
+/**
  * The hold as a new speech session starts, at `now` in ms. The session numbers its results from 0 again,
  * and the old session's unfinished result is gone: a phrase it left unfinished is taken as still spoken
  * now, so the next VOICE_PAUSE_MS of this session are held too. A finished phrase keeps its own time.
