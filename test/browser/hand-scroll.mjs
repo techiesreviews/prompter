@@ -627,9 +627,28 @@ export async function run({ browser, base, out }) {
       await page.waitForFunction(() => CSS.highlights.get("said")?.size > 0);
       assert.equal(await said(), words.slice(0, 5).join(" "), "the words heard so far (interim too) are marked, exactly up to the last one");
 
+      // Text only draws the script again: the words marked heard come back, on the same line, both ways.
+      const show = (value) => page.evaluate((v) => {
+        const input = document.querySelector(`input[name="show"][value="${v}"]`);
+        input.checked = true;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value);
+      await show("text");
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.textOnly), "on");
+      assert.deepEqual([await said(), await cur(page)], [words.slice(0, 5).join(" "), long], "Text only on: the same words marked heard, the same line being read");
+      await show("all");
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.textOnly), undefined);
+      assert.deepEqual([await said(), await cur(page)], [words.slice(0, 5).join(" "), long], "Text only off: the same words marked heard, the same line being read");
+
       const before = await page.evaluate(() => scrollY);
       const n = words.length - 4; // the next word to say is on one of the line's last rows
       await say(page, words.slice(0, n).join(" ").toLowerCase());
+      // A setting changed while the voice's own move goes on: the move still ends at the row of the next word.
+      await page.evaluate(() => {
+        const range = document.querySelector("#line-height");
+        range.value = "190";
+        range.dispatchEvent(new Event("input", { bubbles: true }));
+      });
       await page.waitForFunction((w) => [...(CSS.highlights.get("said") ?? [])].map((r) => r.toString()).join("").endsWith(w), words[n - 1], { timeout: 3000 })
         .catch(() => {}); // the assertion below says what was marked instead
       await settle(page);
@@ -640,17 +659,59 @@ export async function run({ browser, base, out }) {
       assert.equal(await cur(page), long, "still the same line being read");
       await shot(page, "word-by-word");
 
-      // Within a line the page never goes back: an interim guess with fewer words leaves it where it is.
-      const there = await page.evaluate(() => scrollY);
-      await say(page, words[n].toLowerCase(), true);
+      // Within a line the page never goes back: the speech service guesses three words (the next word to say
+      // is then on the last row, so the page moves on), and its final result keeps only the first of them.
+      const row = await page.evaluate(() => scrollY);
+      await say(page, words.slice(n, n + 3).join(" ").toLowerCase(), true);
       await settle(page);
-      assert.ok((await page.evaluate(() => scrollY)) >= there, "a word on the same row never pulls the page back");
+      const there = await page.evaluate(() => scrollY);
+      assert.ok(there > row, "the guess moved the page on to the row of the next word");
+      await say(page, words[n].toLowerCase());
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), there, "the final result with fewer words never pulls the page back");
+      assert.match(await said(), new RegExp(`${words[n]}$`), "the words heard are marked up to the last word of the final result");
+      assert.equal(await cur(page), long, "still the same line being read");
 
       // Turning Follow my voice off clears the marks (the control bar has hidden itself while reading).
       await page.evaluate(() => document.querySelector("#settings .voice").click());
       assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "false");
       assert.equal(await said(), "", "with Follow my voice off, no word is marked heard");
-      ok("Follow my voice: the words heard are marked exactly, and a long line moves up a row at a time as it is read");
+      ok("Follow my voice: the words heard are marked exactly (also after Text only draws the script again), and a long line moves up a row at a time as it is read, never back");
+    } finally { await context.close(); }
+  }
+
+  // The words heard are marked from the start of their paragraph: the lines of a paragraph follow each other.
+  {
+    const script = "### **INTRO · 00:00**\n\nAlpha rivers cross the valley.\nBravo winds carry the seeds.\n\nCharlie stones hold the bridge.\n";
+    const { context, page } = await start({ script, sections: 1 });
+    try {
+      const said = () => page.evaluate(() => [...(CSS.highlights.get("said") ?? [])].map((r) => r.toString()).join("|").trim());
+      await say(page, "alpha rivers cross the valley");
+      await marked(page, "Bravo winds carry the seeds.", "the paragraph's second line is the one being read");
+      assert.equal(await said(), "Alpha rivers cross the valley.", "the first line of the paragraph, read whole, is marked heard");
+      await say(page, "bravo winds carry the seeds");
+      await marked(page, "Charlie stones hold the bridge.", "the next paragraph's line is the one being read");
+      assert.equal(await said(), "", "a new paragraph starts with nothing marked heard");
+      ok("Follow my voice: the words heard are marked from the start of their paragraph, and a new paragraph starts clean");
+    } finally { await context.close(); }
+  }
+
+  // TOOLS-493 (Lex, 2026-11-27: "It also sometimes jumps to different sections"): two sections share a phrase.
+  // Three words of it are not enough to jump into the other section while reading; four in a row are.
+  {
+    const script = "### **INTRO · 00:00**\n\nLogin security keeps sites safe.\n\nTurn it on today.\n\nPricing comes next after this.\n\n"
+      + "### **PART TWO · 01:00**\n\nPlans start small.\n\nLogin security keeps costs low.\n";
+    const { context, page } = await start({ script, sections: 2 });
+    try {
+      await say(page, "login security keeps sites safe");
+      await say(page, "turn it on today");
+      await marked(page, "Pricing comes next after this.", "reading the first lines marks the last one of the section");
+      await say(page, "login security keeps");
+      await page.waitForTimeout(300);
+      assert.equal(await cur(page), "Pricing comes next after this.", "three words the next section shares do not pull the line there");
+      await say(page, "costs");
+      await marked(page, "Login security keeps costs low.", "the fourth word in a row does");
+      ok("Follow my voice: a phrase two sections share takes four words in a row to jump into the other section");
     } finally { await context.close(); }
   }
 
