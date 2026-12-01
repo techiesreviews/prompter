@@ -1498,6 +1498,20 @@ export async function run({ browser, base, mode, out }) {
     await obsUntil(() => !obs.record.active, "it stops");
     ok("the demo records under prompter-demo/");
 
+    // Lex's script files are all called prompter.md: that file name names no video, so the takes go under
+    // the script's first part, never a `prompter/` folder every video would share.
+    await pp.goto(base);
+    await pp.locator(".file-input").setInputFiles({ name: "prompter.md", mimeType: "text/markdown", buffer: Buffer.from(SCRIPT) });
+    await pp.locator(".section").first().waitFor();
+    await toSection(pp, 2);
+    await tagIs(pp, "S2 · T1"); // the same scenes as the untitled script above: its take 1 shows, R records take 2
+    await pp.keyboard.press("r");
+    await obsUntil(() => obs.record.active, "OBS records the file's take");
+    assert.equal(obs.record.path, "D:\\Stream\\first-part\\02-second-part\\scene-02-second-part-take-02.mkv", "prompter.md: the first part's folder");
+    await pp.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "it stops");
+    ok("a script opened from a file called prompter.md records under its first part (first-part/), never prompter/");
+
     // TOOLS-499: the script the person's agent shows with the video's title records under that title, as
     // Lex's scripts (no # title line, every file named prompter.md) come to the Prompter.
     if (mode === "wrangler") {
