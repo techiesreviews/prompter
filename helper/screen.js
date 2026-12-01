@@ -35,7 +35,7 @@ export function screenArea(area) {
 /** The size of the plain window that opens when no other screen is known. */
 export const PLAIN_WINDOW = { width: 1400, height: 900 };
 
-export function startHelper(chrome) {
+export function startHelper(chrome, now = () => Date.now()) {
   const store = chrome.storage.session;
   const waitingUrl = chrome.runtime.getURL("waiting.html");
   const keyOf = (tabId) => `screen:${tabId}`;
@@ -88,13 +88,17 @@ export function startHelper(chrome) {
     },
   };
 
-  // One ask at a time, so two quick asks never open two windows or two tabs for one page.
+  // One ask at a time, so two quick asks never open two windows or two tabs for one page. An ask whose
+  // turn comes after the Prompter stopped waiting for it (`until`, the same computer's clock) is not
+  // carried out: the Prompter has said Missed, and the screen stays where it was.
   let queue = Promise.resolve();
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
     if (!sender.tab || sender.frameId !== 0 || !prompterSite(origin) || !m || !Object.hasOwn(asks, m.type)) return false;
     const from = { tabId: sender.tab.id, windowId: sender.tab.windowId };
-    const run = () => asks[m.type](from, m).then(reply, () => reply({ ok: false, error: "could not switch" }));
+    const late = () => typeof m.until === "number" && now() > m.until;
+    const run = () => (late() ? Promise.resolve({ ok: false, error: "too late" }) : asks[m.type](from, m))
+      .then(reply, () => reply({ ok: false, error: "could not switch" }));
     queue = queue.then(run, run);
     return true; // answers later
   });

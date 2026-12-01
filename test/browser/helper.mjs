@@ -130,34 +130,56 @@ export async function run({ browser, base, out }) {
     assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "no page loaded again (the Playground keeps its state)");
     ok("scrolling back brings the earlier tab back; no page loads again");
 
-    // A switch that gets no answer: the words keep scrolling, nothing pops up, the screen stays where it
-    // was, and the strip says Missed with Open.
+    // A switch that gets no answer in time (the helper's answer held back past HELPER_ASK_MS, then let
+    // through): the words keep scrolling, nothing pops up, the strip says Missed with Open, and the
+    // screen stays where it was, also once the late ask reaches the helper.
     await P.evaluate(() => {
       const real = window.postMessage.bind(window);
-      window.postMessage = (m, target) => { if (window.__dropShows && m?.type === "show") return; real(m, target); };
-      window.__dropShows = true;
+      window.__shows = [];
+      window.postMessage = (m, target) => {
+        if (m?.type !== "show") return real(m, target);
+        window.__shows.push(m.url);
+        if (window.__holdShows) setTimeout(() => real(m, target), 5600);
+        else real(m, target);
+      };
+      window.__holdShows = true;
     });
     await scrollTo(1);
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 8000 });
-    assert.deepEqual(await front(), ["/plain"], "the screen stays where it was");
     assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
     assert.equal(await P.locator(".next-up .redo").textContent(), "Open");
     await shot(P, "missed");
+    await P.waitForTimeout(1500); // the held ask reaches the helper now, too late
+    assert.deepEqual(await front(), ["/plain"], "the screen stays where it was");
     const prepOpen = async () => {
       await (await dock(".prep-btn")).click();
       await P.locator(".prep[open]").waitFor();
       const states = await prepStates();
+      const go = await P.locator(".prep-go").textContent();
       await P.keyboard.press("Escape");
       await P.locator(".prep:not([open])").waitFor({ state: "attached" });
-      return states;
+      return [states, go];
     };
-    assert.deepEqual(await prepOpen(), ["ready", "didn’t open", "ready"], "Before recording says the page that failed didn’t open");
-    await P.evaluate(() => { window.__dropShows = false; });
+    assert.deepEqual(await prepOpen(), [["ready", "didn’t open", "ready"], "Open the page"], "Before recording says the page that failed didn’t open, and its run tries it again");
+    await P.evaluate(() => { window.__holdShows = false; });
     await P.locator(".next-up .redo").click();
     await shows("/play", "its Open button");
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
-    assert.deepEqual(await prepOpen(), ["ready", "ready", "ready"], "shown again, it is ready");
-    ok("a switch that fails: the screen stays, nothing pops up, the strip says Missed (Before recording: didn’t open) and its Open button shows the page");
+    assert.deepEqual(await prepOpen(), [["ready", "ready", "ready"], "Done"], "shown again, it is ready");
+    ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed (Before recording: didn’t open, Open the page) and its Open button shows the page");
+    // After a missed switch the main screen's page is not taken for granted: scrolled back, the page
+    // before is sent again.
+    await P.evaluate(() => { window.__holdShows = true; });
+    await scrollTo(2);
+    await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 8000 });
+    await P.evaluate(() => { window.__holdShows = false; window.__shows = []; });
+    await scrollTo(1);
+    // The main screen still shows it (the late ask was skipped), so the ask itself is what shows.
+    await P.waitForFunction(() => window.__shows.length > 0, null, { timeout: 3000 }).catch(() => {});
+    assert.deepEqual(await P.evaluate(() => window.__shows), [`${host}/play`], "the page before is asked for again");
+    await shows("/play", "scrolled back after a missed switch");
+    assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
+    ok("after a missed switch, scrolling back sends the earlier page again");
 
     // The main screen closed by hand: the button says Connect again, and a page that comes by itself is Missed.
     await Promise.all(screenTabs().map((p) => p.close()));
@@ -166,6 +188,19 @@ export async function run({ browser, base, out }) {
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
     assert.equal(screenTabs().length, 0, "nothing opens by itself");
     ok("the helper's window closed by hand: Connect main screen again, and pages say Missed until connected");
+
+    // A Connect the helper does not answer: the button still says Connect, nothing pops up, no window.
+    await P.evaluate(() => {
+      const real = window.postMessage;
+      window.postMessage = (m, target) => { if (m?.type !== "open-screen") real(m, target); };
+    });
+    await (await dock(".settings-btn")).click();
+    await P.locator("#settings .screen").click();
+    await P.waitForTimeout(6000);
+    assert.equal(await P.locator("#settings .screen").getAttribute("data-on"), "false", "still Connect main screen");
+    assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
+    assert.equal(screenTabs().length, 0, "no window");
+    ok("a Connect the helper does not answer leaves the button at Connect, with nothing popping up");
     assert.deepEqual(errors, [], "no page errors");
   } finally {
     await ctx.close();

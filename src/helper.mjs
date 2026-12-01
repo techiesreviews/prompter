@@ -27,9 +27,11 @@ export const HELPER_ASKS = { open: "open-screen", show: "show", wait: "wait" };
  * The page's side of the link. `post(message)` sends to the helper (window.postMessage in this tab);
  * `receive(data)` takes every message the tab hears and keeps only the helper's. `onChange` hears when
  * the helper says it is here, `onScreen(open)` when its window went (closed by hand). `ask` answers
- * `{ ok, … }`, or `{ ok: false, error }` with no helper or no answer within HELPER_ASK_MS.
+ * `{ ok, … }`, or `{ ok: false, error }` with no helper or no answer within HELPER_ASK_MS. Each ask
+ * carries `until`, when the page stops waiting for it (`now()` plus HELPER_ASK_MS, the same computer's
+ * clock), and the helper skips an ask whose turn comes after that, so a page given up on never shows late.
  */
-export function helperLink({ post, clock = globalThis, onChange = () => {}, onScreen = () => {} }) {
+export function helperLink({ post, clock = globalThis, now = () => Date.now(), onChange = () => {}, onScreen = () => {} }) {
   let id = 0;
   const waiting = new Map();
   const link = {
@@ -61,7 +63,7 @@ export function helperLink({ post, clock = globalThis, onChange = () => {}, onSc
           resolve(answer);
         };
         waiting.set(n, done);
-        post({ ...fields, [HELPER_TAG]: "page", type, id: n });
+        post({ ...fields, [HELPER_TAG]: "page", type, id: n, until: now() + HELPER_ASK_MS });
       });
     },
   };
