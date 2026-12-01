@@ -161,8 +161,15 @@ export async function run({ browser, base, out }) {
 
     await record(page, obs);
     await filesAre(page, [file(1), file(2)], "the new take carries the star: the old favourite loses its 0- at once; the new one waits for its file");
+    // Settings never names a file that has lost the mark: no file is named until the new one gets it.
+    await settings(page);
+    assert.deepEqual(await row(page), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "the old favourite's name gone");
+    await closeSettings(page);
     await stop(page, obs);
     await filesAre(page, [file(2, "0-"), file(1)], "the new take gets it once done");
+    await settings(page);
+    assert.match((await row(page)).note, new RegExp(`Last renamed: ${file(2, "0-").replace(/\./g, "\\.")}\\.$`), "then Settings names the new one");
+    await closeSettings(page);
     // Take 1 starred again: the mark moves back.
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
@@ -273,6 +280,13 @@ export async function run({ browser, base, out }) {
     await until(wp, () => document.querySelector(".obs-mark-fix").hidden);
     assert.deepEqual(await row(wp), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "the right folder picked");
     ok("a folder picked that is not the one OBS records to is flagged at once, naming OBS's folder, with Pick folder; the right one clears it");
+    // OBS's folder is forgotten when the link is turned off: back on with OBS gone, the line names no old folder.
+    await wp.locator(".big-toggle.obs").click();
+    await obs6.stop();
+    await wp.locator(".big-toggle.obs").click();
+    await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
+    assert.doesNotMatch((await row(wp)).note, /Check the folder|D:\\Stream/, "nothing judged against the old folder");
+    ok("OBS's folder is forgotten when the link is turned off; back on without OBS, Settings names no old folder");
   } finally {
     await wrong.close();
     await obs6.stop();

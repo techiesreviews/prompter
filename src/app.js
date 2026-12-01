@@ -171,7 +171,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     store.del(LAST_SAVED_KEY);
     store.del(STORED.lastName);
     const kept = store.set(LAST_KEY, text);
-    notKept = kept ? null : rememberedTitle(text);
+    notKept = kept ? null : firstPart(text); // named as Continue names a remembered script
     if (kept) {
       store.set(LAST_SAVED_KEY, script.saved || "");
       if (script.name) store.set(STORED.lastName, script.name); // the takes' folder stays the same on Continue
@@ -212,9 +212,6 @@ function openDemo() {
   return openScript(DEMO_SCRIPT, { fromLink: true, remember: false, name: DEMO_NAME });
 }
 
-// A remembered script is named by its first part (firstPart in src/core.mjs), so the reader knows which one it is.
-const rememberedTitle = (text) => firstPart(text);
-
 /** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
 function showStart() {
   stopTake();
@@ -232,7 +229,7 @@ function showStart() {
   hideHint();
   setStatus("");
   if (location.hash) history.replaceState(null, "", plainAddress());
-  const title = rememberedTitle(store.get(LAST_KEY));
+  const title = firstPart(store.get(LAST_KEY)); // a remembered script is named by its first part
   const saved = savedDate(store.get(LAST_SAVED_KEY));
   continueBtn.hidden = !title;
   continueTitle.textContent = `Continue: ${title}`;
@@ -1113,6 +1110,7 @@ function drawRecord() {
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
   if (was !== state) {
     if (state === "on") askObsDir();
+    if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
     if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
       obsTold = state;
@@ -1401,7 +1399,7 @@ const canMark = typeof window.showDirectoryPicker === "function" && typeof FileS
 let markHandle = null; // the folder picked (kept across visits)
 let markDir = null; // the same, once the browser lets this visit use it
 let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
-let markLast = ""; // the file last given the 0- this visit, shown in Settings as the sign it worked
+let markLast = null; // { file, project }: the file last given the 0- this visit, shown in Settings as the sign it worked
 let markQueue = Promise.resolve(); // one rename after another
 let markTimer = 0;
 const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
@@ -1423,11 +1421,14 @@ function markStore(mode, work) {
 const markSaved = () => markStore("readonly", (s) => s.get(MARK_KEY)).catch(() => null);
 const markKeep = (handle) => markStore("readwrite", (s) => (handle ? s.put(handle, MARK_KEY) : s.delete(MARK_KEY))).catch(() => null);
 
-// The folder OBS records to (GetRecordDirectory), asked each time the link connects; null when not known.
+// The folder OBS records to (GetRecordDirectory), asked each time the link connects and Settings opens;
+// null when not known (also once the link is off). Only the latest ask's answer counts.
 let obsDir = null;
+let obsDirAsk = 0;
 async function askObsDir() {
+  const ask = ++obsDirAsk;
   const dir = await obs.recordDir();
-  if (obs.state !== "on" || dir === obsDir) return;
+  if (ask !== obsDirAsk || obs.state !== "on" || dir === obsDir) return;
   obsDir = dir;
   drawMark();
 }
@@ -1437,9 +1438,9 @@ function drawMark() {
   if (!obs.on) return;
   const project = projectHere();
   // Named after its first part (TOOLS-499) when it has no # title, no file name and no title from its agent.
-  const unnamed = !isEmpty() && !scriptTitle(scripts.now.text) && !scriptName(scripts.now.name);
+  const unnamed = !isEmpty() && !scriptTitle(scripts.now.text) && !videoName(scripts.now.name);
   const place = obsDir ? takesPlace(obsDir, project) : `${project}/`;
-  markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>${unnamed ? " (add a # title line to name it)" : ""}.`;
+  markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>${unnamed ? " (named after its first part; add a # title line to rename it)" : ""}.`;
   const on = prefs.read("bestMark");
   markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); input.disabled = !canMark; });
   // OBS's own folder, named so the right one is picked (TOOLS-500: picking the project's or a scene's folder finds no takes).
@@ -1451,7 +1452,7 @@ function drawMark() {
   else if (on && markDir && wrongFolder(obsDir, markDir.name)) { says = `<b>Check the folder:</b> OBS records to “${esc(obsDir)}”, not “${esc(markDir.name)}”. Pick “${esc(dirName(obsDir))}”.`; fix = "Pick folder"; }
   else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
   else if (on && markTrouble) { says = `<b>0- mark off:</b> no folder. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
-  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.${markLast ? ` Last renamed: <b>${esc(markLast)}</b>.` : ""}`;
+  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.${markLast?.project === project ? ` Last renamed: <b>${esc(markLast.file)}</b>.` : ""}`;
   markSays.innerHTML = says;
   markFix.hidden = !fix;
   markFix.textContent = fix;
@@ -1501,7 +1502,10 @@ function markScene(project, scene) {
         if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
         try {
           await (await folder.getFileHandle(move.from)).move(move.to);
-          if (move.to.startsWith(BEST_MARK)) { markLast = move.to; drawMark(); }
+          // Settings names the file just marked, and never one that has lost the mark since.
+          if (move.to.startsWith(BEST_MARK)) markLast = { file: move.to, project };
+          else if (markLast?.file === move.from && markLast.project === project) markLast = null;
+          drawMark();
         } catch (error) {
           if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
           failed = true; // a file still open (a player, OBS): tried again later
@@ -1563,7 +1567,7 @@ function markUsable(handle) {
   markHandle = handle;
   markDir = handle;
   markTrouble = "";
-  markLast = "";
+  markLast = null;
   drawMark();
   markAll();
 }
@@ -1591,7 +1595,7 @@ function markOff() {
   prefs.save("bestMark", false);
   markHandle = markDir = null;
   markTrouble = "";
-  markLast = "";
+  markLast = null;
   settling.clear();
   markAgain.clear();
   clearTimeout(markTimer);
@@ -3093,6 +3097,7 @@ recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter"
 $("#settings").addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
+  if (obs.state === "on") askObsDir(); // OBS's folder may have changed in OBS meanwhile
   showWidth(); // a backstop: where a step sits may have changed while Settings was shut
 });
 main.addEventListener("click", (e) => {
