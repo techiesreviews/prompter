@@ -1510,7 +1510,9 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(obs.record.path, "D:\\Stream\\first-part\\02-second-part\\scene-02-second-part-take-02.mkv", "prompter.md: the first part's folder");
     await pp.keyboard.press("r");
     await obsUntil(() => !obs.record.active, "it stops");
-    ok("a script opened from a file called prompter.md records under its first part (first-part/), never prompter/");
+    // Settings says where, and why there: the folder is named after the first part.
+    await until(pp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to D:\\Stream\\first-part\\ (named after its first part; add a # title line to rename it).");
+    ok("a script opened from a file called prompter.md records under its first part (first-part/), never prompter/, and Settings says it is named after its first part");
 
     // TOOLS-499: the script the person's agent shows with the video's title records under that title, as
     // Lex's scripts (no # title line, every file named prompter.md) come to the Prompter.
@@ -1527,7 +1529,21 @@ export async function run({ browser, base, mode, out }) {
       assert.equal(obs.record.path, "D:\\Stream\\black-friday-hosting-stack\\02-second-part\\scene-02-second-part-take-01.mkv", "the video's title names the folder");
       await pp.keyboard.press("r");
       await obsUntil(() => !obs.record.active, "it stops");
+      assert.equal(await pp.evaluate(() => document.querySelector(".obs-mark-folder").textContent), "Takes save to D:\\Stream\\black-friday-hosting-stack\\.", "named: no hint");
       ok("show_script with the video's title: its takes record under black-friday-hosting-stack/, and the address keeps the title (&n=)");
+
+      // The same script opened later from Lex's prompter.md file keeps the title its agent gave.
+      await pp.goto(base);
+      await pp.locator(".file-input").setInputFiles({ name: "prompter.md", mimeType: "text/markdown", buffer: Buffer.from(SCRIPT) });
+      await pp.locator(".section").first().waitFor();
+      await toSection(pp, 2);
+      await tagIs(pp, "S2 · T1");
+      await pp.keyboard.press("r");
+      await obsUntil(() => obs.record.active, "OBS records the file's take");
+      assert.equal(obs.record.path, "D:\\Stream\\black-friday-hosting-stack\\02-second-part\\scene-02-second-part-take-02.mkv", "prompter.md never replaces the agent's title");
+      await pp.keyboard.press("r");
+      await obsUntil(() => !obs.record.active, "it stops");
+      ok("the same script opened later from a file called prompter.md keeps the title its agent gave (black-friday-hosting-stack/, take 2)");
     }
   } finally {
     await project.close();
