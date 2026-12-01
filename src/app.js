@@ -53,7 +53,7 @@ const continueBtn = $(".continue");
 const continueTitle = $(".continue-title");
 const continueSaved = $(".continue-saved");
 const saveNote = $(".save-note");
-const widthInputs = document.querySelectorAll('input[name="width"]');
+const widthSteps = document.querySelectorAll("[data-width-step]");
 const layoutInputs = document.querySelectorAll('input[name="layout"]');
 const showInputs = document.querySelectorAll('input[name="show"]');
 const toastEl = $(".toast");
@@ -371,7 +371,7 @@ function hiddenMarks(hidden, i) {
   return open + close;
 }
 
-// Follow my voice marks the words already heard in the line being read (CSS ::highlight(said), muted), from
+// Follow my voice marks the words already heard in the line being read (CSS ::highlight(said), faded like read lines), from
 // the start of its paragraph or point, so the next word to say stands out. Marking draws no new elements;
 // where the browser has no CSS highlights, nothing is marked. `voiceWord` is the next word to hear in the
 // line marked as being read (its place in the line's speechWords).
@@ -2232,11 +2232,34 @@ function setSize(px) {
 }
 const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size"), 10);
 
-function setWidth(name) {
-  const w = prefs.save("width", name);
-  root.dataset.width = w;
-  widthInputs.forEach((input) => { input.checked = input.value === w; });
+// Width (TOOLS-512): a share of the screen from the slider, or one of the three steps, kept as its word so a
+// saved step means what it always did on any screen. The slider shows where a step sits on this window, and
+// a step's button lights up when the width is that step or the slider sits on its value.
+let width = prefs.read("width");
+function showWidth() {
+  const screen = root.clientWidth;
+  const at = widthPercent(width, screen);
+  showWidthShare(at);
+  widthSteps.forEach((btn) => {
+    const step = btn.dataset.widthStep;
+    btn.setAttribute("aria-pressed", String(width === step || (typeof width === "number" && widthPercent(step, screen) === width)));
+  });
 }
+function setWidth(value, keep = true) {
+  const set = () => {
+    width = prefs.save("width", value);
+    if (typeof width === "number") {
+      root.dataset.width = "share";
+      root.style.setProperty("--share", width + "%");
+    } else {
+      root.dataset.width = width;
+      root.style.removeProperty("--share");
+    }
+    showWidth();
+  };
+  if (keep) keepPlace(set); else set();
+}
+const showWidthShare = rangeField($(".width-field"), (v) => setWidth(v));
 
 // The rows an element of the script sits on, top to bottom. A line inside a paragraph is an inline
 // span: its boxes are as tall as the letters, while its row is as tall as the line height (the
@@ -2770,7 +2793,7 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
+window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
@@ -2823,7 +2846,7 @@ autoBtn.addEventListener("click", toggleAuto);
 voiceBtn.addEventListener("click", toggleVoice);
 $(".prev").addEventListener("click", () => goSection(-1));
 $(".next").addEventListener("click", () => goSection(1));
-widthInputs.forEach((input) => input.addEventListener("change", () => setWidth(input.value)));
+widthSteps.forEach((btn) => btn.addEventListener("click", () => setWidth(btn.dataset.widthStep)));
 layoutInputs.forEach((input) => input.addEventListener("change", () => setLayout(input.value)));
 showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly(input.value === "text")));
 markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
@@ -2964,7 +2987,7 @@ voiceBtn.hidden = !Recognition;
 setLine(prefs.read("line"));
 setSpeed(speed);
 setSize(prefs.read("size"));
-setWidth(prefs.read("width"));
+setWidth(width, false);
 setLineHeight(prefs.read("lineHeight"), false);
 setParaSpace(prefs.read("paraSpace"), false);
 setLayout(prefs.read("layout"), false);

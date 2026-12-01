@@ -13,9 +13,10 @@
      The page is the indigo night colour; surfaces get lighter as they stack;
      the bright orange is for actions. Every text colour meets WCAG AA (4.5:1)
      on the backgrounds it is used on, and white on orange only at 19px bold
-     (large text, 3:1; smaller labels on orange are dark); test/contrast.test.mjs checks the pairs. The one
-     deliberate exception: text above the reading line has been read and is
-     faded almost into the page (--read-veil). */
+     (large text, 3:1; smaller labels on orange are dark); test/contrast.test.mjs checks the pairs. Two
+     deliberate exceptions: text above the reading line has been read and is
+     faded almost into the page (--read-veil), and the words already said in
+     the line being read fade just as far (--said, TOOLS-512). */
   :root {
     --size: 52px;
     --col: 960px;
@@ -46,6 +47,7 @@
     --rec-focus: oklch(51% 0.11 282);   /* keyboard focus on the record pieces: a fill (no ring), 3:1 on the page and the rail */
     --strip-focus: oklch(54% 0.11 282); /* the keyboard in Text only's strip: a fill (no ring), 3:1 on the page and the phone card, where --rec-focus has only 2.8:1 */
     --read-veil: oklch(16% 0.06 282 / 0.86); /* the page colour over read text: ~14% of it shows */
+    --said: oklch(30% 0.045 282);       /* words already said in the line being read: white under the read veil, #2d2b44, 1.4:1 */
     --lift: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* --shadow without its 1px top highlight: no edge line */
     --shadow: var(--lift), inset 0 1px 0 oklch(97.5% 0.012 282 / 0.07);
     --radius: 10px;
@@ -58,6 +60,13 @@
   }
   :root[data-width="narrow"] { --col: 600px; --col-room: 600px; }
   :root[data-width="full"] { --col: none; --col-room: 100%; }
+  /* A share of the screen from the Width slider (app.js sets --share): 100% leaves 16px room each side
+     (more where a phone's notch or the rail's strip needs it), so the column never scrolls sideways. */
+  :root[data-width="share"] {
+    --side: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    --col: min(var(--share), 100% - 2 * var(--side)); --col-room: var(--col);
+  }
+  :root[data-width="share"] .script { padding-inline: var(--side); }
   /* Rows of one paragraph a quarter of the text size apart; paragraphs by the paragraph spacing. */
   :root { --row-gap: calc(var(--size) * 0.25); --para-space: calc(var(--size) * var(--para)); }
 
@@ -200,8 +209,9 @@
   .bullet::before { content: "•"; position: absolute; inset-inline-start: 0; color: var(--accent); }
   /* Follow my voice: the line being read is pure white; the rest stays white too. */
   .script .cur { color: var(--text-now); }
-  /* The words already heard in it (and before it in its paragraph) are muted, so the next word to say stands out. */
-  ::highlight(said) { color: var(--muted); }
+  /* The words already heard in it (and before it in its paragraph) fade like the lines already read, so the
+     next word to say stands out (TOOLS-512: Lex's pick C, below AA on purpose, test/contrast.test.mjs). */
+  ::highlight(said) { color: var(--said); }
 
   /* Links stay quiet while reading. The top row (every link of the section,
      numbered for keys 1–9) and the marker of a link on its own line are small
@@ -486,6 +496,12 @@
   .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
   .seg label:has(input:checked) { color: var(--text); background: var(--chip); }
   .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Width's steps are buttons that light up when the slider sits on their value (TOOLS-512). */
+  .seg button { display: grid; place-items: center; min-block-size: 36px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  @media (pointer: coarse) { .seg button { min-block-size: 44px; } }
+  .seg button[aria-pressed="true"] { color: var(--text); background: var(--chip); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .width-steps { margin-block-start: 6px; }
 
   /* Dialogs: paste */
   .dialog { inline-size: min(720px, 94vw); max-block-size: 90dvh; color: var(--text); background: var(--panel); border: 0; border-radius: 16px; padding: 18px 22px; box-shadow: var(--shadow); }
@@ -732,6 +748,7 @@
   }
   @media (pointer: coarse) { /* after the narrow-screen padding: on phones the words start clear of the rail's 44px strip, the column still centred */
     :where(:root:has(.rec-rail:not([hidden]))) .script { padding-inline: max(5vw, 52px); }
+    :root[data-width="share"]:has(.rec-rail:not([hidden])) { --side: max(52px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); }
   }
   @media (max-width: 760px) {
     .dock-wrap { padding-inline: 8px; }
@@ -871,14 +888,18 @@
     <input class="para-space" id="para-space" type="range" min="0" max="200" step="5" value="200">
     <label class="range-value"><input class="para-space-val" type="number" min="0" max="200" inputmode="numeric" value="200" aria-label="Paragraph spacing in percent of the text size"><span aria-hidden="true">%</span></label>
   </div>
-  <fieldset class="setting width">
-    <legend>Width</legend>
-    <div class="seg">
-      <label><input type="radio" name="width" value="narrow">Narrow</label>
-      <label><input type="radio" name="width" value="medium">Medium</label>
-      <label><input type="radio" name="width" value="full">Full</label>
+  <div class="setting width-row">
+    <div class="range-field width-field">
+      <label for="width">Width</label>
+      <input class="width" id="width" type="range" min="20" max="100" step="1" value="70">
+      <label class="range-value"><input class="width-val" type="number" min="20" max="100" inputmode="numeric" value="70" aria-label="Width in percent of the screen"><span aria-hidden="true">%</span></label>
     </div>
-  </fieldset>
+    <div class="seg width-steps" role="group" aria-label="Width steps">
+      <button type="button" data-width-step="narrow" aria-pressed="false">Narrow</button>
+      <button type="button" data-width-step="medium" aria-pressed="false">Medium</button>
+      <button type="button" data-width-step="full" aria-pressed="false">Full</button>
+    </div>
+  </div>
   <fieldset class="setting layout">
     <legend>Layout</legend>
     <div class="seg">
