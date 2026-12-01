@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, classify, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
+import { check, classify, scriptTitle, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
 
 // The parser from the original single-file prompter, kept to prove compatibility.
 function legacyParse(md) {
@@ -468,4 +468,15 @@ test("lineJoins: a new row only after a closing mark, in any script; no space af
   assert.deepEqual(rows(["Read https://example.com/a", "the plugin page: https://wp.org/x.", "end"]), [false, true], "a line ending in a link's words joins the next unless a mark closes it");
   assert.deepEqual(lineJoins(["今日は", "コーヒー", "Hello", "end"]).map((j) => j.space), ["", "", " "], "no space after a Chinese or Japanese line, a space after any other");
   assert.deepEqual(lineJoins(["今日は。", "end"]), [{ row: true, space: "" }]);
+});
+
+test("a script's title is its # line above the first section", () => {
+  assert.equal(scriptTitle("# Melapress Black Friday\n\n### **INTRO**\nHello."), "Melapress Black Friday");
+  assert.equal(scriptTitle("Notes first\n#  **Draw on screen** in LexTop  \n## 1 · Hook\nHi"), "Draw on screen in LexTop");
+  assert.equal(scriptTitle("### **INTRO**\n# Not a title\nHello."), "", "a # line inside a section is no title");
+  assert.equal(scriptTitle("### **PREP**\nCheck the mic."), "", "no title line");
+  assert.equal(scriptTitle("#hashtag\n### A"), "", "a hashtag is no title");
+  assert.equal(scriptTitle(""), "");
+  assert.equal(scriptTitle(null), "");
+  assert.equal(scriptTitle("# Old\n<!--SCRIPT-START-->\n# New\n### A"), "New", "the script between the markers");
 });

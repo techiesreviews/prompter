@@ -31,13 +31,14 @@ const LIVE_KEYS = {
   voiceOk: "prompter-voice-ok",
   textOnly: "prompter-text-only",
   obs: "prompter-obs",
+  bestMark: "prompter-best-mark",
 };
 
 test("each setting keeps the key the live site saves under", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(SETTINGS).map(([name, s]) => [name, s.key])), LIVE_KEYS);
   assert.deepEqual(STORED, {
     lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-    obsPassword: "prompter-obs-password", takes: "prompter-takes",
+    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
   });
   const all = [...Object.values(SETTINGS).map((s) => s.key), ...Object.values(STORED)];
   assert.equal(new Set(all).size, all.length, "no two share a key");
@@ -50,7 +51,7 @@ test("each setting keeps the key the live site saves under", () => {
 test("an empty store gives each setting its default", () => {
   const prefs = settingsStore(fakeStore());
   assert.deepEqual(Object.fromEntries(Object.keys(SETTINGS).map((name) => [name, prefs.read(name)])), {
-    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false,
+    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false, bestMark: false,
   });
   assert.equal(settingsStore(fakeStore({ "prompter-spacing": "spacious" })).read("lineHeight"), 165, "the old Line spacing is not read");
   assert.equal(settingsStore(fakeStore(), { phone: true }).read("size"), 32, "a phone starts with smaller text");
@@ -70,10 +71,10 @@ test("numbers are held to their limits", () => {
 });
 
 test("a damaged stored value falls back to the default", () => {
-  const bad = { speed: "fast", size: "", width: "huge", lineHeight: "tall", paraSpace: "", layout: "columns", line: "abc", preset: "constructor", camframe: "yes", voiceOk: "on", textOnly: "yes", obs: "yes" };
+  const bad = { speed: "fast", size: "", width: "huge", lineHeight: "tall", paraSpace: "", layout: "columns", line: "abc", preset: "constructor", camframe: "yes", voiceOk: "on", textOnly: "yes", obs: "yes", bestMark: "yes" };
   const prefs = settingsStore(fakeStore(Object.fromEntries(Object.entries(bad).map(([n, v]) => [SETTINGS[n].key, v]))));
   assert.deepEqual(Object.fromEntries(Object.keys(bad).map((name) => [name, prefs.read(name)])), {
-    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false,
+    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false, bestMark: false,
   });
   assert.equal(settingsStore(fakeStore({ "prompter-paragraph-spacing": "0" })).read("paraSpace"), 0, "a saved 0 loads as 0");
   // Names an object has of its own (toString, __proto__) are no preset.
@@ -91,7 +92,7 @@ test("settings saved by today's live site load back unchanged", () => {
   const store = fakeStore(live);
   const prefs = settingsStore(store, { phone: true });
   const read = Object.fromEntries(Object.keys(SETTINGS).map((name) => [name, prefs.read(name)]));
-  assert.deepEqual(read, { speed: 75, size: 150, width: "full", lineHeight: 130, paraSpace: 80, layout: "paragraphs", line: 0.4213, preset: "lex", camframe: true, voiceOk: true, textOnly: false, obs: true });
+  assert.deepEqual(read, { speed: 75, size: 150, width: "full", lineHeight: 130, paraSpace: 80, layout: "paragraphs", line: 0.4213, preset: "lex", camframe: true, voiceOk: true, textOnly: false, obs: true, bestMark: false });
   // Saving them again writes the very same strings.
   for (const [name, value] of Object.entries(read)) prefs.save(name, value);
   assert.deepEqual(Object.fromEntries(store.data), live);
@@ -138,6 +139,10 @@ test("saving stores what the page used to store", () => {
   assert.equal(store.get("prompter-text-only"), null, "off stores nothing");
   prefs.save("obs", true);
   assert.equal(store.get("prompter-obs"), "on");
+  // The favourite's 0- mark (TOOLS-500) is off until the person turns it on and picks the recordings folder.
+  assert.equal(SETTINGS.bestMark.fallback, false);
+  assert.equal(prefs.save("bestMark", true), true);
+  assert.equal(store.get("prompter-best-mark"), "on");
 });
 
 // ---------- Guard: keys and defaults live only in the table ----------

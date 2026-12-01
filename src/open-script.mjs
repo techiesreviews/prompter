@@ -8,7 +8,8 @@ import { voiceStart } from "./follow.mjs";
 
 /**
  * Everything that belongs to one open script, fresh. `text` is its Markdown, `saved` its save day
- * (YYYY-MM-DD, or null when not known), `sections` what parse() made of it. The rest starts empty and
+ * (YYYY-MM-DD, or null when not known), `sections` what parse() made of it, `name` the name of the file it
+ * was loaded from, without .md ("" when it came another way; the takes' folder is named after it, TOOLS-499). The rest starts empty and
  * fills while it is read:
  * - `active`: the section at the reading line (-1 before the first look);
  * - `anchor`, `anchorKey`: the link above the reading line ({ s, l } and "s:l", see linkAt), and
@@ -31,11 +32,12 @@ import { voiceStart } from "./follow.mjs";
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
  *   there); a script opened before that link lands takes the entry over.
  */
-export function scriptState({ text = "", saved = null, sections = [] } = {}) {
+export function scriptState({ text = "", saved = null, sections = [], name = "" } = {}) {
   return {
     text,
     saved,
     sections,
+    name,
     active: -1,
     anchor: null,
     anchorKey: "",

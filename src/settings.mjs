@@ -26,16 +26,20 @@ export const SETTINGS = {
   // Text only: reminders, camera cues and link lines are hidden and happen by themselves (TOOLS-491).
   textOnly: { key: "prompter-text-only", fallback: false, on: "on" },
   obs: { key: "prompter-obs", fallback: false, on: "on" }, // the record light's link to OBS
+  // The favourite take's files start with 0- in the OBS recordings folder the person picked (TOOLS-500).
+  bestMark: { key: "prompter-best-mark", fallback: false, on: "on" },
 };
 
 /**
  * Other things kept on this device: the last script opened, the day it was saved, the agent's token, the sites
  * that cut the main screen off (host names only, src/main-screen.mjs), the OBS password the person typed (it
- * never leaves this device) and the take memory (takes per scene, the best).
+ * never leaves this device), the take memory (takes per scene, the best), the name of the file the last
+ * script came from (its takes' folder, TOOLS-499) and `folders`, the name of the browser database (IndexedDB)
+ * that keeps the OBS recordings folder the person picked (only the browser's handle to it, TOOLS-500).
  */
 export const STORED = {
   lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-  obsPassword: "prompter-obs-password", takes: "prompter-takes",
+  obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
 };
 
 /**
