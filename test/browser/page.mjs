@@ -4822,6 +4822,14 @@ export async function run({ browser, base, mode, dist, out }) {
     watch(TW, "text only widths");
     await TW.goto(textOnlyLink);
     await TW.locator(".section").first().waitFor();
+    // A width step moves on the slider when the window changes size, and stays lit (TOOLS-512).
+    const widthNow = () => TW.evaluate(() => [document.querySelector(".width").value,
+      [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.widthStep)]);
+    await viaSettings(TW, '[data-width-step="medium"]');
+    assert.deepEqual(await widthNow(), ["70", ["medium"]], "Medium on a 1366px window");
+    await TW.setViewportSize({ width: 2560, height: 1200 });
+    await TW.waitForTimeout(100);
+    assert.deepEqual(await widthNow(), ["38", ["medium"]], "the window grown to 2560px: Medium's 960px is 38% of it, still Medium");
     const colWidth = () => TW.evaluate(() => {
       const m = document.querySelector(".script");
       const cs = getComputedStyle(m);
@@ -4829,19 +4837,34 @@ export async function run({ browser, base, mode, dist, out }) {
       const right = Math.max(...[...document.querySelectorAll("[data-k]")].map((el) => el.getBoundingClientRect().right));
       return { w: Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), side: getComputedStyle(document.querySelector(".next-up")).backgroundColor === "rgba(0, 0, 0, 0)", clear: strip.width === 0 || strip.left >= right || strip.bottom <= document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"]]) {
+    // A share from the Width slider too (TOOLS-512): 57% and 100%, the column centred whatever the strip takes.
+    const setShare = async (v) => {
+      await (await dock(TW, ".settings-btn")).click();
+      await TW.locator("#settings:popover-open").waitFor();
+      await TW.locator("#settings .width").fill(String(v));
+      await TW.evaluate(() => document.querySelector("#settings").hidePopover());
+    };
+    const centred = () => TW.evaluate(() => {
+      const m = document.querySelector(".script"), r = m.getBoundingClientRect(), cs = getComputedStyle(m);
+      return Math.abs(r.left + parseFloat(cs.paddingLeft) + (r.right - parseFloat(cs.paddingRight)) - document.documentElement.clientWidth) <= 2;
+    });
+    for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"], [1920, 1080, 57], [1280, 800, 57], [1920, 1080, 100], [1280, 800, 100]]) {
       await TW.setViewportSize({ width, height });
-      await viaSettings(TW, `[data-width-step="${choice}"]`);
+      if (typeof choice === "number") await setShare(choice);
+      else await viaSettings(TW, `[data-width-step="${choice}"]`);
       await viaSettings(TW, 'input[name="show"][value="all"]');
       const all = await colWidth();
       await viaSettings(TW, 'input[name="show"][value="text"]');
       const text = await colWidth();
       const at = `${width}px, ${choice} width`;
       assert.equal(text.clear, true, `${at}: the strip covers no word`);
+      assert.equal(await centred(), true, `${at}: the column stays centred`);
       if (width < 1240) assert.deepEqual([text.side, text.w], [false, all.w], `${at}: the card, and the column as in Everything`);
       else {
         assert.equal(text.side, true, `${at}: the strip beside the text`);
-        assert.ok(text.w >= 0.8 * all.w, `${at}: the column keeps most of its width (${text.w} of ${all.w}px)`);
+        // (Edge to edge leaves the strip no room: there the column narrows as much as the strip needs.)
+        if (choice !== 100) assert.ok(text.w >= 0.8 * all.w, `${at}: the column keeps most of its width (${text.w} of ${all.w}px)`);
+        else assert.equal(text.w, width - 2 * (200 + 32), `${at}: the column narrows only as much as the smallest strip needs`);
         const room = (width - all.w) / 2;
         if (room >= 232) assert.equal(text.w, all.w, `${at}: with room for the strip the column keeps its width`);
       }

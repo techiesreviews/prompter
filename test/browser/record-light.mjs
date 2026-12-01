@@ -908,6 +908,18 @@ export async function run({ browser, base, mode, out }) {
       return { rail: rail.right, left, under };
     });
     assert.ok(clear.left >= clear.rail && clear.under === 0, `the script's words start right of the rail's strip: ${JSON.stringify(clear)}`);
+    // Width at 100% (TOOLS-512) beside the strip: 52px room on each side, still nothing sideways; Full sits at 73% there.
+    await p.evaluate(() => document.querySelector("#settings").showPopover()); // the control bar hides while a phone reads
+    await p.locator("#settings:popover-open").waitFor();
+    assert.equal(await p.locator("#settings .width").inputValue(), "73", "Medium, the default, sits where it is drawn beside the strip");
+    await p.locator("#settings .width").fill("100");
+    await p.evaluate(() => document.querySelector("#settings").hidePopover());
+    const edge = await p.evaluate(() => {
+      const script = document.querySelector(".script");
+      const r = script.getBoundingClientRect(), cs = getComputedStyle(script);
+      return [Math.round(r.left + parseFloat(cs.paddingLeft)), Math.round(r.right - parseFloat(cs.paddingRight)), document.documentElement.scrollWidth <= document.documentElement.clientWidth];
+    });
+    assert.deepEqual(edge, [52, 338, true], "phone at 100% beside the rail's strip: 52px room each side, no sideways scroll");
   } finally {
     await phone.close();
     await obs.stop();

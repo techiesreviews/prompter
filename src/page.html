@@ -47,7 +47,7 @@
     --rec-focus: oklch(51% 0.11 282);   /* keyboard focus on the record pieces: a fill (no ring), 3:1 on the page and the rail */
     --strip-focus: oklch(54% 0.11 282); /* the keyboard in Text only's strip: a fill (no ring), 3:1 on the page and the phone card, where --rec-focus has only 2.8:1 */
     --read-veil: oklch(16% 0.06 282 / 0.86); /* the page colour over read text: ~14% of it shows */
-    --said: oklch(30% 0.045 282);       /* words already said in the line being read: white under the read veil, #2d2b44, 1.4:1 */
+    --said: oklch(30% 0.045 282);       /* words already said in the line being read: worked out as white under the read veil (about #2b2944 in the sketch), 1.4:1 */
     --lift: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* --shadow without its 1px top highlight: no edge line */
     --shadow: var(--lift), inset 0 1px 0 oklch(97.5% 0.012 282 / 0.07);
     --radius: 10px;
@@ -161,9 +161,13 @@
   /* Script: a centred column with a maximum width; the text in it starts on
      the left. Every word still to be read is white, in every section; only
      the titles of the other sections are dim (still AA on the page). */
+  /* --step-room: the room each side of a width step (Narrow, Medium, Full); app.js reads it as a length to
+     show where a step sits on the Width slider (widthPercent in src/settings.mjs). */
+  @property --step-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
   .script {
+    --step-room: 4vw;
     box-sizing: content-box; max-inline-size: var(--col); margin-inline: auto;
-    padding: calc(var(--line) + 10px) 4vw max(70vh, calc(100vh - var(--line)));
+    padding: calc(var(--line) + 10px) var(--step-room) max(70vh, calc(100vh - var(--line)));
     font: 600 var(--size)/var(--line-height) var(--font-body); letter-spacing: -0.01em; text-align: start;
     overflow-wrap: break-word;
   }
@@ -744,10 +748,10 @@
   @keyframes blink { 50% { opacity: 0.25; } }
 
   @media (max-width: 760px) {
-    .script { padding-inline: 5vw; }
+    .script { --step-room: 5vw; }
   }
   @media (pointer: coarse) { /* after the narrow-screen padding: on phones the words start clear of the rail's 44px strip, the column still centred */
-    :where(:root:has(.rec-rail:not([hidden]))) .script { padding-inline: max(5vw, 52px); }
+    :where(:root:has(.rec-rail:not([hidden]))) .script { --step-room: max(5vw, 52px); }
     :root[data-width="share"]:has(.rec-rail:not([hidden])) { --side: max(52px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); }
   }
   @media (max-width: 760px) {
@@ -889,6 +893,7 @@
     <label class="range-value"><input class="para-space-val" type="number" min="0" max="200" inputmode="numeric" value="200" aria-label="Paragraph spacing in percent of the text size"><span aria-hidden="true">%</span></label>
   </div>
   <div class="setting width-row">
+    <!-- The slider's value is set at start-up from the saved width (app.js showWidth); 70 is only a placeholder. -->
     <div class="range-field width-field">
       <label for="width">Width</label>
       <input class="width" id="width" type="range" min="20" max="100" step="1" value="70">

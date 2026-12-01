@@ -66,14 +66,20 @@ export function settingValue(name, raw) {
   return usable(s, n) ? Math.min(s.max, Math.max(s.min, n)) : s.fallback;
 }
 
-/** Today's width steps: the column at most so many pixels wide, inside 4% room on each side of the window. */
-const WIDTH_STEPS = { narrow: 600, medium: 960, full: Infinity };
+/**
+ * Today's width steps: the column at most so many pixels wide (the page's `--col`), inside the room the page
+ * keeps on each side of the window (its `--step-room`: 4% of it, 5% on a small one, more beside the rail's strip).
+ */
+export const WIDTH_STEPS = { narrow: 600, medium: 960, full: Infinity };
 
-/** Where a width sits on the slider (whole percent of a window `screen` px wide): a share is itself; a step depends on the window. */
-export function widthPercent(value, screen) {
+/**
+ * Where a width sits on the slider (whole percent of a window `screen` px wide, with `room` px each side of a
+ * step): a share is itself; a step depends on the window.
+ */
+export function widthPercent(value, screen, room = screen * 0.04) {
   const s = SETTINGS.width;
   if (typeof value === "number") return value;
-  const px = Math.min(WIDTH_STEPS[value] ?? WIDTH_STEPS[s.fallback], screen * 0.92);
+  const px = Math.min(WIDTH_STEPS[value] ?? WIDTH_STEPS[s.fallback], screen - 2 * room);
   return Math.min(s.max, Math.max(s.min, Math.round((px / screen) * 100)));
 }
 
