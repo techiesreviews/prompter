@@ -197,7 +197,8 @@ export function videoKey(titles) {
  * order (a scene folder is shared by every script with that scene, so another script's numbers are not this
  * one's), `chose` when its best was last starred or recorded, `name` the file name the script came from
  * (so the same script opened again without one keeps its folder), `highest` each scene folder's highest
- * take number ever counted, kept when its scripts are let go.
+ * take number ever counted and `favourite` its take starred or recorded last by any script ({ take, chose }),
+ * both kept when its scripts are let go.
  */
 export function readTakes(text) {
   let book;
@@ -219,7 +220,13 @@ export function readTakes(text) {
     for (const [base, n] of Object.entries(book.highest)) if (Number.isInteger(n) && n >= 1) highest[base] = n;
   }
   for (const v of Object.values(videos)) for (const [base, s] of Object.entries(v.scenes)) highest[base] = Math.max(highest[base] || 0, ...s.takes);
-  return { videos, highest };
+  const favourite = {};
+  if (book && typeof book.favourite === "object" && book.favourite && !Array.isArray(book.favourite)) {
+    for (const [base, f] of Object.entries(book.favourite)) {
+      if (Number.isInteger(f?.take) && f.take >= 1) favourite[base] = { take: f.take, chose: Number(f.chose) || 0 };
+    }
+  }
+  return { videos, highest, favourite };
 }
 
 /** A scene's take numbers so far under this script and the best one ([] and 0 before the first take). */
@@ -242,10 +249,11 @@ export function nextTake(book, base) {
 /**
  * The favourite take of a scene folder on disk, for the 0- mark: the best of the script whose best was starred
  * or recorded last (then the script recorded last), so opening another script that shares the folder never
- * moves the mark. 0 before any take.
+ * moves the mark; kept in `favourite` too, so letting that script go never moves it either. 0 before any take.
  */
 export function folderBest(book, base) {
-  let most = null;
+  const kept = Object.hasOwn(book.favourite || {}, base) ? book.favourite[base] : null;
+  let most = kept ? { best: kept.take, seen: [kept.chose, Infinity] } : null;
   for (const v of Object.values(book.videos)) {
     if (!Object.hasOwn(v.scenes, base)) continue;
     const s = v.scenes[base];
@@ -266,7 +274,9 @@ function withScene(book, video, base, scene, at, name = "") {
   const videos = { ...book.videos, [video]: { at, ...(kept ? { name: kept } : {}), scenes: { ...v.scenes, [base]: scene } } };
   const keep = Object.entries(videos).sort((a, b) => b[1].at - a[1].at).slice(0, TAKES_KEPT);
   const highest = { ...book.highest, [base]: Math.max(book.highest?.[base] || 0, ...scene.takes) };
-  return { videos: Object.fromEntries(keep), highest };
+  const was = book.favourite?.[base];
+  const favourite = !was || scene.chose >= was.chose ? { ...book.favourite, [base]: { take: scene.best, chose: scene.chose } } : { ...book.favourite };
+  return { videos: Object.fromEntries(keep), highest, favourite };
 }
 
 /**

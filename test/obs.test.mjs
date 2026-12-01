@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
-  takeReady, obsRemux, folderBest, nameOf,
+  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -792,6 +792,12 @@ test("a scene folder shared by two scripts has one favourite on disk: the take s
   // A book from before: no times, the favourite does not depend on the script open.
   const old = readTakes('{"videos":{"a":{"at":5,"scenes":{"02-x":{"takes":[1],"best":1}}},"b":{"at":9,"scenes":{"02-x":{"takes":[2],"best":2}}}}}');
   assert.equal(folderBest(old, "02-x"), 2, "the script recorded last");
+  // The script holding the favourite is let go (more scripts than TAKES_KEPT record elsewhere): it stays.
+  let many = starTake(addTake(addTake(readTakes(null), "a", "02-x", 1, 1), "b", "02-x", 2, 2), "a", "02-x", 1, 3);
+  for (let i = 0; i < TAKES_KEPT; i++) many = addTake(many, `other${i}`, "05-z", 10 + i, i + 1);
+  assert.equal(Object.hasOwn(many.videos, "a"), false, "the script that starred it was let go");
+  assert.equal(folderBest(many, "02-x"), 1, "the folder's favourite does not move to the other script's take");
+  assert.equal(folderBest(readTakes(JSON.stringify(many)), "02-x"), 1, "kept on the device");
 });
 
 test("a script's file name is kept with its takes, so the same script opened again with no name finds its folder", () => {

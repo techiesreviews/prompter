@@ -1368,6 +1368,7 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(page.label, "Go to scene 2, SECOND PART: 2 takes, the best is take 1");
     assert.equal(page.none, "Go to INTRO: no takes yet");
     assert.equal(page.focus, "2", "the current scene's row has focus");
+    assert.equal(await pp.evaluate(() => document.querySelector(".scenes-foot").innerText.trim()), "Esc also closes. ★ is the favourite take.", "with a mouse the foot says Esc closes");
     // No border, ring or edge band on the page, its rows or its buttons (focus shows as a fill).
     const lines = await pp.evaluate(() => [".scenes-page", ".scenes-head", ".scenes-foot", ".scene-row", ".scenes-close"].map((sel) => {
       const cs = getComputedStyle(document.querySelector(sel));
@@ -1487,9 +1488,11 @@ export async function run({ browser, base, mode, out }) {
         close: document.querySelector(".scenes-close").getBoundingClientRect().height >= 44,
         allBtn: document.querySelector(".rail-all").getBoundingClientRect().height >= 44,
         whole: [rows[0].querySelector(".scene-tag").textContent, rows[0].querySelector(".scene-tag").scrollWidth <= rows[0].querySelector(".scene-tag").clientWidth],
+        esc: getComputedStyle(d.querySelector(".scenes-esc")).display,
+        foot: d.querySelector(".scenes-foot").innerText.trim(),
       };
     });
-    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true, whole: ["BEHIND THE SCENES", true] }, "fits a phone with 44px targets; a scene with no number shows its whole name");
+    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true, whole: ["BEHIND THE SCENES", true], esc: "none", foot: "★ is the favourite take." }, "fits a phone with 44px targets; a scene with no number shows its whole name; no Esc hint on a touch screen");
     await shot(ph, "record-scenes-page-mobile");
     await ph.locator('.scene-row[data-i="3"]').tap();
     await until(ph, () => !document.querySelector(".scenes-page").open);
