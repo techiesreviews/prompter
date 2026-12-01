@@ -156,13 +156,15 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   const fromStart = isEmpty() || scripts.now.pushOwed;
   // The same script opened again with no file name (the agent's fixed version, a paste, also from the start
   // screen or after another script): it keeps the name it had, so its takes' folder and its takes stay. Known
-  // from the script open now, the name kept with its takes, or the last script this browser kept.
+  // from the script open now, the name kept with its takes, or the last script this browser kept. A file name
+  // that names no video (prompter.md, videoName) counts as none, so it never replaces the title its agent gave.
   const video = videoKey(parsed.map((s) => s.title));
-  const lastText = name ? "" : store.get(LAST_KEY);
-  const known = name ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
+  const given = videoName(name);
+  const lastText = given ? "" : store.get(LAST_KEY);
+  const known = given ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name || known) });
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.

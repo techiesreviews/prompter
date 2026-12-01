@@ -280,6 +280,27 @@ export async function run({ browser, base, out }) {
     await until(wp, () => document.querySelector(".obs-mark-fix").hidden);
     assert.deepEqual(await row(wp), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "the right folder picked");
     ok("a folder picked that is not the one OBS records to is flagged at once, naming OBS's folder, with Pick folder; the right one clears it");
+    // OBS's folder changed in OBS while Settings was shut: opening Settings asks OBS again.
+    await closeSettings(wp);
+    obs6.record.directory = "E:\\Takes";
+    await wp.locator(".dock .settings-btn").click();
+    await wp.locator("#settings:popover-open").waitFor();
+    await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to E:\\Takes\\melapress-black-friday\\.");
+    assert.deepEqual(await row(wp), { shown: true, on: true, note: "Takes save to E:\\Takes\\melapress-black-friday\\. Check the folder: OBS records to “E:\\Takes”, not “Stream”. Pick “Takes”.", fix: "Pick folder" }, "OBS's new folder, asked again");
+    await closeSettings(wp);
+    obs6.record.directory = "D:\\Stream";
+    await settings(wp);
+    await until(wp, () => document.querySelector(".obs-mark-fix").hidden);
+    ok("opening Settings asks OBS for its folder again, so a folder changed in OBS meanwhile shows at once");
+    // OBS refusing to say its folder: the line names the project folder alone and judges nothing.
+    obs6.answer = (type) => (type === "GetRecordDirectory" ? { ok: false, code: 600 } : null);
+    await wp.locator(".big-toggle.obs").click();
+    await wp.locator(".big-toggle.obs").click();
+    await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
+    assert.equal(await wp.evaluate(() => document.querySelector(".obs-mark-fix").hidden), true, "no Check the folder");
+    assert.doesNotMatch((await row(wp)).note, /Check the folder|D:\\Stream/);
+    obs6.answer = null;
+    ok("OBS refusing to say its folder: Settings names the project folder alone, with no folder check");
     // OBS's folder is forgotten when the link is turned off: back on with OBS gone, the line names no old folder.
     await wp.locator(".big-toggle.obs").click();
     await obs6.stop();
@@ -482,6 +503,14 @@ export async function run({ browser, base, out }) {
     assert.equal(await take(np, 5), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-05.mkv", "pasted from the start screen: the same folder, the next take");
     assert.match(await np.evaluate(() => location.hash), /&n=Melapress%20Black%20Friday(&|$)/, "and its link has the name again");
     ok("another script pasted over it has no name; the same script pasted again from the start screen, after another one, keeps its folder and takes");
+    // Lex's file name, prompter.md, names no video: the same script opened from it keeps the name it had
+    // (here its first file's, as for a title the agent gave), and so does its link.
+    await np.goto(base);
+    await np.locator(".file-input").setInputFiles({ name: "prompter.md", mimeType: "text/markdown", buffer: Buffer.from(untitled) });
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 6), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-06.mkv", "prompter.md never replaces the name");
+    assert.match(await np.evaluate(() => location.hash), /&n=Melapress%20Black%20Friday(&|$)/, "nor its link's");
+    ok("the same script opened later from a file called prompter.md keeps its name and folder");
   } finally {
     await named.close();
     await obs3.stop();
