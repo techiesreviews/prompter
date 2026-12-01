@@ -71,8 +71,10 @@ test("a fresh state holds the script and nothing else", () => {
   assert.equal(s.saved, "2026-11-05");
   assert.equal(s.sections, SECTIONS_A);
   assertClean(s);
+  assert.equal(s.name, "", "no file name given");
+  assert.equal(scriptState({ text: "A", name: "melapress-black-friday" }).name, "melapress-black-friday", "the loaded file's name");
   const empty = scriptState();
-  assert.deepEqual([empty.text, empty.saved, empty.sections], ["", null, []]);
+  assert.deepEqual([empty.text, empty.saved, empty.sections, empty.name], ["", null, [], ""]);
   assertClean(empty);
 });
 

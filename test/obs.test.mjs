@@ -7,7 +7,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
-  takeName, takeView, takesFor, videoKey, nextTake,
+  takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -87,9 +87,65 @@ test("a section without a number is a scene too, shown by its name", () => {
 
 test("a take name is told apart from a name OBS or the person chose", () => {
   assert.equal(isTakeName("scenes/02-what-it-really-costs/scene-02-what-it-really-costs-take-03"), true);
+  assert.equal(isTakeName("melapress-black-friday/02-what-it-really-costs/scene-02-what-it-really-costs-take-03"), true, "in a project's folder");
+  assert.equal(isTakeName("scenes/02-x/0-scene-02-x-take-03"), true, "with the favourite's mark");
+  assert.equal(isTakeName("My Videos/02-x/scene-02-x-take-03"), false, "a folder the page never names");
   assert.equal(isTakeName("%CCYY-%MM-%DD %hh-%mm-%ss"), false);
   assert.equal(isTakeName(""), false);
   assert.equal(isTakeName(null), false);
+});
+
+test("the takes go in a folder named after the project; with no name it is scenes, as before", () => {
+  const s = sceneOf("2 · What it really costs");
+  assert.equal(projectOf("Melapress Black Friday"), "melapress-black-friday");
+  assert.equal(projectOf("  Draw on screen in LexTop "), "draw-on-screen-in-lextop");
+  assert.equal(projectOf(""), "scenes");
+  assert.equal(projectOf("   "), "scenes");
+  assert.equal(projectOf(null), "scenes");
+  assert.match(projectOf("Søren's café: the 5 grinders I'd buy again in 2026"), /^[a-z0-9-]{1,33}-[a-z0-9]{6}$/, "a long name gets the scene folders' mark");
+  assert.equal(takeName(s, 3, "melapress-black-friday"), "melapress-black-friday/02-what-it-really-costs/scene-02-what-it-really-costs-take-03");
+  assert.equal(takeName(s, 3), "scenes/02-what-it-really-costs/scene-02-what-it-really-costs-take-03", "no project: today's folder");
+  assert.ok(isTakeName(takeName(s, 3, projectOf("Melapress Black Friday"))), "a project's take name is still one of ours");
+});
+
+test("take numbers count per project and scene; the scenes folder keeps the numbers it had", () => {
+  assert.equal(folderKey("scenes", "02-x"), "02-x", "today's book keys stay as they are");
+  assert.equal(folderKey("melapress", "02-x"), "melapress/02-x");
+  let book = addTake(readTakes(null), "v", folderKey("scenes", "02-x"), 1, 3);
+  assert.equal(nextTake(book, folderKey("scenes", "02-x")), 4);
+  assert.equal(nextTake(book, folderKey("melapress", "02-x")), 1, "a new project starts at take 1");
+  book = addTake(book, "v", folderKey("melapress", "02-x"), 2, 1);
+  assert.equal(nextTake(book, folderKey("melapress", "02-x")), 2);
+  assert.equal(nextTake(book, folderKey("scenes", "02-x")), 4, "the scenes folder is its own");
+});
+
+test("the favourite's file starts with 0-: the mark moves to the starred take, the files on disk decide", () => {
+  const base = "02-what-it-really-costs";
+  const f = (take, mark = "", ext = "mkv") => `${mark}scene-${base}-take-${take}.${ext}`;
+  // Star take 4 while take 3 has the mark: 3 loses it first, then 4 gets it.
+  assert.deepEqual(markMoves([f("01"), f("02"), f("03", "0-"), f("04")], base, 4), [
+    { from: f("03", "0-"), to: f("03") },
+    { from: f("04"), to: f("04", "0-") },
+  ]);
+  assert.deepEqual(markMoves([f("01"), f("03", "0-")], base, 3), [], "already right: nothing moves");
+  // Whatever the book remembers, the files say which has the mark (another computer, cleared site data).
+  assert.deepEqual(markMoves([f("01", "0-"), f("02", "0-"), f("03")], base, 3), [
+    { from: f("01", "0-"), to: f("01") }, { from: f("02", "0-"), to: f("02") }, { from: f("03"), to: f("03", "0-") },
+  ]);
+  // A remuxed take has its .mkv and its .mp4: both carry the mark.
+  assert.deepEqual(markMoves([f("02", "", "mkv"), f("02", "", "mp4"), f("01", "0-", "mp4")], base, 2), [
+    { from: f("01", "0-", "mp4"), to: f("01", "", "mp4") },
+    { from: f("02", "", "mkv"), to: f("02", "0-", "mkv") }, { from: f("02", "", "mp4"), to: f("02", "0-", "mp4") },
+  ]);
+  // A take still being recorded or remuxed is left alone until its file is done.
+  assert.deepEqual(markMoves([f("01", "0-"), f("02")], base, 2, [2]), [{ from: f("01", "0-"), to: f("01") }]);
+  assert.deepEqual(markMoves([f("01", "0-"), f("02")], base, 1, [1]), [], "nor does a busy take lose its mark");
+  // Never over another file, never another scene's or a file that is not a take, never take 1 for take 10.
+  assert.deepEqual(markMoves([f("02"), f("02", "0-")], base, 2), [], "both names are there: nothing is overwritten");
+  assert.deepEqual(markMoves([`scene-03-other-take-02.mkv`, "notes.txt", f("10"), `0-scene-${base}-take-1.mkv`], base, 1), []);
+  assert.deepEqual(markMoves([f("02")], base, 0), [], "no favourite yet: nothing gets the mark");
+  // OBS's own " (2)" when a name was taken stays part of the name.
+  assert.deepEqual(markMoves([`scene-${base}-take-05 (2).mkv`], base, 5), [{ from: `scene-${base}-take-05 (2).mkv`, to: `0-scene-${base}-take-05 (2).mkv` }]);
 });
 
 test("the timer reads minutes and seconds", () => {

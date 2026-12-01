@@ -451,6 +451,22 @@ export function classify(line) {
 }
 
 /**
+ * A script's title: a `# Title` line above its first section ("" when there is none). Like parse(), it
+ * reads only the script between the <!--SCRIPT-START--> and <!--SCRIPT-END--> markers when there are any.
+ */
+export function scriptTitle(md) {
+  const text = String(md ?? "").replace(/\r/g, "");
+  const body = text.split("<!--SCRIPT-START-->").pop().split("<!--SCRIPT-END-->")[0];
+  for (const raw of body.split("\n")) {
+    const line = raw.trim();
+    if (headingRe.test(line)) return "";
+    const m = /^#\s+(.*)$/.exec(line);
+    if (m) return m[1].replace(/\*\*/g, "").replace(/\s+#+$/, "").replace(/\s+/g, " ").trim();
+  }
+  return "";
+}
+
+/**
  * Parse a script into sections. Each section has title, time, line, links,
  * items (everything but links, with gaps) and entries (all non-gap lines in
  * order, links included). Lines are 1-based in the original text.

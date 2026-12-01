@@ -73,14 +73,74 @@ export function sceneOf(title) {
   return { number, words, tag, base: `${pad2(number)}-${slugOf(words)}` };
 }
 
-/** The name OBS records a take under: `scenes/02-title/scene-02-title-take-03` (OBS makes the folders). */
-export function takeName(scene, take) {
-  return `scenes/${scene.base}/scene-${scene.base}-take-${pad2(take)}`;
+/** The folder of a script with no name, as every take had before projects (TOOLS-499). */
+export const NO_PROJECT = "scenes";
+
+/**
+ * The top folder of a script's takes (TOOLS-499): its name with the scene folders' rules
+ * (`melapress-black-friday`), or `scenes` when it has none.
+ */
+export function projectOf(name) {
+  const words = String(name ?? "").trim();
+  return words ? slugOf(words) : NO_PROJECT;
 }
 
-/** Whether OBS's file name is one of ours, left by a take whose name was never put back. */
+/**
+ * A scene folder's key in the take memory: its scene folder alone in `scenes` (as the memory kept
+ * them before projects), else `project/scene`, so take numbers count per project and scene.
+ */
+export function folderKey(project, base) {
+  return project === NO_PROJECT ? base : `${project}/${base}`;
+}
+
+/**
+ * The name OBS records a take under: `project/02-title/scene-02-title-take-03` (OBS makes the
+ * folders), the project `scenes` for a script with no name.
+ */
+export function takeName(scene, take, project = NO_PROJECT) {
+  return `${project}/${scene.base}/scene-${scene.base}-take-${pad2(take)}`;
+}
+
+/**
+ * Whether OBS's file name is one of ours, left by a take whose name was never put back: in any
+ * project's folder, also with the favourite's `0-` in front.
+ */
 export function isTakeName(format) {
-  return /^scenes\/\d{2,3}-[a-z0-9-]+\/scene-\d{2,3}-[a-z0-9-]+-take-\d{2,}$/.test(String(format ?? ""));
+  return /^[a-z0-9-]+\/\d{2,3}-[a-z0-9-]+\/(0-)?scene-\d{2,3}-[a-z0-9-]+-take-\d{2,}$/.test(String(format ?? ""));
+}
+
+/** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
+export const BEST_MARK = "0-";
+
+/**
+ * The renames that leave only the favourite take's files with the `0-` mark, from the names really in
+ * the scene's folder (never from memory: another computer or cleared site data may disagree): files
+ * of other takes lose it first, then the favourite's (all of them: a remuxed take has its .mkv and
+ * its .mp4) get it. `busy` lists takes whose file is not done yet (recording, remuxing): they are left
+ * as they are. A rename onto a name already there is skipped, so nothing is ever overwritten.
+ * Returns [{ from, to }] in order.
+ */
+export function markMoves(names, base, best, busy = []) {
+  const re = new RegExp(`^(${BEST_MARK})?(scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d).*)$`);
+  const here = new Set(names);
+  const unmark = [];
+  const mark = [];
+  for (const name of [...names].sort()) {
+    const m = re.exec(name);
+    if (!m) continue;
+    const take = Number(m[3]);
+    if (busy.includes(take)) continue;
+    if (m[1] && take !== best) unmark.push({ from: name, to: m[2] });
+    else if (!m[1] && take === best) mark.push({ from: name, to: BEST_MARK + name });
+  }
+  const moves = [];
+  for (const move of [...unmark, ...mark]) {
+    if (here.has(move.to)) continue;
+    here.delete(move.from);
+    here.add(move.to);
+    moves.push(move);
+  }
+  return moves;
 }
 
 /** A take's length as the timer shows it: "01:05", or "1:01:05" past an hour. */
