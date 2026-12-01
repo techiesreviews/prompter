@@ -1459,7 +1459,7 @@ function markScene(project, scene, video) {
     let failed = false;
     try {
       const folder = await markFolderOf(project, scene);
-      if (!folder) return;
+      if (!folder) { markAgain.delete(folderKey(project, scene)); return; } // no scene folder: nothing to mark
       for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
         try { await (await folder.getFileHandle(move.from)).move(move.to); } catch (error) {
           if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
@@ -1573,7 +1573,7 @@ async function markStart() {
 function goScene(i, take = 0) {
   const section = main.querySelectorAll(".section")[i];
   if (!section) return;
-  // Staying on the scene (Enter on the Scenes page's own row) keeps a take going; another scene or take stops it.
+  // Staying on the scene (its rail name or Scenes page row while it is at the reading line) keeps a take going; another scene or take stops it.
   if (i !== scripts.now.active || take) stopTake();
   if (take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = take;
   if (i !== scripts.now.active) { reading.bring(section); followLine(); }

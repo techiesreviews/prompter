@@ -243,6 +243,67 @@ export async function run({ browser, base, out }) {
     await obs2.stop();
   }
 
+  // A take's files gone: a file gone between the folder's listing and its rename is tried again later
+  // with the mark still on; a take whose files never turn up says "Check the folder" while the other
+  // takes are still marked. The page's clock runs on, and jumps ahead for the waits.
+  const later = await browser.newContext(DESKTOP);
+  await later.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  await later.addInitScript(PICKER);
+  await later.addInitScript(() => {
+    const move = FileSystemFileHandle.prototype.move;
+    FileSystemFileHandle.prototype.move = function (...args) {
+      if (window.__goneOnce) { window.__goneOnce = false; return Promise.reject(new DOMException("gone", "NotFoundError")); }
+      return move.apply(this, args);
+    };
+  });
+  const lp = await later.newPage();
+  watch(lp);
+  const obs4 = await startObsStandin({ port: 4455 });
+  obs4.record.remux = "false";
+  try {
+    await lp.clock.install();
+    await open(lp);
+    await settings(lp);
+    await lp.locator('.obs-mark label:has(input[value="on"])').click();
+    await until(lp, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
+    await closeSettings(lp);
+    await lp.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
+    await until(lp, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
+    await lp.evaluate(() => { window.__goneOnce = true; });
+    await record(lp, obs4);
+    await stop(lp, obs4);
+    await until(lp, () => window.__goneOnce === false, undefined, 9000);
+    await lp.waitForTimeout(500);
+    assert.deepEqual(await files(lp), [file(1)], "the rename that found no file waits");
+    await settings(lp);
+    assert.deepEqual(await row(lp), { shown: true, on: true, note: "Takes save to melapress-black-friday/. 0- on the best take in “Stream”.", fix: null }, "a file gone meanwhile leaves the mark on");
+    await closeSettings(lp);
+    await lp.clock.fastForward(10_000);
+    await filesAre(lp, [file(1, "0-")], "tried again 10 s later");
+    ok("a file gone between the folder's listing and its rename leaves the 0- mark on and is tried again 10 s later");
+
+    // Take 2 never writes a file: after 60 s the line says to check the folder; the mark goes on.
+    await lp.keyboard.press("r");
+    await obsUntil(() => obs4.record.active, "OBS records take 2");
+    await stop(lp, obs4);
+    await filesAre(lp, [file(1)], "take 2 has the star: take 1 loses its 0-");
+    await lp.clock.fastForward(61_000);
+    await settings(lp);
+    await until(lp, () => document.querySelector(".obs-mark-fix").hidden === false);
+    assert.deepEqual(await row(lp), { shown: true, on: true, note: "Takes save to melapress-black-friday/. Check the folder: a take’s files are not in “Stream”. Pick the folder OBS records to.", fix: "Pick folder" }, "a take's files not there");
+    await closeSettings(lp);
+    await lp.mouse.move(4, 450);
+    await until(lp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    await lp.locator('.rail-take[data-take="1"]').click();
+    await lp.locator(".rec-star").click();
+    await lp.mouse.move(683, 300);
+    await filesAre(lp, [file(1, "0-")], "starring take 1 still marks it");
+    ok("a take whose files never turn up says Check the folder, with Pick folder, while other takes are still marked");
+  } finally {
+    await later.close();
+    await obs4.stop();
+  }
+
   // TOOLS-499: a script with no # title line takes its project folder from the file it was opened from;
   // its link keeps that name, so a reload or Continue keeps the folder, and so does the same script
   // opened again with a line changed (a paste or the agent's show_script carry no file name).
