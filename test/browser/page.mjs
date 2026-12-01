@@ -1172,7 +1172,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Follow my voice, the main screen and the CamFrame link: big buttons side by side (icons only).
   const bigButtons = (p) => p.locator("#settings .big-toggle:not([hidden])").evaluateAll((els) => els.map((el) => [el.getAttribute("aria-label"), el.innerText.trim()]));
   assert.deepEqual(await bigButtons(page), [["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]], "icons only; no Follow my voice without the speech API; the main screen's, CamFrame's and OBS's buttons");
-  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 20, "four sliders with their value boxes, three width, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, nothing else");
+  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 23, "four sliders with their value boxes, three width, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, the (hidden) 0- mark's two choices and its folder button, nothing else");
   assert.equal(await page.locator("#settings .camframe-status, #settings .check-row").count(), 0, "no CamFrame status text in Settings");
   const screenBox = await page.locator("#settings .screen").boundingBox();
   const rowBox = await page.locator("#settings .big-toggles").boundingBox();

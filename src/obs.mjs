@@ -143,6 +143,38 @@ export function markMoves(names, base, best, busy = []) {
   return moves;
 }
 
+/**
+ * Waits of the 0- mark (TOOLS-500), in ms: between looks at a take's files after OBS stopped it; how long
+ * its files may stay away before the chosen folder is taken for the wrong one; how long a remux not known
+ * (OBS would not say) is waited for; the longest any take is waited for; and when a rename that failed
+ * (a file still open, as in a player) is tried again.
+ */
+export const MARK_DELAYS = { look: 2000, missing: 60_000, unsure: 180_000, most: 30 * 60_000, retry: 10_000 };
+
+/**
+ * Whether a take's files are done, for the 0- mark: `files` [{ name, size }] in its scene folder now,
+ * `before` the same from the look before (null at the first look). "missing" with none of the take's
+ * files there; "wait" while OBS's remux (`remux` true) has not written the .mp4 yet (a take recorded as
+ * .mp4 or .mov has nothing to remux), or a file of the take came or changed size since the look before;
+ * else "ready".
+ */
+export function takeReady(files, before, base, take, remux) {
+  const re = new RegExp(`^(?:${BEST_MARK})?scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d)`);
+  const mine = (list) => list.filter((f) => Number(re.exec(f.name)?.[1]) === take);
+  const now = mine(files);
+  if (!now.length) return "missing";
+  if (remux && !now.some((f) => /\.(mp4|mov)$/i.test(f.name))) return "wait";
+  if (!before) return "wait";
+  const was = new Map(mine(before).map((f) => [f.name, f.size]));
+  return now.every((f) => was.get(f.name) === f.size) ? "ready" : "wait";
+}
+
+/** OBS's auto remux from its profile parameter answer: true, false, or null when not known. */
+export function obsRemux(answer) {
+  const value = answer?.parameterValue ?? answer?.defaultParameterValue;
+  return value === "true" ? true : value === "false" ? false : null;
+}
+
 /** A take's length as the timer shows it: "01:05", or "1:01:05" past an hour. */
 export function clockText(ms) {
   const t = Math.max(0, Math.floor(ms / 1000));
@@ -1024,5 +1056,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   /** Resolves once a stop held is over (at once when nothing is stopping). */
   const whenStopped = () => stopping?.done ?? Promise.resolve();
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped });
+  /** OBS's auto remux setting (for the 0- mark): true, false, or null while OBS is out of reach or will not say. */
+  async function remux() {
+    try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
+  }
+
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux });
 }
