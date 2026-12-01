@@ -172,6 +172,11 @@ async function startStatic(dist) {
       res.end(readFileSync(join(dist, "fonts", font[1])));
       return;
     }
+    if (path === "/helper/prompter-helper.zip") { // the browser helper's download (docs/helper.md)
+      res.setHeader("Content-Type", "application/zip");
+      res.end(readFileSync(join(dist, "helper", "prompter-helper.zip")));
+      return;
+    }
     if (path !== "/" && path !== "/index.html") { res.statusCode = path === "/mcp" ? 405 : 404; res.end("Not found"); return; }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.end(readFileSync(join(dist, "index.html")));
