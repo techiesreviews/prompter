@@ -45,7 +45,7 @@ const inGamut = (t) => {
 const PAIRS = [
   ["text", "bg", "active spoken lines"],
   ["text-now", "bg", "the line Follow my voice is on"],
-  ["muted", "bg", "reminders, camera cues, the link row and link markers, the Text only strip's rows, the words Follow my voice heard"],
+  ["muted", "bg", "reminders, camera cues, the link row and link markers, the Text only strip's rows"],
   ["dim", "bg", "the Text only strip's label and kind words (Camera, Page, You)"],
   ["accent", "bg", "Missed in the Text only strip"],
   ["accent", "bg", "the active section's dot, bullet dots (graphic)", 3],
@@ -146,7 +146,7 @@ test("text still to be read is white everywhere: no dimmer colour for other sect
   assert.ok(luminance(tokens.text) / luminance(tokens.muted) >= 1.6, "reminders and cues stay clearly dimmer than the words");
 });
 
-// The one deliberate exception to AA (AGENTS.md): text above the reading line
+// The first of the two deliberate exceptions to AA (AGENTS.md): text above the reading line
 // has been read, so a veil in the page colour (--read-veil) fades it almost
 // into the page. It must stay LOW; do not raise it to AA. Browsers blend in
 // gamma-encoded sRGB, so the faded colour is mixed there.
@@ -243,7 +243,7 @@ test("every colour a shared component sets is known, and its text is AA in the p
   }
 });
 
-test("read text above the reading line is deliberately faded below AA (the one exception)", () => {
+test("read text above the reading line is deliberately faded below AA (the first exception)", () => {
   assert.ok(veil, "--read-veil (oklch with an alpha) is missing from :root: read text would no longer fade");
   const [L, C, h, alpha] = veil.slice(1).map(Number);
   assert.deepEqual([L / 100, C, h], tokens.bg, "the veil is the page colour");
@@ -254,4 +254,20 @@ test("read text above the reading line is deliberately faded below AA (the one e
     assert.ok(ratio < 2, `--${fg} under the veil is ${ratio.toFixed(2)}:1 on --bg; read text stays faded below 2:1`);
     assert.ok(ratio > 1.05, `--${fg} under the veil is ${ratio.toFixed(2)}:1; still faintly there`);
   }
+});
+
+// The second deliberate exception (AGENTS.md; Lex, 2026-12-01, TOOLS-512, option C): the words Follow my
+// voice already heard in the line being read (::highlight(said)) take the same strong fade as the lines
+// above the reading line, so they almost vanish and the next word to say stands out. It must stay LOW.
+test("words already said in the line being read fade like read lines, below AA (the second exception)", () => {
+  assert.ok(tokens.said, "--said is missing from :root: said words would not fade");
+  assert.match(css, /::highlight\(said\)\s*\{\s*color:\s*var\(--said\);\s*\}/, "said words are drawn in --said");
+  const [, , , alpha] = veil.slice(1).map(Number);
+  const bg = gamma(tokens.bg);
+  const faded = gamma(tokens["text-now"]).map((v, i) => v * (1 - alpha) + bg[i] * alpha);
+  const read = (fromGamma(faded) + 0.05) / (luminance(tokens.bg) + 0.05);
+  const said = contrast(tokens.said, tokens.bg);
+  assert.ok(said < 2, `--said is ${said.toFixed(2)}:1 on --bg; said words stay faded below 2:1`);
+  assert.ok(said > 1.05, `--said is ${said.toFixed(2)}:1; still faintly there`);
+  assert.ok(Math.abs(said - read) < 0.1, `--said (${said.toFixed(2)}:1) is the read lines' fade (${read.toFixed(2)}:1)`);
 });

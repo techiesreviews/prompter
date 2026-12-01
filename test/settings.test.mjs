@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INLINED } from "../scripts/build.mjs";
 import { PRESETS } from "../src/core.mjs";
-import { RETIRED, SETTINGS, STORED, settingValue, settingsStore } from "../src/settings.mjs";
+import { RETIRED, SETTINGS, STORED, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
 
 // A stand-in for the page's store: strings in, strings out, like localStorage.
 function fakeStore(start = {}) {
@@ -68,6 +68,32 @@ test("numbers are held to their limits", () => {
   assert.deepEqual([settingValue("paraSpace", -5), settingValue("paraSpace", 400), settingValue("paraSpace", 37.6)], [0, 200, 38]);
   assert.equal(settingValue("paraSpace", 0), 0, "no room between paragraphs is a choice, not a damaged value");
   assert.equal(settingValue("paraSpace", "abc"), 200);
+});
+
+// Width (Lex, 2026-12-01, TOOLS-512): a slider from 20 to 100% of the screen in whole steps, plus today's
+// Narrow, Medium and Full, kept as words so a saved step means what it always meant on any screen.
+test("width is a share of the screen from 20 to 100%, or one of today's three steps", () => {
+  assert.deepEqual([SETTINGS.width.min, SETTINGS.width.max], [20, 100]);
+  assert.deepEqual([settingValue("width", 57), settingValue("width", "57"), settingValue("width", 57.4)], [57, 57, 57]);
+  assert.deepEqual([settingValue("width", 5), settingValue("width", 140), settingValue("width", "0")], [20, 100, "medium"]);
+  for (const step of ["narrow", "medium", "full"]) assert.equal(settingValue("width", step), step, `${step} stays a step`);
+  assert.equal(settingValue("width", "huge"), "medium");
+  const store = fakeStore();
+  const prefs = settingsStore(store);
+  assert.equal(prefs.save("width", 73), 73);
+  assert.equal(store.get("prompter-width"), "73");
+  assert.equal(prefs.read("width"), 73, "a share loads back after a reload");
+  assert.equal(prefs.save("width", "narrow"), "narrow");
+  assert.equal(store.get("prompter-width"), "narrow");
+});
+
+test("today's width steps map onto the slider for the screen they are on", () => {
+  // Narrow at most 600px, Medium 960px, Full the whole window, each inside 4% room on both sides (92% at most).
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 2560)), [23, 38, 92]);
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 1366)), [44, 70, 92]);
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 390)), [92, 92, 92], "a phone: every step fills the window");
+  assert.equal(widthPercent("narrow", 4000), 20, "never below the slider's end");
+  assert.equal(widthPercent(57, 1366), 57, "a share is itself on any screen");
 });
 
 test("a damaged stored value falls back to the default", () => {
@@ -214,8 +240,11 @@ test("the page's controls start at the table's defaults and limits", () => {
   assert.match(rootStyle, new RegExp(`--line:\\s*${pctNow}vh;`), "the reading line before the script runs");
   assert.match(rootStyle, new RegExp(`--line-height:\\s*${SETTINGS.lineHeight.fallback / 100};`), "the line height before the script runs");
   assert.match(rootStyle, new RegExp(`--para:\\s*${SETTINGS.paraSpace.fallback / 100};`), "the paragraph spacing before the script runs");
-  for (const name of ["width", "layout"]) {
-    const values = [...html.matchAll(new RegExp(`<input type="radio" name="${name}" value="([^"]+)"`, "g"))].map((m) => m[1]);
-    assert.deepEqual(values, SETTINGS[name].choices, `the ${name} choices`);
-  }
+  const layouts = [...html.matchAll(/<input type="radio" name="layout" value="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(layouts, SETTINGS.layout.choices, "the layout choices");
+  // Width: the slider and its box reach the whole range in whole percent; today's steps are buttons under it.
+  assert.deepEqual([attrs("width").min, attrs("width").max, attrs("width").step].map(Number), [SETTINGS.width.min, SETTINGS.width.max, 1], "width slider");
+  assert.deepEqual([attrs("width-val").min, attrs("width-val").max].map(Number), [SETTINGS.width.min, SETTINGS.width.max], "width box");
+  const steps = [...html.matchAll(/<button type="button" data-width-step="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(steps, SETTINGS.width.choices, "the width steps");
 });

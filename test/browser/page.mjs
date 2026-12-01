@@ -1172,7 +1172,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Follow my voice, the main screen and the CamFrame link: big buttons side by side (icons only).
   const bigButtons = (p) => p.locator("#settings .big-toggle:not([hidden])").evaluateAll((els) => els.map((el) => [el.getAttribute("aria-label"), el.innerText.trim()]));
   assert.deepEqual(await bigButtons(page), [["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]], "icons only; no Follow my voice without the speech API; the main screen's, CamFrame's and OBS's buttons");
-  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 23, "four sliders with their value boxes, three width, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, the (hidden) 0- mark's two choices and its folder button, nothing else");
+  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 25, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, the (hidden) 0- mark's two choices and its folder button, nothing else");
   assert.equal(await page.locator("#settings .camframe-status, #settings .check-row").count(), 0, "no CamFrame status text in Settings");
   const screenBox = await page.locator("#settings .screen").boundingBox();
   const rowBox = await page.locator("#settings .big-toggles").boundingBox();
@@ -1190,7 +1190,11 @@ export async function run({ browser, base, mode, dist, out }) {
     el.querySelector("label").getBoundingClientRect().left - el.getBoundingClientRect().left < 20,
     Math.abs(el.querySelector(".range-value").getBoundingClientRect().right - el.getBoundingClientRect().right) < 8,
   ]);
-  assert.deepEqual(await page.locator("#settings .width .seg label").allTextContents(), ["Narrow", "Medium", "Full"]);
+  // Width (TOOLS-512): a slider from 20 to 100% of the screen, and today's three steps as buttons that light up on their value.
+  assert.deepEqual(await page.locator("#settings .width-steps button").allTextContents(), ["Narrow", "Medium", "Full"]);
+  const widthState = (p) => p.evaluate(() => [document.querySelector(".width").value, document.querySelector(".width-val").value,
+    [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)]);
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "a new visitor: Medium, 960px of this 1366px window, sits at 70%");
   assert.deepEqual(await page.locator("#settings .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
   assert.equal(await page.locator('input[name="layout"]:checked').getAttribute("value"), "lines", "a new visitor gets the Lines layout");
   // Line height and paragraph spacing (TOOLS-486): taller rows, more room between paragraphs.
@@ -1205,7 +1209,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator('#settings .layout .seg label:has-text("Paragraphs")').click();
   await page.locator(".size").fill("70");
   await page.locator(".speed").fill("120");
-  await page.locator('#settings .seg label:has-text("Narrow")').click();
+  await page.locator("[data-width-step=narrow]").click();
+  assert.deepEqual(await widthState(page), ["44", "44", ["Narrow"]], "Narrow lights up and the slider goes to where 600px sits on this window");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "narrow", "a step is kept as its word, as before");
   assert.deepEqual([await page.locator(".size-val").inputValue(), await page.locator(".speed-val").inputValue()], ["70", "120"], "the boxes show the sliders' values");
   assert.deepEqual(await sliderLook(page), ["none", 44, true, true, true], "the page's own slider across the whole box: the name on the left, the value on the right");
   assert.deepEqual(await settingsSliderHits(page), [["size", false], ["value", true]], "in Settings: the name presses the slider, the value takes typing");
@@ -1229,7 +1235,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".section").first().waitFor();
   assert.deepEqual(await page.evaluate(() => [
     getComputedStyle(document.documentElement).getPropertyValue("--size").trim(),
-    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('input[name="width"]:checked').value,
+    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('[data-width-step][aria-pressed="true"]').dataset.widthStep,
     document.querySelector(".line-height").value, document.querySelector(".para-space").value,
     document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout,
   ]), ["70px", "70", "120", "narrow", "180", "120", "paragraphs", "paragraphs"]);
@@ -1241,10 +1247,37 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.waitForTimeout(250);
   await shot(page, "narrow-column-desktop");
   await (await dock(page, ".settings-btn")).click();
-  await page.locator('#settings .seg label:has-text("Full")').click();
+  await page.locator("[data-width-step=full]").click();
   const fullCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width);
   assert.ok(fullCol > 1300, `full column is ${fullCol}px`);
-  await page.locator('#settings .seg label:has-text("Medium")').click();
+  assert.deepEqual(await widthState(page), ["92", "92", ["Full"]], "Full sits at 92% (4% room each side, as always)");
+  // The slider: a share of the window from 20 to 100%, 100 edge to edge with 16px room on each side.
+  const textCol = () => page.locator(".script").evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { left: Math.round(r.left + parseFloat(cs.paddingLeft)), w: Math.round(r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), page: document.documentElement.clientWidth };
+  });
+  await page.locator(".width").fill("100");
+  let col = await textCol();
+  assert.deepEqual([col.left, col.w], [16, col.page - 32], `100%: edge to edge with 16px room on each side (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["100", "100", []], "no step lights up at 100%");
+  await page.locator(".width").fill("20");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.2) < 1.5 && Math.abs(col.left * 2 + col.w - col.page) < 2, `20%: a fifth of the window, centred (${JSON.stringify(col)})`);
+  await page.locator(".width-val").fill("57");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.57) < 1.5, `a typed 57% (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["57", "57", []], "the slider follows the typed value");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "57", "a share is kept as its number");
+  await page.locator(".width").fill("70");
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "on Medium's value Medium lights up");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual([await widthState(page), Math.abs((await textCol()).w - 0.7 * (await textCol()).page) < 1.5], [["70", "70", ["Medium"]], true], "the slider's width is remembered after a reload");
+  await scrollToSection(page, 2);
+  await page.waitForTimeout(250);
+  await (await dock(page, ".settings-btn")).click();
+  await page.locator("[data-width-step=medium]").click();
   // Changing the line height, the paragraph spacing or the layout keeps the line at the reading line where it was.
   const CHANGES = [["line-height", 200], ["para-space", 0], ["layout", "lines"], ["line-height", 110], ["para-space", 200], ["layout", "paragraphs"], ["line-height", 165], ["layout", "lines"]];
   // What sits at the reading line: the script line (or reminder) and the word under it, its place
@@ -1281,7 +1314,7 @@ export async function run({ browser, base, mode, dist, out }) {
   };
   await keepsPlace("mid-script");
   // A paragraph that wraps onto several rows, with the reading line on one of its last rows.
-  await page.locator('input[name="width"][value="narrow"]').evaluate((el) => el.click());
+  await page.locator("[data-width-step=narrow]").evaluate((el) => el.click());
   await page.locator(".size-val").fill("70");
   await page.evaluate(() => {
     const p = [...document.querySelectorAll(".script .para")].reduce((a, b) => (b.getBoundingClientRect().height > a.getBoundingClientRect().height ? b : a));
@@ -1431,7 +1464,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".speed-val").press("Enter");
   assert.equal(await page.locator("#settings:popover-open").count(), 1, "Enter in a value box keeps Settings open");
   await page.keyboard.press("Escape");
-  ok("Settings popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Narrow/Medium/Full width and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
+  ok("Settings popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Width slider from 20 to 100% (100: 16px from each edge) with Narrow/Medium/Full buttons that light up on their value, and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
 
   // Without CSS anchor positioning the page places the popovers itself.
   const noAnchor = await browser.newContext(DESKTOP);
@@ -3447,9 +3480,17 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(m, ".settings-btn")).click();
   await popAbove(m, "#settings", ".settings-btn", "mobile Settings");
   await noOverflow(m, "mobile Settings popover");
-  await m.locator('#settings .seg label:has-text("Narrow")').click();
+  // Width at 100% on a phone: 16px room on each side (more beside the rail's strip), nothing scrolls sideways.
+  await m.locator("#settings .width").fill("100");
+  assert.deepEqual(await m.locator(".script").evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return [Math.round(r.left + parseFloat(cs.paddingLeft)), Math.round(r.right - parseFloat(cs.paddingRight)), document.documentElement.scrollWidth <= document.documentElement.clientWidth];
+  }), [16, 374, true], "phone at 100%: the words reach 16px from each edge, no sideways scroll");
+  await noOverflow(m, "phone at 100% width");
+  await m.locator("[data-width-step=narrow]").click();
+  assert.equal(await m.locator("[data-width-step=narrow]").getAttribute("aria-pressed"), "true", "a phone: Narrow lights up (every step is 92% there)");
   assert.deepEqual(await bigButtons(m), [["Follow my voice", ""], ["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]]);
-  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .obs", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width label", "#settings .layout label"]) {
+  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .obs", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width", "#settings .width-steps button", "#settings .layout label"]) {
     for (const loc of await m.locator(sel).all()) {
       const box = await loc.boundingBox();
       assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `${sel} fits a phone as a 44px target: ${JSON.stringify(box)}`);
@@ -3465,7 +3506,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await settingsSliderHits(m), [["size", false], ["value", true]], "mobile Settings: the name presses the slider, the value takes typing");
   await m.locator("#settings .size-field .range-value").tap();
   assert.equal(await m.evaluate(() => document.activeElement.classList.contains("size-val")), true, "a tap on the value opens it for typing");
-  await m.locator('#settings .seg label:has-text("Narrow")').click();
+  await m.locator("[data-width-step=narrow]").click();
   await shot(m, "settings-popover-mobile");
   await closeUp(m, "#settings", "settings-close-up-mobile");
   await m.mouse.click(195, 120);
@@ -4790,7 +4831,7 @@ export async function run({ browser, base, mode, dist, out }) {
     });
     for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"]]) {
       await TW.setViewportSize({ width, height });
-      await viaSettings(TW, `input[name="width"][value="${choice}"]`);
+      await viaSettings(TW, `[data-width-step="${choice}"]`);
       await viaSettings(TW, 'input[name="show"][value="all"]');
       const all = await colWidth();
       await viaSettings(TW, 'input[name="show"][value="text"]');

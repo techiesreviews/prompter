@@ -12,7 +12,9 @@ import { PRESET_NAMES } from "./core.mjs";
 export const SETTINGS = {
   speed: { key: "prompter-speed", fallback: 40, min: 1, max: 999, whole: true }, // px per second
   size: { key: "prompter-size", fallback: 52, phone: 32, min: 10, max: 300, whole: true }, // px
-  width: { key: "prompter-width", fallback: "medium", choices: ["narrow", "medium", "full"] },
+  // The text column: a share of the screen from 20 to 100% (100: edge to edge with 16px room each side), or
+  // one of today's three steps, kept as a word so it means what it always meant on any screen (TOOLS-512).
+  width: { key: "prompter-width", fallback: "medium", choices: ["narrow", "medium", "full"], min: 20, max: 100, whole: true },
   // Line height and the room between paragraphs, in percent of the text size; Lines ends each row after
   // a comma or a full stop, Paragraphs lets the lines of one thought flow together (TOOLS-486).
   lineHeight: { key: "prompter-line-height", fallback: 165, min: 110, max: 200, whole: true, quiet: true },
@@ -58,9 +60,21 @@ const usable = (s, n) => Boolean(n) || (n === 0 && s.min === 0);
 export function settingValue(name, raw) {
   const s = SETTINGS[name];
   if (s.on) return raw === true || raw === s.on;
-  if (s.choices) return s.choices.includes(raw) ? raw : s.fallback;
+  if (s.choices?.includes(raw)) return raw;
+  if (s.min === undefined) return s.fallback;
   const n = s.whole ? Math.round(toNumber(raw)) : toNumber(raw);
-  return Math.min(s.max, Math.max(s.min, usable(s, n) ? n : s.fallback));
+  return usable(s, n) ? Math.min(s.max, Math.max(s.min, n)) : s.fallback;
+}
+
+/** Today's width steps: the column at most so many pixels wide, inside 4% room on each side of the window. */
+const WIDTH_STEPS = { narrow: 600, medium: 960, full: Infinity };
+
+/** Where a width sits on the slider (whole percent of a window `screen` px wide): a share is itself; a step depends on the window. */
+export function widthPercent(value, screen) {
+  const s = SETTINGS.width;
+  if (typeof value === "number") return value;
+  const px = Math.min(WIDTH_STEPS[value] ?? WIDTH_STEPS[s.fallback], screen * 0.92);
+  return Math.min(s.max, Math.max(s.min, Math.round((px / screen) * 100)));
 }
 
 /**
