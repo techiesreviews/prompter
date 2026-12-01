@@ -920,6 +920,17 @@ export async function run({ browser, base, mode, out }) {
       return [Math.round(r.left + parseFloat(cs.paddingLeft)), Math.round(r.right - parseFloat(cs.paddingRight)), document.documentElement.scrollWidth <= document.documentElement.clientWidth];
     });
     assert.deepEqual(edge, [52, 338, true], "phone at 100% beside the rail's strip: 52px room each side, no sideways scroll");
+    // The strip comes and goes with Settings open (its OBS button is there): Medium's place on the slider follows at once.
+    await p.evaluate(() => document.querySelector("#settings").showPopover());
+    await p.locator('#settings [data-width-step="medium"]').click();
+    const widthNow = () => p.evaluate(() => [document.querySelector("#settings .width").value, document.querySelector('[data-width-step="medium"]').getAttribute("aria-pressed")]);
+    await p.locator("#settings .big-toggle.obs").click();
+    await until(p, () => document.querySelector(".rec-rail").hidden && document.querySelector("#settings .width").value === "90");
+    assert.deepEqual(await widthNow(), ["90", "true"], "OBS off, no strip: Medium sits at 90 on a phone (5 % room each side)");
+    await p.locator("#settings .big-toggle.obs").click();
+    await until(p, () => !document.querySelector(".rec-rail").hidden && document.querySelector("#settings .width").value === "73");
+    assert.deepEqual(await widthNow(), ["73", "true"], "OBS on again, the strip back: Medium sits at 73, still lit, with Settings never closed");
+    await p.evaluate(() => document.querySelector("#settings").hidePopover());
   } finally {
     await phone.close();
     await obs.stop();
