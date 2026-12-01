@@ -50,7 +50,7 @@ Send each JSON-RPC message as its own POST with the headers ${mdCode("Authorizat
 1. Call ${mdCode("get_format")} and follow the format and the rules it returns.
 2. Interview me about my video or livestream, a few questions at a time.
 3. Write the script, call ${mdCode("check_script")} and fix what it reports.
-4. Call ${mdCode("show_script")}: it opens the script in my prompter, in the tab where I copied this message. To change the script that is open there, read it first with ${mdCode("get_open_script")}. Call ${mdCode("make_prompter_link")} only if I ask for a link.
+4. Call ${mdCode("show_script")} with the video's title as ${mdCode("title")}: it opens the script in my prompter, in the tab where I copied this message, and my recordings of it save in a folder named after the video. To change the script that is open there, read it first with ${mdCode("get_open_script")}. Call ${mdCode("make_prompter_link")} only if I ask for a link.
 
 Everything stops when I choose Disconnect MCP: calls then fail with 401, so discard the token. The token also stops working after eight hours.`;
 }

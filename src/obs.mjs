@@ -115,6 +115,27 @@ export function isTakeName(format) {
 /** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
 export const BEST_MARK = "0-";
 
+/** A folder's own name from its path ("Stream" for "D:\\Stream\\"); "" for a drive's root or no path. */
+export function dirName(dir) {
+  const last = String(dir || "").split(/[\\/]+/).filter(Boolean).at(-1) || "";
+  return last.endsWith(":") ? "" : last;
+}
+
+/** Where a project's takes save, written as OBS writes its folder: "D:\\Stream\\my-video\\". */
+export function takesPlace(dir, project) {
+  const sep = String(dir).includes("\\") ? "\\" : "/";
+  return `${String(dir).replace(/[\\/]+$/, "")}${sep}${project}${sep}`;
+}
+
+/**
+ * The folder picked for the 0- mark is not the one OBS records to (TOOLS-500), told by its name as the
+ * browser shows it (`picked`, its handle's name). False when OBS's folder is not known or is a drive's root.
+ */
+export function wrongFolder(dir, picked) {
+  const want = dirName(dir);
+  return Boolean(want && picked && want.toLowerCase() !== String(picked).toLowerCase());
+}
+
 /**
  * The renames that leave only the favourite take's files with the `0-` mark, from the names really in
  * the scene's folder (never from memory: another computer or cleared site data may disagree): files
@@ -1099,5 +1120,13 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
   }
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux });
+  /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in Settings; null when OBS will not say. */
+  async function recordDir() {
+    try {
+      const dir = (await request("GetRecordDirectory"))?.recordDirectory;
+      return typeof dir === "string" && dir ? dir : null;
+    } catch { return null; }
+  }
+
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux, recordDir });
 }
