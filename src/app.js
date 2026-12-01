@@ -223,7 +223,6 @@ function showStart() {
   setAuto(false);
   hidePopovers();
   dropPrep();
-  if (prep.open) prep.close();
   prepBtn.hidden = true;
   // A drag of the reading line ends here; the line goes back to where it was.
   if (lineDrag && handle.hasPointerCapture(lineDrag.id)) handle.releasePointerCapture(lineDrag.id);
@@ -1987,8 +1986,17 @@ function markShown() {
 // main screen goes back to the page at the reading line, or to its own waiting page while none is above
 // it yet, so no page shows early on a screen that may be recorded. Closing the list stops the run.
 let prepRun = null; // { script, timer } while the pages open
-// A newer script or the start screen ends a run where it is: the new one's own page comes as usual.
-function dropPrep() { if (prepRun) clearTimeout(prepRun.timer); prepRun = null; }
+// A newer script or the start screen closes the list; a run ends and the main screen shows its own
+// waiting page, as the page before belongs to the script before (the new one's own page comes as usual).
+function dropPrep() {
+  const run = prepRun;
+  prepRun = null;
+  if (run) {
+    clearTimeout(run.timer);
+    if (connected() && !placing) screenWaits();
+  }
+  if (prep.open) prep.close();
+}
 let prepBlocked = false; // the browser blocked the main screen this list asked for
 let prepWatch = 0;
 let prepDrawn = "";
@@ -2026,12 +2034,13 @@ function drawPrep() {
   prepPages.innerHTML = rows;
   prepChecks.innerHTML = checks;
   prepGo.textContent = go;
-  if (focused !== null) prepPages.querySelector(`[data-i="${focused}"]`)?.focus();
+  // A row's Open button gone (its page opened): the focus goes to the main button, never the page.
+  if (focused !== null) (prepPages.querySelector(`[data-i="${focused}"]`) || prepGo).focus();
 }
 // Shown only while the open script opens pages.
 function drawPrepBtn() { prepBtn.hidden = isEmpty() || !scripts.now.sections.some((s) => s.links.length); }
 function openPrep() {
-  setAuto(false); // the script waits while the list is open
+  setAuto(false); // the script waits while the list is open (Follow my voice too: onVoiceResult holds what is heard)
   prepBlocked = false;
   prepDrawn = "";
   drawPrep();
@@ -2044,12 +2053,13 @@ function pressPrepGo() {
   if (prepRun) { endPrep(); return; }
   const left = pagesHere().filter((p) => ["wait", "opening"].includes(prepState(p)));
   if (!left.length) { prep.close(); return; }
+  // Running before Connect, so the new main screen does not load the reading line's page first.
+  prepRun = { script: scripts.now, timer: 0 };
   if (!connected()) {
     connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
     prepBlocked = !connected();
-    if (prepBlocked) { drawPrep(); return; } // the row says so; the alert behind the list stays for after
+    if (prepBlocked) { prepRun = null; drawPrep(); return; } // the row says so; the alert behind the list stays for after
   }
-  prepRun = { script: scripts.now, timer: 0 };
   stepPrep();
 }
 // One page at a time: the one before had its time, so it is ready, and the next one not open yet goes.
@@ -2078,7 +2088,8 @@ function endPrep() {
   prepRun = null;
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.delete(url);
-  if (scripts.current(script) && connected()) {
+  // During the first Connect's placement wait nothing was sent yet: the wait sends the reading line's page.
+  if (scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
     if (link && !cutsLink(link)) showLink(at.s, at.l, true);
@@ -2559,7 +2570,7 @@ function endVoiceMove() {
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
-  if (!voiceOn || handScrolling || voiceScrolling || askShowing || !cur) return;
+  if (!voiceOn || handScrolling || voiceScrolling || askShowing || prep.open || !cur) return;
   if (Number(cur.dataset.k) !== voiceBrought || voiceWord !== voiceBroughtWord) markLine(Number(cur.dataset.k), true, voiceWord);
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
@@ -2711,7 +2722,8 @@ function onVoiceResult(e) {
   // While the Producer's cue box shows, the host reads it, not the script: what is heard then, and until
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
-  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
+  // The same while Before recording's list covers the script.
+  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing || prep.open);
   // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
@@ -3053,7 +3065,7 @@ prepPages.addEventListener("click", (e) => {
   drawPrep();
 });
 // Closing the list (Close, Esc) stops a run and puts the main screen back.
-prep.addEventListener("close", () => { clearInterval(prepWatch); endPrep(); });
+prep.addEventListener("close", () => { clearInterval(prepWatch); endPrep(); voiceCatchUp(); });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
 $("#settings").addEventListener("toggle", (e) => {
