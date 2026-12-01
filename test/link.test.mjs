@@ -70,6 +70,18 @@ test("a link can carry the script's save date (&d=); links without one stay as t
   assert.equal(readHash("#s=abc&d=2026-02-31").saved, null, "a hand-edited link with a made-up date shows no date");
 });
 
+test("a link can carry the name of the file the script came from (&n=), so a reload keeps the takes' folder", async () => {
+  const named = await makeLink("a", "lex", SITE, "2026-11-10", "Melapress Black Friday");
+  assert.ok(named.endsWith("&p=lex&d=2026-11-10&n=Melapress%20Black%20Friday"), named);
+  assert.equal(readHash(new URL(named).hash).name, "Melapress Black Friday");
+  assert.equal(linkExtras("default", null, "a&b=c #d"), "&n=a%26b%3Dc%20%23d", "marks are kept apart from the link's own");
+  assert.equal(readHash(`#s=abc${linkExtras("default", null, "a&b=c #d")}`).name, "a&b=c #d");
+  assert.equal(linkExtras("default", null, ""), "", "no name, none written");
+  assert.equal(readHash("#s=abc").name, "", "a link without one has no name");
+  assert.equal(readHash(`#s=abc&n=${"x".repeat(200)}`).name.length, 80, "a hand-made long name is cut");
+  assert.equal(readHash("#s=abc&n=%20%20").name, "", "only spaces is no name");
+});
+
 test("savedDate accepts only a real calendar date as YYYY-MM-DD", () => {
   assert.equal(savedDate("2026-11-10"), "2026-11-10");
   assert.equal(savedDate("2024-02-29"), "2024-02-29");

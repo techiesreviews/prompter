@@ -752,20 +752,31 @@ export function formatSavedDate(value) {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-/** The part of a link after the script: `&p=lex` and `&d=2026-11-10`, each only when it is not the default or unknown. */
-export function linkExtras(presetName, saved) {
+/** The longest script name a link carries (the name of the file it came from). */
+export const NAME_MAX = 80;
+/** A script's name as a link carries it: trimmed, at most NAME_MAX characters ("" when none). */
+export function scriptName(value) {
+  return String(value ?? "").trim().slice(0, NAME_MAX).trim();
+}
+
+/**
+ * The part of a link after the script: `&p=lex`, `&d=2026-11-10` and `&n=` the name of the file the script came
+ * from (its takes' folder is named after it), each only when it is not the default or unknown.
+ */
+export function linkExtras(presetName, saved, name = "") {
   const day = savedDate(saved);
-  return `${presetName === "default" || !isPreset(presetName) ? "" : `&p=${presetName}`}${day ? `&d=${day}` : ""}`;
+  const n = scriptName(name);
+  return `${presetName === "default" || !isPreset(presetName) ? "" : `&p=${presetName}`}${day ? `&d=${day}` : ""}${n ? `&n=${encodeURIComponent(n)}` : ""}`;
 }
 
 /** Build a prompter link; the script travels only in the fragment. `saved` (YYYY-MM-DD) is the day the script was saved. */
-export async function makeLink(text, presetName, origin = SITE, saved = null) {
-  return `${origin.replace(/\/+$/, "")}/#s=${await encodeScript(text)}${linkExtras(presetName, saved)}`;
+export async function makeLink(text, presetName, origin = SITE, saved = null, name = "") {
+  return `${origin.replace(/\/+$/, "")}/#s=${await encodeScript(text)}${linkExtras(presetName, saved, name)}`;
 }
 
-/** Read { data, preset, saved } from a location hash like "#s=…&p=lex&d=2026-11-10". */
+/** Read { data, preset, saved, name } from a location hash like "#s=…&p=lex&d=2026-11-10&n=My%20video". */
 export function readHash(hash) {
   const q = new URLSearchParams(String(hash || "").replace(/^#/, ""));
   const p = q.get("p");
-  return { data: q.get("s"), preset: isPreset(p) ? p : null, saved: savedDate(q.get("d")) };
+  return { data: q.get("s"), preset: isPreset(p) ? p : null, saved: savedDate(q.get("d")), name: scriptName(q.get("n")) };
 }
