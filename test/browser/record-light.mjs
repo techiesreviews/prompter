@@ -163,7 +163,8 @@ export async function run({ browser, base, mode, out }) {
     await page.keyboard.press("r");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
     await obsUntil(() => obs.record.active, "OBS records");
-    assert.match(obs.record.path, /scenes\\02-second-part\\scene-02-second-part-take-01\.mkv$/, "under the scene's folder and the take's name");
+    // TOOLS-499: a script with no title and no file name records under its first part's name, never `scenes`.
+    assert.match(obs.record.path, /\\first-part\\02-second-part\\scene-02-second-part-take-01\.mkv$/, "under the script's first part, the scene's folder and the take's name");
     l = await light(page);
     assert.deepEqual([l.tag, l.star, l.label], [null, null, "Recording scene 2, take 1. Stop"], "the scene and take make way for the timer");
     await page.waitForTimeout(1200);
@@ -184,7 +185,7 @@ export async function run({ browser, base, mode, out }) {
     l = await light(page);
     assert.deepEqual([l.tag, l.star, l.label], ["S2 · T1", "★", "Record scene 2, take 2"]);
     await shot(page, "record-light-after-take-desktop");
-    ok("R starts a take: OBS records it as scenes/02-second-part/scene-02-second-part-take-01, OBS's own file name goes back once it started; the light's dot is lit and the timer runs; scrolling still works; R again stops it, and the take shows with its star (S2 · T1 ★)");
+    ok("R starts a take: OBS records it as first-part/02-second-part/scene-02-second-part-take-01, OBS's own file name goes back once it started; the light's dot is lit and the timer runs; scrolling still works; R again stops it, and the take shows with its star (S2 · T1 ★)");
 
     // A click records take 2; the next scene (→) stops it first.
     await page.locator(".rec-light").click();
@@ -214,7 +215,7 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(await page.locator('.rail-take[data-take="1"]').getAttribute("data-best"), "true");
     const book = JSON.parse(await page.evaluate(() => localStorage.getItem("prompter-takes")));
     const scenes = Object.values(book.videos)[0].scenes;
-    const { chose, ...stored } = scenes["02-second-part"];
+    const { chose, ...stored } = scenes["first-part/02-second-part"];
     assert.deepEqual(stored, { takes: [1, 2], best: 1 }, "the takes and the best one are kept on this device");
     assert.ok(chose > 0, "the time the star was picked is kept, so the folder's favourite on disk follows it");
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 10); // closed once the pointer left it (a click lets go of focus)
@@ -250,7 +251,7 @@ export async function run({ browser, base, mode, out }) {
     await page.locator(".rec-star").click();
     assert.equal((await light(page)).star, "★");
     const kept = JSON.parse(await page.evaluate(() => localStorage.getItem("prompter-takes")));
-    const { takes: keptTakes, best: keptBest } = Object.values(kept.videos)[0].scenes["02-second-part"];
+    const { takes: keptTakes, best: keptBest } = Object.values(kept.videos)[0].scenes["first-part/02-second-part"];
     assert.deepEqual({ takes: keptTakes, best: keptBest }, { takes: [1, 2], best: 2 }, "the star click is kept with OBS gone");
     await page.mouse.move(683, 450);
     await page.keyboard.press("ArrowLeft");
@@ -579,7 +580,7 @@ export async function run({ browser, base, mode, out }) {
     await page.keyboard.press("r");
     await obsUntil(() => obs.requests("StartRecord").length === startsBefore + 1, "OBS is asked to record the take");
     const waitingName = obs.record.format;
-    assert.match(waitingName, /^scenes\/03-last-part\/scene-03-last-part-take-\d\d$/, "the take's name is in OBS");
+    assert.match(waitingName, /^first-part\/03-last-part\/scene-03-last-part-take-\d\d$/, "the take's name is in OBS");
     const waitingTake = Number(waitingName.slice(-2));
     await tagIs(page, "OBS didn’t start recording", 9000);
     assert.equal(await labelOf(), `OBS didn’t start recording yet. Call off take ${waitingTake} of scene 3`);
@@ -1325,7 +1326,7 @@ export async function run({ browser, base, mode, out }) {
   ok("two tabs on the same scene: when the first tab's take 1 is called off after OBS took its start, the take the second tab asked for meanwhile records as take 2, never take 1 again");
 
   // TOOLS-499: a script with a `# Title` line records under that project's folder, and its take numbers
-  // count apart from the same scene of a script with no title (the folder `scenes`, as before).
+  // count apart from the same scene of a script with no title (named after its first part).
   // TOOLS-498: All scenes, at the top of the rail, opens the Scenes page: a row per scene with its takes
   // and the best one; a row goes to that scene, and Close or Esc closes the page.
   obs = await startObsStandin({ port: 4455 });
@@ -1471,17 +1472,49 @@ export async function run({ browser, base, mode, out }) {
     await until(pp, () => !document.querySelector(".scenes-page").open);
     ok("during a take, Enter on the Scenes page's own row keeps the take going; with 30 takes the scene's name keeps its room");
 
-    // The same scenes in a script with no title (and no file name): the folder `scenes`, numbered on its own.
+    // The same scenes in a script with no title (and no file name): named after its first part (TOOLS-499,
+    // Lex: "It goes in scenes, but it doesn't get the title of the video"), numbered on its own.
     await open(pp);
     await toSection(pp, 2);
     await tagIs(pp, "S2 · T1");
     assert.equal(await pp.locator(".rec-light").getAttribute("aria-label"), "Record scene 2, take 1", "a project's takes are counted apart");
     await pp.keyboard.press("r");
     await obsUntil(() => obs.record.active, "OBS records");
-    assert.equal(obs.record.path, "D:\\Stream\\scenes\\02-second-part\\scene-02-second-part-take-01.mkv", "no title: the folder `scenes`, as before");
+    assert.equal(obs.record.path, "D:\\Stream\\first-part\\02-second-part\\scene-02-second-part-take-01.mkv", "no title: the folder of its first part, never `scenes`");
     await pp.keyboard.press("r");
     await obsUntil(() => !obs.record.active, "it stops");
-    ok("a script with no title records under `scenes`, as before, with its own take numbers");
+    ok("a script with no title and no file name records under its first part's name (first-part/), never `scenes`, with its own take numbers");
+
+    // The demo records in a folder of its own, never beside a real video's.
+    // The demo opens with a PREP part, so its scene 2 is its fourth section.
+    await pp.goto(`${base}#demo`);
+    await until(pp, () => /EYES ON THE LENS/.test(document.querySelectorAll(".section")[3]?.textContent || ""));
+    await toSection(pp, 3);
+    await tagIs(pp, "S2 · T1");
+    await pp.keyboard.press("r");
+    await obsUntil(() => obs.record.active, "OBS records the demo's take");
+    assert.match(obs.record.path, /^D:\\Stream\\prompter-demo\\02-[\w-]+\\scene-02-[\w-]+-take-01\.mkv$/, "the demo's folder");
+    await pp.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "it stops");
+    ok("the demo records under prompter-demo/");
+
+    // TOOLS-499: the script the person's agent shows with the video's title records under that title, as
+    // Lex's scripts (no # title line, every file named prompter.md) come to the Prompter.
+    if (mode === "wrangler") {
+      await open(pp);
+      const agent = await linkAgent(pp);
+      const shown = await agent("tools/call", { name: "show_script", arguments: { markdown: SCRIPT, title: "Black Friday hosting stack" } });
+      assert.equal(shown.isError, undefined, "show_script opens it");
+      await until(pp, () => /[#&]n=Black(%20|\+)Friday/.test(location.hash), "the address keeps the title, so a reload keeps the folder");
+      await toSection(pp, 2);
+      await tagIs(pp, "S2 · T1");
+      await pp.keyboard.press("r");
+      await obsUntil(() => obs.record.active, "OBS records the agent's script");
+      assert.equal(obs.record.path, "D:\\Stream\\black-friday-hosting-stack\\02-second-part\\scene-02-second-part-take-01.mkv", "the video's title names the folder");
+      await pp.keyboard.press("r");
+      await obsUntil(() => !obs.record.active, "it stops");
+      ok("show_script with the video's title: its takes record under black-friday-hosting-stack/, and the address keeps the title (&n=)");
+    }
   } finally {
     await project.close();
     await obs.stop();
