@@ -108,6 +108,21 @@ const scripts = openScripts({ clock: window });
 let notKept = null; // the title of the last script opened when it could not be kept on this device ("" if none), else null
 let preset = prefs.read("preset");
 let mainWin = null;
+// The browser helper (TOOLS-491 step 3, src/helper.mjs): when the small extension is installed in this
+// browser, it keeps the main screen window, with a real tab per page that the Prompter brings to the
+// front at its line, so a page opened once (the Playground) never loads again. Without it, nothing here
+// changes: one window that loads each page in turn (mainWin above). It says it is here at load.
+let helperScreen = false; // the helper's main screen window is open
+let helperOpening = false; // Connect waits for the placement answer and the helper's window
+let helperSeq = 0; // only the newest ask's answer changes what shows
+const helper = helperLink({
+  post: (m) => window.postMessage(m, "/"), // this tab only
+  clock: window,
+  onChange: () => { setConnected(connectBtn.dataset.on); if (prep.open) drawPrep(); }, // the button's title names the helper
+  onScreen: () => helperGone(),
+});
+window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
+helper.hello();
 let hintShown = false;
 let hintTimer = 0;
 let clockStart = 0;
@@ -1623,7 +1638,7 @@ function setObsPassword(value) {
   obs.turn(true, value);
 }
 
-function connected() { return mainWin && !mainWin.closed; }
+function connected() { return helper.linked ? helperScreen : mainWin && !mainWin.closed; }
 
 // The main screen's button in Settings: orange while connected, an orange dashed screen once its
 // window is gone (closed, or cut off by its page: "cut"); the Settings button shows a dot then.
@@ -1633,8 +1648,95 @@ function setConnected(on) {
   connectBtn.dataset.on = String(on);
   const name = SCREEN_SAYS[on];
   connectBtn.setAttribute("aria-label", name);
-  connectBtn.title = on === "cut" ? name + SCREEN_CUT_HELP : name;
+  connectBtn.title = on === "cut" ? name + SCREEN_CUT_HELP : helper.linked ? `${name}. Through the browser helper: each page gets a tab of its own there, brought to the front at its line.` : name;
   updateSettingsBtn();
+}
+
+// The helper's main screen window was closed by hand: the button says Connect again, and pages that
+// come by themselves say Missed until it is connected (nothing opens by itself, as before a first Connect).
+function helperGone() {
+  helperScreen = false;
+  helperSeq++;
+  scripts.now.shownUrl = "";
+  setConnected(false);
+  markShown();
+  drawNext();
+  setStatus("The main screen was closed.");
+}
+
+// Connect with the helper: the window placement ask comes first (from this click, as without the
+// helper), then the helper opens its window, on the other screen when allowed, and the page at the
+// reading line goes there.
+function helperConnect() {
+  if (helperOpening) return;
+  const asking = !screenArea() && !screensAnswered && Boolean(window.getScreenDetails);
+  const answer = asking ? askScreens() : null;
+  helperOpening = true;
+  setStatus("");
+  hideHint();
+  Promise.race([answer, new Promise((done) => setTimeout(done, asking ? SCREENS_WAIT_MS : 0))])
+    .then(() => helper.ask(HELPER_ASKS.open, { area: screenArea() }))
+    .then((reply) => {
+      helperOpening = false;
+      if (!reply.ok) {
+        helperScreen = false;
+        setConnected(false);
+        setStatus("The browser helper could not open the main screen. Reload the Prompter and try again.");
+        return;
+      }
+      helperScreen = true;
+      setConnected(true);
+      setStatus("Main screen connected.");
+      const at = scripts.now.anchor;
+      if (at && scripts.now.sections[at.s]?.links[at.l]) showLink(at.s, at.l, false);
+      drawNext();
+    });
+}
+
+// A page through the helper: its tab comes to the front, opened there the first time. Failing (no
+// answer, the helper gone), the words keep scrolling, nothing pops up and the screen stays as it was:
+// Text only's strip says Missed, with Open.
+function helperShow(script, si, li, url, fromUser) {
+  const link = script.sections[si].links[li];
+  const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
+  if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
+  if (!fromUser && !helperScreen) {
+    if (connectBtn.dataset.on === "false") showHint(link.label);
+    missed();
+    return;
+  }
+  if (!fromUser && url === script.shownUrl) return;
+  const n = ++helperSeq;
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea() }).then((reply) => {
+    if (!scripts.current(script)) return;
+    // Before recording's row for the page: a page whose tab could not be made or found says so (also
+    // when a newer page went meanwhile, as its run moves on every few seconds), and is ready once shown.
+    const said = script.prepared.get(url);
+    const now = !reply.ok && (said === "opening" || said === "ready") ? "failed" : reply.ok && said === "failed" ? "ready" : said;
+    if (now !== said) { script.prepared.set(url, now); if (prep.open) drawPrep(); }
+    if (n !== helperSeq) return;
+    if (!reply.ok) {
+      missed();
+      setStatus(`Not shown on the main screen: ${link.label}. Its link button tries again.`);
+      return;
+    }
+    if (!helperScreen) { helperScreen = true; setConnected(true); } // a link button opens the main screen too
+    script.shownUrl = url;
+    script.missedKey = "";
+    script.ownUrl = "";
+    markShown();
+    drawNext();
+    setStatus(`On main screen: ${link.label}`);
+  });
+}
+
+// No page above the reading line yet: the helper brings its own waiting page to the front.
+function helperWaits() {
+  helperSeq++;
+  scripts.now.shownUrl = "";
+  markShown();
+  drawNext();
+  helper.ask(HELPER_ASKS.wait, { area: screenArea() });
 }
 
 // A page can cut the main screen off as it loads (Cross-Origin-Opener-Policy: same-origin, as the
@@ -1777,6 +1879,7 @@ function updateSettingsBtn() {
 }
 
 function connect() {
+  if (helper.linked) { helperConnect(); return; }
   if (connectBtn.dataset.on === "true" && !connected()) screenGone(); // before the watch saw it
   const placed = Boolean(screenArea());
   // Only while the ask has no answer yet: answered with no second screen, or refused, a Connect opens
@@ -1876,6 +1979,7 @@ function showLink(si, li, fromUser) {
   if (!s || !s.links[li]) return;
   const link = s.links[li];
   const url = screenUrl(link.url);
+  if (helper.linked) { helperShow(script, si, li, url, fromUser); return; } // no cut-off sites there: its tabs keep no link to this page
   // During the first Connect's placement wait, a link button is the newest choice: nothing held
   // before it goes over it when the wait ends.
   if (placing && fromUser) placingHeld = { script, done: true };
@@ -2000,12 +2104,12 @@ function dropPrep() {
 let prepBlocked = false; // the browser blocked the main screen this list asked for
 let prepWatch = 0;
 let prepDrawn = "";
-const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened" };
+const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened", failed: "didn’t open" };
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
   if (said === "ready" || said === "opened") return said;
-  if (cutsLink(scripts.now.sections[page.s].links[page.l])) return "own";
+  if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
 // The links checked beside the pages, in words: [their name, state ("on" when ready, green), words].
@@ -2015,14 +2119,19 @@ function prepChecked() {
     : [camframe.state, { looking: "looking", reconnecting: "reconnecting", lost: "not found" }[camframe.state] || camframe.state];
   const rec = !obs.on ? ["off", "off"] : obs.state === "on" ? ["on", "connected"]
     : [obs.state, { connecting: "connecting", reconnecting: "reconnecting", lost: "not found", password: "password needed", wrong: "password wrong" }[obs.state] || obs.state];
-  return [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
+  // The browser helper (TOOLS-491 step 3): "Helper linked" when it is installed in this browser.
+  const help = helper.linked ? ["on", "linked"] : ["off", "not installed"];
+  return [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec], ["Helper", ...help]];
 }
+// Without the helper, its row offers the download (the steps are in its title and in docs/helper.md).
+const HELPER_GET = `<a class="btn prep-get" href="${HELPER_ZIP}" download title="Download the browser helper. Unzip it, open chrome://extensions or edge://extensions, turn on Developer mode, choose Load unpacked and pick the prompter-helper folder, then reload the Prompter." aria-label="Get the browser helper">Get it</a>`;
 function drawPrep() {
   const pages = pagesHere();
   const states = pages.map(prepState);
   const rows = pages.map((p, i) => `<li data-state="${states[i]}"><span class="prep-what"><b>${esc(p.label)}</b><span class="prep-where">${esc(p.where)}${p.count > 1 ? ` · shown ${p.count} times` : ""}</span></span><span class="prep-st">${PREP_SAYS[states[i]]}</span>${
     states[i] === "own" ? `<button class="btn prep-open" type="button" data-i="${i}" aria-label="Open ${esc(p.label)} in its own window">Open</button>` : ""}</li>`).join("");
-  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span></li>`).join("");
+  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span>${
+    name === "Helper" && !helper.linked && /^https?:$/.test(location.protocol) ? HELPER_GET : ""}</li>`).join("");
   const left = states.filter((st) => st === "wait" || st === "opening").length;
   const pagesWord = left === 1 ? "the page" : `the ${left} pages`;
   const go = prepRun ? "Stop" : !left ? "Done" : connected() ? `Open ${pagesWord}` : `Connect main screen and open ${pagesWord}`;
@@ -2057,7 +2166,7 @@ function pressPrepGo() {
   prepRun = { script: scripts.now, timer: 0 };
   if (!connected()) {
     connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
-    prepBlocked = !connected();
+    prepBlocked = !connected() && !helperOpening; // the helper's window opens a moment later
     if (prepBlocked) { prepRun = null; drawPrep(); return; } // the row says so; the alert behind the list stays for after
   }
   stepPrep();
@@ -2067,7 +2176,7 @@ function stepPrep() {
   const run = prepRun;
   if (!run) return;
   if (!scripts.current(run.script)) { prepRun = null; return; }
-  if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
+  if (placing || helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move or open its window
   if (!connected()) { endPrep(); return; } // closed or cut off: what is left stays not open
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
@@ -2092,7 +2201,7 @@ function endPrep() {
   if (scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
-    if (link && !cutsLink(link)) showLink(at.s, at.l, true);
+    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, true); // the helper's tabs cannot be cut off
     else screenWaits();
   }
   if (prep.open) drawPrep();
@@ -2100,6 +2209,7 @@ function endPrep() {
 // No page above the reading line yet: the main screen shows its own waiting page again.
 const LOOK_MS = 100; // how often it looks whether the blank page has come, for up to 5 s
 function screenWaits() {
+  if (helper.linked) { helperWaits(); return; }
   const win = mainWin;
   try { win.location.href = "about:blank"; } catch { return; }
   scripts.now.shownUrl = "";

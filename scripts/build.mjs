@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Builds dist/: one self-contained index.html (core, the settings table, follow, the open script's state, speech, agent, the relay's wire list and tab
-// link, the Producer's suggestions strip, camframe, the reading line, the main screen's rules, the range field + app inlined, and the range field's styles), the _headers file whose
-// Content-Security-Policy pins that inline script's hash, and the two font files
-// (the page falls back to system fonts without them).
+// link, the Producer's suggestions strip, camframe, the reading line, the main screen's rules, the browser helper link, the range field + app inlined, and the range field's styles), the _headers file whose
+// Content-Security-Policy pins that inline script's hash, the two font files
+// (the page falls back to system fonts without them), and the browser helper's zip (helper/prompter-helper.zip).
 // Usage: node scripts/build.mjs [outDir=dist] [--host <host> | --host=<host>]
 // --host names the address the page is served from (default the live prompter.techies.tools): the relay's
 // WebSocket is allowed there, and any other address (the preview) asks search engines to stay away.
@@ -20,7 +20,65 @@ export const FONTS = ["inter-latin.woff2", "roboto-mono-latin.woff2", "OFL.txt"]
  * Shared modules inlined into the page, in this order, without `export`. A module may import names from
  * one inlined before it (`import { … } from "./wire.mjs";`): they share the page's scope, so that line is dropped.
  */
-export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/ui/range-field.mjs"];
+export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/helper.mjs", "src/ui/range-field.mjs"];
+
+/** The browser helper's files (helper/), zipped into one folder for the download at /helper/prompter-helper.zip. */
+export const HELPER_FILES = ["manifest.json", "background.js", "screen.js", "content.js", "waiting.html", "waiting.js"];
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (data) => {
+  let c = 0xffffffff;
+  for (const b of data) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+
+/**
+ * A zip of the given [name, bytes] entries, stored (not compressed), with a fixed date, so the same files
+ * always give the same bytes. Windows' Extract All opens it.
+ */
+export function zipStore(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const [name, data] of entries) {
+    const nameBytes = Buffer.from(name, "utf8");
+    const crc = crc32(data);
+    const head = (size, sig) => {
+      const b = Buffer.alloc(size);
+      b.writeUInt32LE(sig, 0);
+      return b;
+    };
+    const local = head(30, 0x04034b50);
+    local.writeUInt16LE(10, 4); // version needed
+    local.writeUInt16LE(0x0800, 6); // names in UTF-8
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(0, 10); // 00:00
+    local.writeUInt16LE((2026 - 1980) << 9 | 1 << 5 | 1, 12); // 2026-01-01
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
+    const central = head(46, 0x02014b50);
+    central.writeUInt16LE(20, 4); // made by
+    local.copy(central, 6, 4, 30); // the same fields from version needed to the name's length
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, nameBytes, data);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + data.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, end]);
+}
 
 /** Shared component styles inlined into the page's style at its marker. */
 export const UI_CSS = ["src/ui/range-field.css"];
@@ -85,6 +143,8 @@ export function build(dir = join(root, "dist"), { host = LIVE_HOST } = {}) {
   writeFileSync(join(dir, "robots.txt"), host === LIVE_HOST ? "User-agent: *\nAllow: /\nDisallow: /mcp\n" : "User-agent: *\nDisallow: /\n");
   mkdirSync(join(dir, "fonts"), { recursive: true });
   for (const file of FONTS) copyFileSync(join(root, "fonts", file), join(dir, "fonts", file));
+  mkdirSync(join(dir, "helper"), { recursive: true });
+  writeFileSync(join(dir, "helper", "prompter-helper.zip"), zipStore(HELPER_FILES.map((file) => [`prompter-helper/${file}`, readFileSync(join(root, "helper", file))])));
   return { html, headers, hash, dir };
 }
 
@@ -100,5 +160,5 @@ if (import.meta.main) {
     else dirs.push(args[i]);
   }
   const { dir, html } = build(resolve(root, dirs[0] || "dist"), { host });
-  console.log(`Wrote ${dir}/index.html (${html.length} bytes), _headers, robots.txt, fonts/ for ${host}`);
+  console.log(`Wrote ${dir}/index.html (${html.length} bytes), _headers, robots.txt, fonts/, helper/prompter-helper.zip for ${host}`);
 }
