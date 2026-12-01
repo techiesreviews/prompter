@@ -8,6 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
+  takeReady, obsRemux,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -146,6 +147,35 @@ test("the favourite's file starts with 0-: the mark moves to the starred take, t
   assert.deepEqual(markMoves([f("02")], base, 0), [], "no favourite yet: nothing gets the mark");
   // OBS's own " (2)" when a name was taken stays part of the name.
   assert.deepEqual(markMoves([`scene-${base}-take-05 (2).mkv`], base, 5), [{ from: `scene-${base}-take-05 (2).mkv`, to: `0-scene-${base}-take-05 (2).mkv` }]);
+});
+
+test("a take's files are ready for the 0- mark once OBS has finished them: the remux's .mp4 there and no size still changing", () => {
+  const base = "02-x";
+  const file = (name, size) => ({ name, size });
+  const mkv = file(`scene-${base}-take-03.mkv`, 900);
+  const mp4 = file(`scene-${base}-take-03.mp4`, 800);
+  const others = [file(`scene-${base}-take-02.mkv`, 5), file(`0-scene-${base}-take-01.mp4`, 5), file("notes.txt", 1)];
+  assert.equal(takeReady(others, null, base, 3, false), "missing", "none of its files in the folder");
+  assert.equal(takeReady([mkv], null, base, 3, false), "wait", "one look is not enough: the size may still change");
+  assert.equal(takeReady([mkv, ...others], [mkv, ...others], base, 3, false), "ready", "remux off: the recording alone, as it was the look before");
+  assert.equal(takeReady([file(mkv.name, 950)], [mkv], base, 3, false), "wait", "still growing");
+  assert.equal(takeReady([mkv], [mkv], base, 3, true), "wait", "remux on: the .mp4 is not there yet");
+  assert.equal(takeReady([mkv, mp4], [mkv, file(mp4.name, 400)], base, 3, true), "wait", "the .mp4 is still being written");
+  assert.equal(takeReady([mkv, mp4], [mkv, mp4], base, 3, true), "ready");
+  assert.equal(takeReady([mkv, mp4], [mkv], base, 3, true), "wait", "a file that just came is looked at once more");
+  const recorded = file(`scene-${base}-take-03.MP4`, 10);
+  assert.equal(takeReady([recorded], [recorded], base, 3, true), "ready", "recorded straight to mp4: OBS has nothing to remux");
+  const marked = file(`0-scene-${base}-take-03.mov`, 10);
+  assert.equal(takeReady([marked], [marked], base, 3, true), "ready", "already marked (another computer): its files still count");
+  assert.equal(takeReady([file(`scene-${base}-take-30.mkv`, 1)], null, base, 3, false), "missing", "take 30 is not take 3");
+});
+
+test("OBS's auto remux setting: on, off, OBS's own default when the profile has none, unknown when OBS will not say", () => {
+  assert.equal(obsRemux({ parameterValue: "true", defaultParameterValue: "false" }), true);
+  assert.equal(obsRemux({ parameterValue: "false", defaultParameterValue: "true" }), false);
+  assert.equal(obsRemux({ parameterValue: null, defaultParameterValue: "true" }), true);
+  assert.equal(obsRemux({ parameterValue: null, defaultParameterValue: null }), null);
+  assert.equal(obsRemux(null), null);
 });
 
 test("the timer reads minutes and seconds", () => {
@@ -2277,4 +2307,20 @@ test("an old answer after a reconnect never hides a recording OBS began since", 
   await sleep(350);
   assert.deepEqual([l.recording, l.take, obs.record.active], [true, null, true], "OBS records, and the link still says so");
   l.turn(false);
+});
+
+test("the link reads OBS's auto remux setting for the 0- mark; null while OBS is out of reach or will not say", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  assert.equal(await l.remux(), true, "OBS's own default: remux on");
+  obs.record.remux = "false";
+  assert.equal(await l.remux(), false);
+  assert.deepEqual(obs.requests("GetProfileParameter").at(-1).requestData, { parameterCategory: "Video", parameterName: "AutoRemux" });
+  obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.remux(), null, "refused: not known");
+  obs.answer = null;
+  l.turn(false);
+  assert.equal(await l.remux(), null, "the link off: not known, and nothing sent");
 });

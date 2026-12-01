@@ -47,7 +47,7 @@ function readFrames(buf) {
  * as usual after that wait, { late: ms } makes the answer now, as things are, and sends it only after
  * that wait (OBS handles requests side by side, so an answer may arrive after a later event). Returns
  * { port, seen, record, connections, stopLag, startLag, drop(), stop(), clients() }: `seen` holds every message the page
- * sent (op and data), `record` OBS's recording ({ active, path, format, directory }).
+ * sent (op and data), `record` OBS's recording ({ active, path, format, directory, remux }).
  */
 export async function startObsStandin({ port = 0, password = null, host = "127.0.0.1" } = {}) {
   const sockets = new Set();
@@ -55,7 +55,7 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
     password,
     answer: null,
     seen: [],
-    record: { active: false, path: "", format: "%CCYY-%MM-%DD %hh-%mm-%ss", directory: "D:\\Stream" },
+    record: { active: false, path: "", format: "%CCYY-%MM-%DD %hh-%mm-%ss", directory: "D:\\Stream", remux: null },
     connections: 0,
     /** How long after answering StopRecord the recording has really stopped (OBS answers first). */
     stopLag: 20,
@@ -115,6 +115,8 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
       case "GetRecordStatus": reply(true, { outputActive: obs.record.active, outputPaused: false, outputTimecode: "00:00:00.000", outputDuration: obs.record.active ? Date.now() - obs.record.startedAt : 0, outputBytes: 0 }); break;
       case "GetProfileParameter":
         if (requestData.parameterCategory === "Output" && requestData.parameterName in params()) reply(true, { parameterValue: params()[requestData.parameterName], defaultParameterValue: "%CCYY-%MM-%DD %hh-%mm-%ss" });
+        // Auto remux (the profile's Video/AutoRemux): `record.remux` "true" or "false", null for OBS's own default (on).
+        else if (requestData.parameterCategory === "Video" && requestData.parameterName === "AutoRemux") reply(true, { parameterValue: obs.record.remux, defaultParameterValue: "true" });
         else reply(true, { parameterValue: null, defaultParameterValue: null });
         break;
       case "SetProfileParameter":

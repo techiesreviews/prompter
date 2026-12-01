@@ -103,6 +103,11 @@ const PAIRS = [
   ["muted", "panel-2", "a hovered scene's name and take count on the Scenes page"],
   ["dim", "panel-2", "a hovered scene's dash on the Scenes page"],
   ["star", "panel-2", "a hovered scene's best take on the Scenes page"],
+  // The 0- mark in Settings (TOOLS-500): its note on the Settings popover, the folder's name in --text, a
+  // choice the browser cannot make in --dim.
+  ["muted", "panel", "the 0- mark's note under the OBS link in Settings"],
+  ["text", "panel", "the project folder and \"0- mark off\" in that note"],
+  ["dim", "panel", "the 0- choices where the browser cannot rename files"],
   ["dim", "bg", "a take's dot on the Scenes page (graphic)", 3],
   ["star", "bg", "the best take's dot on the Scenes page (graphic)", 3],
   ["text", "rec-focus", "a focused row on the Scenes page: all its words and the dots that are not the best"],
