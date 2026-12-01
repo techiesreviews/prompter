@@ -4828,7 +4828,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await viaSettings(TW, '[data-width-step="medium"]');
     assert.deepEqual(await widthNow(), ["70", ["medium"]], "Medium on a 1366px window");
     await TW.setViewportSize({ width: 2560, height: 1200 });
-    await TW.waitForTimeout(100);
+    await TW.waitForFunction(() => document.querySelector(".width").value === "38");
     assert.deepEqual(await widthNow(), ["38", ["medium"]], "the window grown to 2560px: Medium's 960px is 38% of it, still Medium");
     const colWidth = () => TW.evaluate(() => {
       const m = document.querySelector(".script");

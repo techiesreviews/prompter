@@ -1113,7 +1113,8 @@ function drawRecord() {
   const scene = sceneHere();
   if (recRail.hidden !== (!obs.on || !scene)) {
     // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
-    const set = () => { recRail.hidden = !obs.on || !scene; };
+    // Where a width step sits changes with the strip too (TOOLS-512); after this script has run, as this can come at start-up.
+    const set = () => { recRail.hidden = !obs.on || !scene; queueMicrotask(showWidth); };
     if (isEmpty()) set(); else { keepPlace(set); updateActive(); }
   }
   if (!obs.on) { clearInterval(recTimer); recTimer = 0; if (scenesPage.open) scenesPage.close(); return; }
@@ -2238,7 +2239,9 @@ const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size")
 let width = prefs.read("width");
 function showWidth() {
   const screen = root.clientWidth;
-  const room = parseFloat(getComputedStyle(main).getPropertyValue("--step-room")) || 0; // a step's room each side, as the page keeps it now
+  // A step's room each side, as the page keeps it now; a browser without @property gives "4vw" back, so the 4 % default then.
+  const raw = getComputedStyle(main).getPropertyValue("--step-room").trim();
+  const room = raw.endsWith("px") ? parseFloat(raw) : undefined;
   showWidthShare(widthPercent(width, screen, room));
   widthSteps.forEach((btn) => {
     const step = btn.dataset.widthStep;
@@ -2897,7 +2900,7 @@ recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter"
 $("#settings").addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
-  showWidth(); // where a step sits may have changed meanwhile (the rail's strip on a phone came or went)
+  showWidth(); // a backstop: where a step sits may have changed while Settings was shut
 });
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
