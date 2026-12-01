@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INLINED } from "../scripts/build.mjs";
 import { PRESETS } from "../src/core.mjs";
-import { RETIRED, SETTINGS, STORED, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
+import { RETIRED, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
 
 // A stand-in for the page's store: strings in, strings out, like localStorage.
 function fakeStore(start = {}) {
@@ -94,6 +94,19 @@ test("today's width steps map onto the slider for the screen they are on", () =>
   assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 390)), [92, 92, 92], "a phone: every step fills the window");
   assert.equal(widthPercent("narrow", 4000), 20, "never below the slider's end");
   assert.equal(widthPercent(57, 1366), 57, "a share is itself on any screen");
+  // The room the page keeps beside a step on this window: 5% on a small one, 52px beside the rail's strip on a phone.
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 700, 35)), [86, 90, 90], "a small window: 5% room each side");
+  assert.equal(widthPercent("full", 390, 52), 73, "a phone with the rail's strip");
+});
+
+test("the width steps match the page's own column widths and room", () => {
+  const html = readFileSync(resolve(import.meta.dirname, "../src/page.html"), "utf8");
+  const px = (re) => Number(html.match(re)?.[1]);
+  assert.equal(px(/:root \{[^}]*?--col: (\d+)px;/), WIDTH_STEPS.medium, "Medium is the page's default --col");
+  assert.equal(px(/:root\[data-width="narrow"\] \{ --col: (\d+)px;/), WIDTH_STEPS.narrow, "Narrow's --col");
+  assert.match(html, /:root\[data-width="full"\] \{ --col: none;/, "Full has no limit");
+  assert.match(html, /\.script \{\s*--step-room: 4vw;/, "4% room each side by default, as widthPercent's default room");
+  assert.match(html, /padding: [^;]*var\(--step-room\)/, "the script's side padding is that room");
 });
 
 test("a damaged stored value falls back to the default", () => {

@@ -2238,11 +2238,11 @@ const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size")
 let width = prefs.read("width");
 function showWidth() {
   const screen = root.clientWidth;
-  const at = widthPercent(width, screen);
-  showWidthShare(at);
+  const room = parseFloat(getComputedStyle(main).getPropertyValue("--step-room")) || 0; // a step's room each side, as the page keeps it now
+  showWidthShare(widthPercent(width, screen, room));
   widthSteps.forEach((btn) => {
     const step = btn.dataset.widthStep;
-    btn.setAttribute("aria-pressed", String(width === step || (typeof width === "number" && widthPercent(step, screen) === width)));
+    btn.setAttribute("aria-pressed", String(width === step || (typeof width === "number" && widthPercent(step, screen, room) === width)));
   });
 }
 function setWidth(value, keep = true) {
@@ -2894,7 +2894,11 @@ scenesPage.addEventListener("close", () => {
 });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
-$("#settings").addEventListener("toggle", (e) => { if (e.newState === "open") camframe.check(); });
+$("#settings").addEventListener("toggle", (e) => {
+  if (e.newState !== "open") return;
+  camframe.check();
+  showWidth(); // where a step sits may have changed meanwhile (the rail's strip on a phone came or went)
+});
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
   if (!b) return;
