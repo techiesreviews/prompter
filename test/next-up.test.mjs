@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { INLINED } from "../scripts/build.mjs";
 import { classify, parse } from "../src/core.mjs";
-import { NEXT_UP, nextUpRows, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
+import { NEXT_UP, nextUpRows, pagesToOpen, PREOPEN_MS, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
 
 test("the page inlines the strip's logic after the camera words it uses", () => {
   assert.ok(INLINED.includes("src/next-up.mjs"));
@@ -48,4 +48,31 @@ test("a page that could not open says missed, also once a later switch happened"
   assert.deepEqual(rows(5, "1:1"), ["missed Patchstack", "done face full", "next Docs"], "a later camera cue does not hide it: it comes first");
   assert.deepEqual(rows(4, "2:0"), ["done Patchstack", "next face full", "next Docs"], "a page still to come is never missed");
   assert.deepEqual(rows(1, ""), ["done Intro", "next face small", "next Share screen.", "next Patchstack"]);
+});
+
+test("before recording, each page the script opens is listed once, in reading order", () => {
+  const sections = parse([
+    "### **INTRO**",
+    "- Home: https://www.patchstack.com/",
+    "",
+    "Hello there.",
+    "- Docs: https://docs.example.org/start?x=1",
+    "",
+    "### **PART 1**",
+    "- Home again: https://www.patchstack.com/",
+    "",
+    "More words.",
+    "- Video: https://youtu.be/abc",
+    "",
+  ].join("\n"));
+  const pages = pagesToOpen(sections);
+  assert.deepEqual(pages.map((p) => [p.label, p.where, p.count, p.s, p.l]), [
+    ["Home", "patchstack.com", 2, 0, 0],
+    ["Docs", "docs.example.org/start", 1, 0, 1],
+    ["Video", "youtu.be/abc", 1, 1, 1],
+  ], "a page shown twice is one row, at its first place, with how often it shows");
+  const viaPlayer = pagesToOpen(sections, (url) => (url.includes("youtu.be") ? "player" : url));
+  assert.equal(viaPlayer.at(-1).url, "player", "the address the main screen really loads, so two links to one page are one row");
+  assert.deepEqual(pagesToOpen(parse("### **INTRO**\n\nJust words.\n")), [], "no links, no pages");
+  assert.ok(PREOPEN_MS >= 2000 && PREOPEN_MS <= 5000, "each page has a few seconds to load");
 });

@@ -42,3 +42,28 @@ export function nextUpRows(switches, passed, missedKey = "") {
   for (let i = passed; i < Math.min(switches.length, passed + NEXT_UP); i++) rows.push({ ...switches[i], at: i, state: "next" });
   return rows;
 }
+
+/** How long each page stays on the main screen while Before recording opens them, so it can load. */
+export const PREOPEN_MS = 3000;
+
+/**
+ * Before recording: every page the script opens, once each, in reading order. `toUrl` turns a link's
+ * address into the one the main screen really loads (a YouTube link plays in the page's own player
+ * view), so two links to one page are one row. Each is `{ label, url, where, count, s, l }`: the first
+ * link's label and place, `where` its site and path for the eye, `count` how often the script shows it.
+ */
+export function pagesToOpen(sections, toUrl = (url) => url) {
+  const pages = new Map();
+  sections.forEach((section, s) => section.links.forEach((link, l) => {
+    const url = toUrl(link.url);
+    const page = pages.get(url);
+    if (page) { page.count++; return; }
+    let where = link.url;
+    try {
+      const u = new URL(link.url);
+      where = u.hostname.replace(/^www\./, "") + (u.pathname === "/" ? "" : u.pathname.replace(/\/$/, ""));
+    } catch { /* shown as written */ }
+    pages.set(url, { label: link.label, url, where, count: 1, s, l });
+  }));
+  return [...pages.values()];
+}
