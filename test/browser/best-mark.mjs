@@ -294,8 +294,11 @@ export async function run({ browser, base, out }) {
     ok("opening Settings asks OBS for its folder again, so a folder changed in OBS meanwhile shows at once");
     // OBS refusing to say its folder: the line names the project folder alone and judges nothing.
     obs6.answer = (type) => (type === "GetRecordDirectory" ? { ok: false, code: 600 } : null);
+    const asked = obs6.requests("GetRecordDirectory").length;
     await wp.locator(".big-toggle.obs").click();
     await wp.locator(".big-toggle.obs").click();
+    await obsUntil(() => obs6.requests("GetRecordDirectory").length > asked, "the link back on asks OBS for its folder", 6000);
+    await until(wp, () => document.querySelector(".rec-light").dataset.state === "idle"); // connected, so the refusal has come
     await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
     assert.equal(await wp.evaluate(() => document.querySelector(".obs-mark-fix").hidden), true, "no Check the folder");
     assert.doesNotMatch((await row(wp)).note, /Check the folder|D:\\Stream/);
