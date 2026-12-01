@@ -349,14 +349,66 @@ function hiddenMarks(hidden, i) {
   return open + close;
 }
 
+// Follow my voice marks the words already heard in the line being read (CSS ::highlight(said), muted), from
+// the start of its paragraph or point, so the next word to say stands out. Marking draws no new elements;
+// where the browser has no CSS highlights, nothing is marked. `voiceWord` is the next word to hear in the
+// line marked as being read (its place in the line's speechWords).
+const saidMark = globalThis.Highlight && globalThis.CSS?.highlights ? new Highlight() : null;
+if (saidMark) CSS.highlights.set("said", saidMark);
+let voiceWord = 0;
+
+// The text node and offset `at` characters into `el`'s text (`end`: the end of a node rather than the start of the next).
+function textPoint(el, at, end = false) {
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (at < node.length || (end && at === node.length)) return [node, at];
+    at -= node.length;
+  }
+  return null;
+}
+
+// Where word `n` of the spoken line `el` is in its text ([start, end]); a word the text does not show
+// takes the one before it, and a place past the last word the last one. Null when none is found.
+function wordSpan(el, n) {
+  const spans = wordSpans(el.textContent, scripts.now.voiceLines[el.dataset.k] || []);
+  for (let i = Math.min(n, spans.length - 1); i >= 0; i--) if (spans[i]) return spans[i];
+  return null;
+}
+
+// Word `n` of the spoken line `el` as a range (its row is where the page brings it), or null.
+function wordRange(el, n) {
+  const span = wordSpan(el, n);
+  const from = span && textPoint(el, span[0]);
+  const to = span && textPoint(el, span[1], true);
+  if (!from || !to) return null;
+  const range = document.createRange();
+  range.setStart(...from);
+  range.setEnd(...to);
+  return range;
+}
+
+// Marks as heard everything of `el`'s paragraph or point before word `word` of `el`; no `el`: nothing.
+function markSaid(el, word) {
+  if (!saidMark) return;
+  saidMark.clear();
+  if (!el) return;
+  const range = document.createRange();
+  range.setStart(el.closest("p") || el, 0);
+  const span = word > 0 ? wordSpan(el, word - 1) : null;
+  const to = span && textPoint(el, span[1], true);
+  if (to) range.setEnd(...to); else range.setEndBefore(el);
+  if (!range.collapsed) saidMark.add(range);
+}
+
 /**
  * Draws the script just opened: its state (scripts.now) is fresh, and gets its spoken lines, cues and
  * Text only switches here. `redraw`: drawn again in place (Text only turned on or off), so the page
  * looks at the reading line only once the place is back (keepPlace).
  */
 function render({ redraw = false } = {}) {
-  const { sections, voiceLines } = scripts.now;
+  const { sections, voiceLines, voiceSections } = scripts.now;
   const hide = textOnly();
+  saidMark?.clear(); // its words are drawn again
   main.innerHTML = sections.map((s, i) => {
     // Text only: no top link row; the first top link still goes on the main screen at the section start.
     const top = hide && s.links[0] && !s.links[0].inline ? ` data-sw="${swNumber(switchesOf(s.links[0], i, 0))}"` : "";
@@ -373,7 +425,7 @@ function render({ redraw = false } = {}) {
     const rest = s.items.flatMap((it, n) => [...marksAt(n), it]).concat(marksAt(s.items.length))
       .filter((it) => it.type !== "ql");
     // Drawn in page order, so the spoken lines (data-k) and cues are numbered top to bottom.
-    const unit = (it, cls) => `<span class="${cls}" data-k="${voiceLines.push(speechWords(it.text)) - 1}">${lineHtml(it, i)}</span>`;
+    const unit = (it, cls) => `<span class="${cls}" data-k="${(voiceSections.push(i), voiceLines.push(speechWords(it.text))) - 1}">${lineHtml(it, i)}</span>`;
     // The paragraph's last row leads into points under it (`lead`): only the lines on that row are bold.
     const rows = (its, lead, marks) => {
       const joins = lineJoins(its.map((it) => it.text));
@@ -1743,13 +1795,16 @@ function setTextOnly(on, keep = true) {
     if (isEmpty() || !script.sections.length) return;
     const curK = main.querySelector(".cur")?.dataset.k;
     script.voiceLines.length = 0;
+    script.voiceSections.length = 0;
     script.cues.length = 0;
     script.cueAbove = null;
     script.switches = [];
     script.active = -1;
     render({ redraw: true });
     root.toggleAttribute("data-next-up", stripOn()); // before the place is found again: the column's width may change
-    if (curK !== undefined) main.querySelector(`[data-k="${curK}"]`)?.classList.add("cur");
+    const cur = curK === undefined ? null : main.querySelector(`[data-k="${curK}"]`);
+    cur?.classList.add("cur");
+    if (cur) markSaid(cur, voiceWord); // the words heard in it, drawn again
     if (script.shownUrl || script.ownUrl) markShown(); // the main screen's page, or one in its own window
   };
   if (!keep || isEmpty()) { set(); drawNext(); return; }
@@ -1906,7 +1961,7 @@ function rowBoxes(el) {
 
 // Line height, paragraph spacing and layout: the row at the reading line stays there.
 // Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
-// does the line being read go to the reading line instead.
+// does the row of the next word to say go to the reading line instead.
 // `redraw`: change() draws the script again (Text only), so only a spoken line is kept, found again by its data-k.
 function keepPlace(change, { redraw = false } = {}) {
   // With no voice move in progress, keep what is under the reading line, as with Follow my voice off.
@@ -1928,6 +1983,15 @@ function keepPlace(change, { redraw = false } = {}) {
   const none = () => ({ top: top(), height: 0, letters: top(), spill: 0 });
   const before = rowsOf();
   const n = Math.max(0, before.findIndex((r) => r.top + r.height > y));
+  // The line being read with the row of its next word at the reading line: that row stays there, wherever
+  // the change wraps the word (the page never goes back to a row of the line already read).
+  const isRead = Boolean(cur) || keep === read; // (keep is found again after a redraw)
+  const nextWord = (word = voiceWord) => (isRead && word > 0 ? wordRange(keep, word) : null);
+  const rowOf = (rows, range) => {
+    const box = range?.getBoundingClientRect();
+    return box ? rows.findIndex((r) => r.top + r.height > (box.top + box.bottom) / 2) : -1;
+  };
+  const onWord = !cur && rowOf(before, nextWord()) === n;
   const row = before[n] ?? none();
   const inside = row.height > 0 && y >= row.top && y <= row.top + row.height;
   const frac = inside ? (y - row.top) / row.height : 0;
@@ -1939,10 +2003,14 @@ function keepPlace(change, { redraw = false } = {}) {
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
   // ends there, so that scroll is the voice's own, never taken for the reader's.)
-  if (cur) aimVoice(reading.bring(cur));
+  // The move still ends where it was going: a final result with fewer words than the guess it was
+  // moving to never takes it back a row of the line.
+  // (It stays the move's end through the place found again below, so a second change in the same move keeps it.)
+  const aim = cur && Number(cur.dataset.k) === voiceBrought ? Math.max(voiceWord, voiceBroughtWord) : voiceWord;
+  if (cur) aimVoice(reading.bring(nextWord(aim) || cur));
   else {
     const after = rowsOf();
-    const r = after[Math.min(n, after.length - 1)] ?? none();
+    const r = after[onWord ? Math.max(0, rowOf(after, nextWord())) : Math.min(n, after.length - 1)] ?? none();
     // Inside the row: the same share of it, kept clear of the letters of the rows next to it.
     const at = inside
       ? r.top + Math.min(Math.max(frac * r.height, r.spill + 1), r.height - r.spill - 1)
@@ -1950,6 +2018,7 @@ function keepPlace(change, { redraw = false } = {}) {
     reading.bring(keep, { at: at - top() });
   }
   followLine();
+  if (cur && voiceScrolling && Number(cur.dataset.k) === voiceBrought) voiceBroughtWord = Math.max(voiceBroughtWord, aim);
 }
 
 const showLineHeight = rangeField($(".line-height-field"), (v) => setLineHeight(v));
@@ -2001,9 +2070,13 @@ function goSection(delta) {
 // What was heard before (voiceHeard) is never followed from the new place.
 function voiceFromReadingLine(at) {
   const shown = main.querySelector(".cur");
+  const before = scripts.now.voice.follow;
   scripts.now.voice = voiceAt(scripts.now.voice, at.line, at.lastLine, voiceHeard, shown ? Number(shown.dataset.k) : undefined);
-  voiceBrought = at.line < 0 ? -1 : scripts.now.voice.follow.line; // above the first line: none marked yet
-  markLine(voiceBrought, false);
+  const { follow } = scripts.now.voice;
+  voiceBrought = at.line < 0 ? -1 : follow.line; // above the first line: none marked yet
+  // The place kept on the line marked: so are the words marked heard in it (interim ones too).
+  voiceBroughtWord = follow === before && shown && Number(shown.dataset.k) === voiceBrought ? voiceWord : follow.word;
+  markLine(voiceBrought, false, voiceBroughtWord);
 }
 
 // The line being read is pure white (CSS); the lines after it stay white.
@@ -2017,13 +2090,15 @@ let voiceScrolling = false;
 let voiceScrollTimer = 0;
 let voiceTarget = NaN;
 let voiceBrought = -1; // the line the voice last brought to the reading line, or found there
+let voiceBroughtWord = 0; // and the next word to hear in it then
 function endVoiceMove() {
   voiceScrolling = false;
   clearTimeout(voiceScrollTimer);
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
-  if (voiceOn && !handScrolling && !voiceScrolling && !askShowing && cur && Number(cur.dataset.k) !== voiceBrought) markLine(Number(cur.dataset.k));
+  if (!voiceOn || handScrolling || voiceScrolling || askShowing || !cur) return;
+  if (Number(cur.dataset.k) !== voiceBrought || voiceWord !== voiceBroughtWord) markLine(Number(cur.dataset.k), true, voiceWord);
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
 // move; a section jump ends the move itself): the voice's move is over, and until that scroll ends (its
@@ -2055,21 +2130,32 @@ function handEnd() {
   // At once, not at the next frame: a word heard in between must already follow on from the new place.
   if (voiceOn) followLine(); // the line at the reading line is the one being read
 }
-function markLine(k, scroll = true) {
-  main.querySelector(".cur")?.classList.remove("cur");
+// Marks line `k` as being read, the words before its word `word` as heard, and (with `scroll`) brings the
+// row of that next word to the reading line: a long line that wraps moves up a row at a time as it is read,
+// so the reading line keeps up with the voice. Within one line the page only moves on, never back.
+function markLine(k, scroll = true, word = 0) {
   const el = main.querySelector(`[data-k="${k}"]`);
+  const old = main.querySelector(".cur");
+  if (old !== el) old?.classList.remove("cur");
+  voiceWord = el ? word : 0;
+  markSaid(el, word);
   if (!el) return;
   el.classList.add("cur");
   if (!scroll) return;
+  const next = (word > 0 && wordRange(el, word)) || el;
+  const top = reading.topFor(next);
+  const same = k === voiceBrought;
+  voiceBrought = k;
+  voiceBroughtWord = word;
+  if (same && top <= window.scrollY + 2) return;
   voiceScrolling = true;
   clearTimeout(voiceScrollTimer);
   voiceScrollTimer = setTimeout(voiceMoveLate, 2000);
-  voiceBrought = k;
-  aimVoice(reading.topFor(el));
+  aimVoice(top);
   // Already there (the next line on the same row, or the page at its end): nothing scrolls, nothing waits. A
   // scroll of a pixel or two would come after the move had ended and be taken for one by hand.
   if (Math.abs(window.scrollY - voiceTarget) <= 2) { endVoiceMove(); return; }
-  reading.bring(el, { smooth: !reducedMotion.matches });
+  reading.bring(next, { smooth: !reducedMotion.matches });
 }
 // 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
 // scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
@@ -2147,6 +2233,8 @@ function stopVoice(message = "") {
   hideToast();
   setVoiceButton();
   main.querySelector(".cur")?.classList.remove("cur");
+  markSaid(null);
+  voiceWord = 0;
   if (message) showAlert(message);
   if (resumeAuto) {
     resumeAuto = false;
@@ -2166,12 +2254,13 @@ function onVoiceResult(e) {
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
-  const { voice, line, link } = voiceStep(script.voiceLines, script.voice, results, { links: voiceLinkCandidates(), shownUrl: script.shownUrl });
+  const { voice, line, word, link } = voiceStep(script.voiceLines, script.voice, results,
+    { links: voiceLinkCandidates(), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
   script.voice = voice;
   const cur = main.querySelector(".cur");
-  // While the reader scrolls, the line is marked but the page is not moved: the place comes from the scroll.
-  // While the voice's own move goes on, the line waits for it to end (voiceCatchUp).
-  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line)) markLine(line, !handScrolling && !(SCROLLEND && voiceScrolling));
+  // While the reader scrolls, the line and its words are marked but the page is not moved: the place comes
+  // from the scroll. While the voice's own move goes on, the row waits for it to end (voiceCatchUp).
+  if (line >= 0 && (!cur || Number(cur.dataset.k) !== line || word !== voiceWord)) markLine(line, !handScrolling && !(SCROLLEND && voiceScrolling), word);
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
