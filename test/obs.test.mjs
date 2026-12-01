@@ -2356,7 +2356,8 @@ test("the link reads OBS's auto remux setting for the 0- mark; null while OBS is
   assert.equal(await l.remux(), true, "OBS's own default: remux on");
   obs.record.remux = "false";
   assert.equal(await l.remux(), false);
-  assert.deepEqual(obs.requests("GetProfileParameter").at(-1).requestData, { parameterCategory: "Video", parameterName: "AutoRemux" });
+  // The link also reads OBS's own file name format as it connects, which may come after: look for the remux ask itself.
+  assert.ok(obs.requests("GetProfileParameter").some((r) => r.requestData?.parameterCategory === "Video" && r.requestData?.parameterName === "AutoRemux"), "asked for Video/AutoRemux");
   obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
   assert.equal(await l.remux(), null, "refused: not known");
   obs.answer = null;
