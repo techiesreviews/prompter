@@ -2883,8 +2883,52 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.keyboard.press("Escape");
   await PW.locator(".prep:not([open])").waitFor({ state: "attached" });
   assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-btn")), true, "Esc closes it; the focus goes back to its button");
+  // Opened again from the top (a fresh load: nothing opened yet, no page above the reading line).
+  // Blocked first; then the run, where the reading line moving sends nothing; Stop puts back the page
+  // at the reading line; run to the end, the main screen's own waiting page comes back.
+  // The main screen stays open (closed within 30 s of a page, it would count as cut off): a reload's
+  // Connect finds the same named window.
+  await ownPrep.close();
+  await PW.reload(); // the same link: a real load, not only the same address again
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => { const real = window.open; window.open = function (...a) { return window.__noPopups ? null : real.apply(this, a); }; });
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["not open", "not open", "own window", "not open"], "a fresh load: nothing opened yet");
+  await PW.evaluate(() => { window.__noPopups = true; });
+  await PW.locator(".prep-go").click();
+  await PW.waitForFunction(() => document.querySelector(".prep-checks .prep-st").textContent === "blocked: allow pop-ups");
+  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages", "blocked: the row says so and nothing runs");
+  await PW.evaluate(() => { window.__noPopups = false; });
+  await PW.locator(".prep-go").click();
+  const runWin = prepWin;
+  await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await scrollToSection(PW, 4);
+  await PW.waitForTimeout(1200);
+  assert.equal(runWin.url(), `${site}/plain`, "while it runs, the reading line sends nothing to the main screen");
+  await runWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  await PW.locator(".prep-go").click(); // Stop
+  await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  assert.deepEqual([await PW.locator(".prep-go").textContent(), (await prepRows()).map((r) => r[2])], ["Open the 2 pages", ["ready", "not open", "own window", "not open"]],
+    "Stop: the page still loading is not ready; the page at the reading line goes back on the main screen");
+  await PW.locator(".prep-close").click();
+  // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
+  const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
+  await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => window.scrollTo(0, 0));
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.equal(await PW.locator(".prep-go").textContent(), "Open the page", "the main screen still connected, one page to open");
+  await PW.locator(".prep-go").click();
+  const endWin = prepWin;
+  await endWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 8000 });
+  await endWin.waitForURL("about:blank", { timeout: 5000 });
+  await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
+  assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
   await prepCtx.close();
-  ok("Before recording: the pages button shows only while the script opens pages; its list names each page once, in reading order, with how often it shows, and the main screen, CamFrame and OBS in words (no border, ring or highlight); its main button connects the main screen and puts each page on it in turn, a few seconds each, then the page at the reading line again; a site that cuts the main screen off has its own Open button; Esc closes it");
+  ok("Before recording: the pages button shows only while the script opens pages; its list names each page once, in reading order, with how often it shows, and the main screen, CamFrame and OBS in words (no border, ring or highlight); its main button connects the main screen and puts each page on it in turn, a few seconds each, then the page at the reading line again; a site that cuts the main screen off has its own Open button; Esc closes it; blocked, its row says so; while it runs the reading line sends nothing; Stop and the end put back the page at the reading line, or the main screen's own waiting page");
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings), one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
