@@ -1355,7 +1355,7 @@ export async function run({ browser, base, mode, out }) {
       };
     });
     assert.deepEqual(page.rows, [
-      ["INTRO", "", 0, null, null, "—", "false"],
+      ["INTRO", null, 0, null, null, "—", "false"],
       ["S1", "FIRST PART", 0, null, null, "—", "false"],
       ["S2", "SECOND PART", 2, "2 takes", "★ T1", null, "true"],
       ["S3", "LAST PART", 0, null, null, "—", "false"],
@@ -1406,6 +1406,39 @@ export async function run({ browser, base, mode, out }) {
     await until(pp, () => !document.querySelector(".scenes-page").open);
     ok("All scenes at the top of the rail opens the Scenes page: a row per scene with its tag, name, take dots, take count and best take (★ T1), a dash with none, no borders; a row goes to that scene; Esc (focus back on the light) or Close closes it; R records nothing meanwhile");
 
+    // During a take, Enter on the row the page opens on (the scene already at the reading line) keeps the take going.
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await obsUntil(() => obs.record.active, "OBS records");
+    const stops = obs.requests("StopRecord").length;
+    await pp.locator(".rail-all").focus();
+    await pp.keyboard.press("Enter");
+    await until(pp, () => document.querySelector(".scenes-page").open);
+    await pp.keyboard.press("Enter");
+    await until(pp, () => !document.querySelector(".scenes-page").open);
+    await pp.waitForTimeout(300);
+    assert.equal(obs.record.active, true, "the take goes on");
+    assert.equal(obs.requests("StopRecord").length, stops, "no stop sent");
+    await until(pp, () => document.activeElement === document.querySelector(".rec-light"));
+    await pp.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "R stops it");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "idle");
+    // Many takes: the takes wrap, the scene's name keeps its room.
+    await pp.evaluate(() => {
+      const book = JSON.parse(localStorage.getItem("prompter-takes"));
+      for (const v of Object.values(book.videos)) for (const [key, scene] of Object.entries(v.scenes)) if (key.endsWith("02-second-part")) scene.takes = Array.from({ length: 30 }, (_, i) => i + 1);
+      localStorage.setItem("prompter-takes", JSON.stringify(book));
+    });
+    await pp.locator(".rail-all").focus();
+    await pp.keyboard.press("Enter");
+    await until(pp, () => document.querySelector(".scenes-page").open);
+    const many = await pp.evaluate(() => { const r = document.querySelector('.scene-row[data-i="2"]'); return [r.querySelectorAll(".scene-dot").length, r.querySelector(".scene-name").clientWidth]; });
+    assert.equal(many[0], 30);
+    assert.ok(many[1] > 40, `the name keeps its room beside 30 takes: ${many[1]}px`);
+    await pp.keyboard.press("Escape");
+    await until(pp, () => !document.querySelector(".scenes-page").open);
+    ok("during a take, Enter on the Scenes page's own row keeps the take going; with 30 takes the scene's name keeps its room");
+
     // The same scenes in a script with no title (and no file name): the folder `scenes`, numbered on its own.
     await open(pp);
     await toSection(pp, 2);
@@ -1429,7 +1462,7 @@ export async function run({ browser, base, mode, out }) {
   const ph = await phonePage.newPage();
   watch(ph);
   try {
-    await open(ph, SCRIPT.replace("2 · SECOND PART", "2 · A SECOND PART WITH A VERY LONG NAME THAT NEVER ENDS"));
+    await open(ph, SCRIPT.replace("2 · SECOND PART", "2 · A SECOND PART WITH A VERY LONG NAME THAT NEVER ENDS").replace("INTRO", "BEHIND THE SCENES"));
     await toSection(ph, 2);
     await tagIs(ph, "S2 · T1");
     await ph.locator(".rec-rail").tap({ position: { x: 20, y: 422 } });
@@ -1445,9 +1478,10 @@ export async function run({ browser, base, mode, out }) {
         rows: rows.every((r) => r.getBoundingClientRect().height >= 44 && r.scrollWidth <= r.clientWidth),
         close: document.querySelector(".scenes-close").getBoundingClientRect().height >= 44,
         allBtn: document.querySelector(".rail-all").getBoundingClientRect().height >= 44,
+        whole: [rows[0].querySelector(".scene-tag").textContent, rows[0].querySelector(".scene-tag").scrollWidth <= rows[0].querySelector(".scene-tag").clientWidth],
       };
     });
-    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true }, "fits a phone with 44px targets");
+    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true, whole: ["BEHIND THE SCENES", true] }, "fits a phone with 44px targets; a scene with no number shows its whole name");
     await shot(ph, "record-scenes-page-mobile");
     await ph.locator('.scene-row[data-i="3"]').tap();
     await until(ph, () => !document.querySelector(".scenes-page").open);
@@ -1456,7 +1490,7 @@ export async function run({ browser, base, mode, out }) {
     await phonePage.close();
     await obs.stop();
   }
-  ok("the Scenes page fits a phone (no sideways scroll, a long name cut), its rows, Close and All scenes are 44px targets, and a tap on a row goes there");
+  ok("the Scenes page fits a phone (no sideways scroll, a long name cut, a scene with no number shown whole), its rows, Close and All scenes are 44px targets, and a tap on a row goes there");
 
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");

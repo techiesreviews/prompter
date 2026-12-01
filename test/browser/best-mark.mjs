@@ -203,6 +203,19 @@ export async function run({ browser, base, out }) {
     await filesAre(page, [file(3, "0-"), file(3, "0-", "mp4"), file(1), file(2)].sort(), "allowed again: the files are put right, the stray 0- goes");
     ok("on a later visit the folder is remembered; without access the names stay plain and Settings says the 0- mark is off, with one button to allow it again; then the files on disk are put right");
 
+    // The recordings folder gone (deleted or its drive unplugged): Settings says so, with one button to pick it.
+    await closeSettings(page);
+    await page.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry("Stream", { recursive: true }); });
+    await page.mouse.move(4, 450);
+    await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    await page.locator('.rail-take[data-take="2"]').click();
+    await page.locator(".rec-star").click();
+    await page.mouse.move(683, 300);
+    await settings(page);
+    await until(page, () => document.querySelector(".obs-mark-fix").hidden === false);
+    assert.deepEqual(await row(page), { shown: true, on: true, note: "Takes save to melapress-black-friday/. 0- mark off: no folder. Pick the folder OBS records to.", fix: "Pick folder" }, "the folder gone");
+    ok("a recordings folder that is gone turns the 0- mark off, saying so, with one button to pick the folder");
+
     // Turned off: the files keep their names, and nothing changes after.
     await page.locator('.obs-mark label:has(input[value="off"])').click();
     assert.deepEqual(await row(page), { shown: true, on: false, note: "Takes save to melapress-black-friday/.", fix: null });
@@ -228,6 +241,55 @@ export async function run({ browser, base, out }) {
   } finally {
     await old.close();
     await obs2.stop();
+  }
+
+  // TOOLS-499: a script with no # title line takes its project folder from the file it was opened from;
+  // its link keeps that name, so a reload or Continue keeps the folder, and so does the same script
+  // opened again with a line changed (a paste or the agent's show_script carry no file name).
+  const named = await browser.newContext(DESKTOP);
+  await named.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  const np = await named.newPage();
+  watch(np);
+  const obs3 = await startObsStandin({ port: 4455 });
+  const untitled = SCRIPT.replace("# Melapress Black Friday\n\n", "");
+  const toS2 = (page) => page.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
+  // The light shows the newest take (before the first, the one R records next); the path says which R records.
+  const take = async (page, n) => {
+    await toS2(page);
+    await until(page, (t) => document.querySelector(".rec-light .rec-tag").textContent === t, `S2 · T${Math.max(1, n - 1)}`).catch(async (e) => { throw new Error(`${e.message}: ${await page.evaluate(() => [document.querySelector(".rec-light .rec-tag").textContent, document.querySelector(".rec-light").dataset.state, location.hash.slice(-60)].join(" | "))}`); });
+    await page.keyboard.press("r");
+    await obsUntil(() => obs3.record.active, "OBS records");
+    const path = obs3.record.path;
+    await page.keyboard.press("r");
+    await obsUntil(() => !obs3.record.active, "OBS stops");
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "idle");
+    return path;
+  };
+  try {
+    await np.goto(base);
+    await np.locator(".file-input").setInputFiles({ name: "Melapress Black Friday.md", mimeType: "text/markdown", buffer: Buffer.from(untitled) });
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 1), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-01.mkv", "the file's name is the project folder");
+    assert.match(await np.evaluate(() => location.hash), /&n=Melapress%20Black%20Friday(&|$)/, "the link keeps the file's name");
+    await np.reload();
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 2), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-02.mkv", "a reload keeps the folder");
+    await np.goto(base);
+    await np.locator('[data-action="continue"]').click();
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 3), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-03.mkv", "Continue keeps the folder");
+    // The same script pasted with one line changed: same scene titles, so the same folder and takes.
+    await np.mouse.move(683, 870);
+    await np.locator(".dock .open-btn").click();
+    await np.locator('#open-menu [data-action="paste"]').click();
+    await np.locator("#paste-text").fill(untitled.replace("Line 3 of this part.", "Line three, now changed."));
+    await np.locator('[data-action="open-paste"]').click();
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 4), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-04.mkv", "changed lines keep the folder and the takes");
+    ok("a script with no # title line records under its file's name; the link, a reload, Continue and the same script with a changed line keep that folder");
+  } finally {
+    await named.close();
+    await obs3.stop();
   }
 
   assert.deepEqual(errors, [], errors.join("\n"));

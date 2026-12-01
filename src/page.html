@@ -630,7 +630,7 @@
   .scenes-close { margin-inline-start: auto; padding: 8px 14px; font-size: 14px; }
   .scenes-list { flex: 1; min-block-size: 0; overflow-y: auto; margin: 0; padding: 4px 8px; list-style: none; }
   .scene-row {
-    display: grid; grid-template-columns: 4.5em minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
+    display: grid; grid-template-columns: 4.5em minmax(0, 1fr) fit-content(50%); align-items: center; gap: 4px 12px;
     inline-size: 100%; padding: 12px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius);
     font: 500 15px/1.3 var(--font-body); text-align: start; cursor: pointer;
   }
@@ -639,6 +639,7 @@
   .scene-row:active { scale: 0.99; }
   .scene-tag { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .scene-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-whole { grid-column: 1 / span 2; }
   .scene-takes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; font-size: 13px; }
   .scene-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
   .scene-dot[data-best] { background: var(--star); }
