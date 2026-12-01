@@ -80,6 +80,12 @@ test("a link can carry the name of the file the script came from (&n=), so a rel
   assert.equal(readHash("#s=abc").name, "", "a link without one has no name");
   assert.equal(readHash(`#s=abc&n=${"x".repeat(200)}`).name.length, 80, "a hand-made long name is cut");
   assert.equal(readHash("#s=abc&n=%20%20").name, "", "only spaces is no name");
+  // Cut by whole characters: an emoji at the cut never leaves half of one, which would break the link.
+  const emoji = readHash(`#s=a&n=${encodeURIComponent("a" + "😀".repeat(100))}`).name;
+  assert.equal([...emoji].length, 80);
+  assert.equal(emoji, "a" + "😀".repeat(79));
+  assert.doesNotThrow(() => linkExtras("default", null, emoji));
+  assert.equal(readHash(`#s=a${linkExtras("default", null, "a" + "😀".repeat(100))}`).name, emoji, "a name with emoji goes round the link whole");
 });
 
 test("savedDate accepts only a real calendar date as YYYY-MM-DD", () => {

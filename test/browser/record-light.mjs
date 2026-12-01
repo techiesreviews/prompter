@@ -214,7 +214,9 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(await page.locator('.rail-take[data-take="1"]').getAttribute("data-best"), "true");
     const book = JSON.parse(await page.evaluate(() => localStorage.getItem("prompter-takes")));
     const scenes = Object.values(book.videos)[0].scenes;
-    assert.deepEqual(scenes["02-second-part"], { takes: [1, 2], best: 1 }, "the takes and the best one are kept on this device");
+    const { chose, ...stored } = scenes["02-second-part"];
+    assert.deepEqual(stored, { takes: [1, 2], best: 1 }, "the takes and the best one are kept on this device");
+    assert.ok(chose > 0, "the time the star was picked is kept, so the folder's favourite on disk follows it");
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 10); // closed once the pointer left it (a click lets go of focus)
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
@@ -248,7 +250,8 @@ export async function run({ browser, base, mode, out }) {
     await page.locator(".rec-star").click();
     assert.equal((await light(page)).star, "★");
     const kept = JSON.parse(await page.evaluate(() => localStorage.getItem("prompter-takes")));
-    assert.deepEqual(Object.values(kept.videos)[0].scenes["02-second-part"], { takes: [1, 2], best: 2 }, "the star click is kept with OBS gone");
+    const { takes: keptTakes, best: keptBest } = Object.values(kept.videos)[0].scenes["02-second-part"];
+    assert.deepEqual({ takes: keptTakes, best: keptBest }, { takes: [1, 2], best: 2 }, "the star click is kept with OBS gone");
     await page.mouse.move(683, 450);
     await page.keyboard.press("ArrowLeft");
     ok("OBS gone: after a short Reconnecting the light says \"OBS not found\" (its title says how to turn on OBS's WebSocket server), and scrolling and auto-scroll go on; the star still shows and a click on it is kept, so the best take can be chosen");
@@ -1372,7 +1375,12 @@ export async function run({ browser, base, mode, out }) {
     }));
     for (const [sel, ...w] of lines) assert.deepEqual(w, ["0px", "0px", "0px", "0px", "none"], `${sel} has no border or ring`);
     await pp.keyboard.press("ArrowDown"); // keyboard use: a row shows focus as a fill
-    await pp.keyboard.press("Shift+Tab");
+    const closeIdle = await pp.evaluate(() => getComputedStyle(document.querySelector(".scenes-close")).backgroundColor);
+    for (let i = 0; i < 5 && !(await pp.evaluate(() => document.activeElement?.matches(".scenes-close"))); i++) await pp.keyboard.press("Shift+Tab"); // each row is a tab stop: back up the list to Close
+    const closeLook = await pp.evaluate(() => { const el = document.activeElement; const cs = getComputedStyle(el); return [el.className, cs.outlineStyle, cs.backgroundColor]; });
+    assert.equal(closeLook[0], "btn scenes-close", "Shift+Tab from the list reaches Close");
+    assert.equal(closeLook[1], "none", "no focus ring on Close");
+    assert.notEqual(closeLook[2], closeIdle, "a focused Close is filled");
     await pp.keyboard.press("Tab");
     const focusLook = await pp.evaluate(() => { const el = document.activeElement; const cs = getComputedStyle(el); return [el.className, cs.outlineStyle, cs.backgroundColor]; });
     assert.equal(focusLook[0], "scene-row");
