@@ -22,8 +22,10 @@ file wins.
     the Lines and Paragraphs layouts, `hand-scroll.mjs` Follow my voice after a scroll by hand
     (wheel, keys, scrollbar, a clicker), and `record-light.mjs` the OBS link and record light
     against a stand-in OBS (`test/obs-standin.mjs`, with and without a made-up password; never a
-    real OBS). Run the small suite while working and the whole set before landing. What a suite
-    checks lives in its file, not here.
+    real OBS), and `best-mark.mjs` the best take's 0- mark against the stand-in OBS and a folder in
+    the browser's own private storage (a stand-in folder picker; never a real disk). Run the small
+    suite while working and the whole set before landing. What a suite checks lives in its file,
+    not here.
     Screenshots and close-ups (`*-close-up-*`, `range-field-*`) land in the evidence folder; open the
     close-ups first, they are a fraction of a full page.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.

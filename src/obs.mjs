@@ -73,14 +73,109 @@ export function sceneOf(title) {
   return { number, words, tag, base: `${pad2(number)}-${slugOf(words)}` };
 }
 
-/** The name OBS records a take under: `scenes/02-title/scene-02-title-take-03` (OBS makes the folders). */
-export function takeName(scene, take) {
-  return `scenes/${scene.base}/scene-${scene.base}-take-${pad2(take)}`;
+/** The folder of a script with no name, as every take had before projects (TOOLS-499). */
+export const NO_PROJECT = "scenes";
+
+/**
+ * The top folder of a script's takes (TOOLS-499): its name with the scene folders' rules
+ * (`melapress-black-friday`), or `scenes` when it has none. A name that would read `scenes` gets a
+ * mark of the name, so it never shares the folder (and the take numbers) of the scripts with none.
+ */
+export function projectOf(name) {
+  const words = String(name ?? "").trim();
+  if (!words) return NO_PROJECT;
+  const slug = slugOf(words);
+  return slug === NO_PROJECT ? `${slug}-${markOf(words).padStart(6, "0").slice(-6)}` : slug;
 }
 
-/** Whether OBS's file name is one of ours, left by a take whose name was never put back. */
+/**
+ * A scene folder's key in the take memory: its scene folder alone in `scenes` (as the memory kept
+ * them before projects), else `project/scene`, so take numbers count per project and scene.
+ */
+export function folderKey(project, base) {
+  return project === NO_PROJECT ? base : `${project}/${base}`;
+}
+
+/**
+ * The name OBS records a take under: `project/02-title/scene-02-title-take-03` (OBS makes the
+ * folders), the project `scenes` for a script with no name.
+ */
+export function takeName(scene, take, project = NO_PROJECT) {
+  return `${project}/${scene.base}/scene-${scene.base}-take-${pad2(take)}`;
+}
+
+/**
+ * Whether OBS's file name is one of ours, left by a take whose name was never put back: in any
+ * project's folder, also with the favourite's `0-` in front.
+ */
 export function isTakeName(format) {
-  return /^scenes\/\d{2,3}-[a-z0-9-]+\/scene-\d{2,3}-[a-z0-9-]+-take-\d{2,}$/.test(String(format ?? ""));
+  return /^[a-z0-9-]+\/\d{2,3}-[a-z0-9-]+\/(0-)?scene-\d{2,3}-[a-z0-9-]+-take-\d{2,}$/.test(String(format ?? ""));
+}
+
+/** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
+export const BEST_MARK = "0-";
+
+/**
+ * The renames that leave only the favourite take's files with the `0-` mark, from the names really in
+ * the scene's folder (never from memory: another computer or cleared site data may disagree): files
+ * of other takes lose it first, then the favourite's (all of them: a remuxed take has its .mkv and
+ * its .mp4) get it. `busy` lists takes whose file is not done yet (recording, remuxing): they are left
+ * as they are. A rename onto a name already there is skipped, so nothing is ever overwritten.
+ * Returns [{ from, to }] in order.
+ */
+export function markMoves(names, base, best, busy = []) {
+  const re = new RegExp(`^(${BEST_MARK})?(scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d).*)$`);
+  const here = new Set(names);
+  const unmark = [];
+  const mark = [];
+  for (const name of [...names].sort()) {
+    const m = re.exec(name);
+    if (!m) continue;
+    const take = Number(m[3]);
+    if (busy.includes(take)) continue;
+    if (m[1] && take !== best) unmark.push({ from: name, to: m[2] });
+    else if (!m[1] && take === best) mark.push({ from: name, to: BEST_MARK + name });
+  }
+  const moves = [];
+  for (const move of [...unmark, ...mark]) {
+    if (here.has(move.to)) continue;
+    here.delete(move.from);
+    here.add(move.to);
+    moves.push(move);
+  }
+  return moves;
+}
+
+/**
+ * Waits of the 0- mark (TOOLS-500), in ms: between looks at a take's files after OBS stopped it; how long
+ * its files may stay away before the chosen folder is taken for the wrong one; how long a remux not known
+ * (OBS would not say) is waited for; the longest any take is waited for; and when a rename that failed
+ * (a file still open, as in a player) is tried again.
+ */
+export const MARK_DELAYS = { look: 2000, missing: 60_000, unsure: 180_000, most: 30 * 60_000, retry: 10_000 };
+
+/**
+ * Whether a take's files are done, for the 0- mark: `files` [{ name, size }] in its scene folder now,
+ * `before` the same from the look before (null at the first look). "missing" with none of the take's
+ * files there; "wait" while OBS's remux (`remux` true) has not written the .mp4 yet (a take recorded as
+ * .mp4 or .mov has nothing to remux), or a file of the take came or changed size since the look before;
+ * else "ready".
+ */
+export function takeReady(files, before, base, take, remux) {
+  const re = new RegExp(`^(?:${BEST_MARK})?scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d)`);
+  const mine = (list) => list.filter((f) => Number(re.exec(f.name)?.[1]) === take);
+  const now = mine(files);
+  if (!now.length) return "missing";
+  if (remux && !now.some((f) => /\.(mp4|mov)$/i.test(f.name))) return "wait";
+  if (!before) return "wait";
+  const was = new Map(mine(before).map((f) => [f.name, f.size]));
+  return now.every((f) => was.get(f.name) === f.size) ? "ready" : "wait";
+}
+
+/** OBS's auto remux from its profile parameter answer: true, false, or null when not known. */
+export function obsRemux(answer) {
+  const value = answer?.parameterValue ?? answer?.defaultParameterValue;
+  return value === "true" ? true : value === "false" ? false : null;
 }
 
 /** A take's length as the timer shows it: "01:05", or "1:01:05" past an hour. */
@@ -97,10 +192,13 @@ export function videoKey(titles) {
 }
 
 /**
- * The take memory from its stored text: { videos: { [script]: { at, scenes: { [scene]: { takes, best } } } },
- * highest: { [scene]: n } }, `takes` the numbers recorded for that scene under that script, in order (a
- * scene folder is shared by every script with that scene, so another script's numbers are not this
- * one's), `highest` each scene folder's highest take number ever counted, kept when its scripts are let go.
+ * The take memory from its stored text: { videos: { [script]: { at, name?, scenes: { [scene]: { takes, best,
+ * chose } } } }, highest: { [scene]: n } }, `takes` the numbers recorded for that scene under that script, in
+ * order (a scene folder is shared by every script with that scene, so another script's numbers are not this
+ * one's), `chose` when its best was last starred or recorded, `name` the file name the script came from
+ * (so the same script opened again without one keeps its folder), `highest` each scene folder's highest
+ * take number ever counted and `favourite` its take starred or recorded last by any script ({ take, chose }),
+ * both kept when its scripts are let go.
  */
 export function readTakes(text) {
   let book;
@@ -112,9 +210,9 @@ export function readTakes(text) {
       const scenes = {};
       for (const [base, s] of Object.entries(v.scenes)) {
         const takes = Array.isArray(s?.takes) ? [...new Set(s.takes.filter((n) => Number.isInteger(n) && n >= 1))].sort((a, b) => a - b).slice(-TAKES_PER_SCENE) : [];
-        if (takes.length) scenes[base] = { takes, best: takes.includes(s.best) ? s.best : takes.at(-1) };
+        if (takes.length) scenes[base] = { takes, best: takes.includes(s.best) ? s.best : takes.at(-1), chose: Number(s.chose) || 0 };
       }
-      videos[key] = { at: Number(v.at) || 0, scenes };
+      videos[key] = { at: Number(v.at) || 0, ...(typeof v.name === "string" && v.name ? { name: v.name } : {}), scenes };
     }
   }
   const highest = {};
@@ -122,7 +220,13 @@ export function readTakes(text) {
     for (const [base, n] of Object.entries(book.highest)) if (Number.isInteger(n) && n >= 1) highest[base] = n;
   }
   for (const v of Object.values(videos)) for (const [base, s] of Object.entries(v.scenes)) highest[base] = Math.max(highest[base] || 0, ...s.takes);
-  return { videos, highest };
+  const favourite = {};
+  if (book && typeof book.favourite === "object" && book.favourite && !Array.isArray(book.favourite)) {
+    for (const [base, f] of Object.entries(book.favourite)) {
+      if (Number.isInteger(f?.take) && f.take >= 1) favourite[base] = { take: f.take, chose: Number(f.chose) || 0 };
+    }
+  }
+  return { videos, highest, favourite };
 }
 
 /** A scene's take numbers so far under this script and the best one ([] and 0 before the first take). */
@@ -142,29 +246,55 @@ export function nextTake(book, base) {
   return most + 1;
 }
 
-function withScene(book, video, base, scene, at) {
+/**
+ * The favourite take of a scene folder on disk, for the 0- mark: the best of the script whose best was starred
+ * or recorded last (then the script recorded last), so opening another script that shares the folder never
+ * moves the mark; kept in `favourite` too, so letting that script go never moves it either. 0 before any take.
+ */
+export function folderBest(book, base) {
+  const kept = Object.hasOwn(book.favourite || {}, base) ? book.favourite[base] : null;
+  let most = kept ? { best: kept.take, seen: [kept.chose, Infinity] } : null;
+  for (const v of Object.values(book.videos)) {
+    if (!Object.hasOwn(v.scenes, base)) continue;
+    const s = v.scenes[base];
+    const seen = [s.chose || 0, v.at || 0];
+    if (!most || seen[0] > most.seen[0] || (seen[0] === most.seen[0] && seen[1] > most.seen[1])) most = { best: s.best, seen };
+  }
+  return most ? most.best : 0;
+}
+
+/** The file name a script came from, as kept with its takes ("" when none). */
+export function nameOf(book, video) {
+  return (Object.hasOwn(book.videos, video) && book.videos[video].name) || "";
+}
+
+function withScene(book, video, base, scene, at, name = "") {
   const v = Object.hasOwn(book.videos, video) ? book.videos[video] : { at, scenes: {} };
-  const videos = { ...book.videos, [video]: { at, scenes: { ...v.scenes, [base]: scene } } };
+  const kept = name || v.name;
+  const videos = { ...book.videos, [video]: { at, ...(kept ? { name: kept } : {}), scenes: { ...v.scenes, [base]: scene } } };
   const keep = Object.entries(videos).sort((a, b) => b[1].at - a[1].at).slice(0, TAKES_KEPT);
   const highest = { ...book.highest, [base]: Math.max(book.highest?.[base] || 0, ...scene.takes) };
-  return { videos: Object.fromEntries(keep), highest };
+  const was = book.favourite?.[base];
+  const favourite = !was || scene.chose >= was.chose ? { ...book.favourite, [base]: { take: scene.best, chose: scene.chose } } : { ...book.favourite };
+  return { videos: Object.fromEntries(keep), highest, favourite };
 }
 
 /**
  * Take number `take` of a scene (by default one above this script's newest), once: a take already
- * counted changes nothing. The new take carries the star. `at` orders the scripts (newest kept).
+ * counted changes nothing. The new take carries the star. `at` orders the scripts (newest kept); `name` is the
+ * file name the script came from, kept with its takes.
  */
-export function addTake(book, video, base, at, take = (takesFor(book, video, base).takes.at(-1) || 0) + 1) {
+export function addTake(book, video, base, at, take = (takesFor(book, video, base).takes.at(-1) || 0) + 1, name = "") {
   const { takes } = takesFor(book, video, base);
   if (takes.includes(take)) return book;
-  return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take }, at);
+  return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take, chose: at }, at, name);
 }
 
-/** Star a scene's take as its best. */
-export function starTake(book, video, base, take) {
+/** Star a scene's take as its best, at `at` (when the star was given). */
+export function starTake(book, video, base, take, at = book.videos[video]?.at || 0) {
   const s = takesFor(book, video, base);
   if (!s.takes.includes(take)) return book;
-  return withScene(book, video, base, { takes: s.takes, best: take }, book.videos[video].at);
+  return withScene(book, video, base, { takes: s.takes, best: take, chose: at }, book.videos[video].at);
 }
 
 /**
@@ -964,5 +1094,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   /** Resolves once a stop held is over (at once when nothing is stopping). */
   const whenStopped = () => stopping?.done ?? Promise.resolve();
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped });
+  /** OBS's auto remux setting (for the 0- mark): true, false, or null while OBS is out of reach or will not say. */
+  async function remux() {
+    try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
+  }
+
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux });
 }

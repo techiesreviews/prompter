@@ -13,9 +13,10 @@
      The page is the indigo night colour; surfaces get lighter as they stack;
      the bright orange is for actions. Every text colour meets WCAG AA (4.5:1)
      on the backgrounds it is used on, and white on orange only at 19px bold
-     (large text, 3:1; smaller labels on orange are dark); test/contrast.test.mjs checks the pairs. The one
-     deliberate exception: text above the reading line has been read and is
-     faded almost into the page (--read-veil). */
+     (large text, 3:1; smaller labels on orange are dark); test/contrast.test.mjs checks the pairs. Two
+     deliberate exceptions: text above the reading line has been read and is
+     faded almost into the page (--read-veil), and the words already said in
+     the line being read fade just as far (--said, TOOLS-512). */
   :root {
     --size: 52px;
     --col: 960px;
@@ -46,6 +47,7 @@
     --rec-focus: oklch(51% 0.11 282);   /* keyboard focus on the record pieces: a fill (no ring), 3:1 on the page and the rail */
     --strip-focus: oklch(54% 0.11 282); /* the keyboard in Text only's strip: a fill (no ring), 3:1 on the page and the phone card, where --rec-focus has only 2.8:1 */
     --read-veil: oklch(16% 0.06 282 / 0.86); /* the page colour over read text: ~14% of it shows */
+    --said: oklch(30% 0.045 282);       /* words already said in the line being read: worked out as white under the read veil (about #2b2944 in the sketch), 1.4:1 */
     --lift: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* --shadow without its 1px top highlight: no edge line */
     --shadow: var(--lift), inset 0 1px 0 oklch(97.5% 0.012 282 / 0.07);
     --radius: 10px;
@@ -58,6 +60,13 @@
   }
   :root[data-width="narrow"] { --col: 600px; --col-room: 600px; }
   :root[data-width="full"] { --col: none; --col-room: 100%; }
+  /* A share of the screen from the Width slider (app.js sets --share): 100% leaves 16px room each side
+     (more where a phone's notch or the rail's strip needs it), so the column never scrolls sideways. */
+  :root[data-width="share"] {
+    --side: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    --col: min(var(--share), 100% - 2 * var(--side)); --col-room: var(--col);
+  }
+  :root[data-width="share"] .script { padding-inline: var(--side); }
   /* Rows of one paragraph a quarter of the text size apart; paragraphs by the paragraph spacing. */
   :root { --row-gap: calc(var(--size) * 0.25); --para-space: calc(var(--size) * var(--para)); }
 
@@ -152,9 +161,13 @@
   /* Script: a centred column with a maximum width; the text in it starts on
      the left. Every word still to be read is white, in every section; only
      the titles of the other sections are dim (still AA on the page). */
+  /* --step-room: the room each side of a width step (Narrow, Medium, Full); app.js reads it as a length to
+     show where a step sits on the Width slider (widthPercent in src/settings.mjs). */
+  @property --step-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
   .script {
+    --step-room: 4vw;
     box-sizing: content-box; max-inline-size: var(--col); margin-inline: auto;
-    padding: calc(var(--line) + 10px) 4vw max(70vh, calc(100vh - var(--line)));
+    padding: calc(var(--line) + 10px) var(--step-room) max(70vh, calc(100vh - var(--line)));
     font: 600 var(--size)/var(--line-height) var(--font-body); letter-spacing: -0.01em; text-align: start;
     overflow-wrap: break-word;
   }
@@ -200,8 +213,9 @@
   .bullet::before { content: "•"; position: absolute; inset-inline-start: 0; color: var(--accent); }
   /* Follow my voice: the line being read is pure white; the rest stays white too. */
   .script .cur { color: var(--text-now); }
-  /* The words already heard in it (and before it in its paragraph) are muted, so the next word to say stands out. */
-  ::highlight(said) { color: var(--muted); }
+  /* The words already heard in it (and before it in its paragraph) fade like the lines already read, so the
+     next word to say stands out (TOOLS-512: Lex's pick C, below AA on purpose, test/contrast.test.mjs). */
+  ::highlight(said) { color: var(--said); }
 
   /* Links stay quiet while reading. The top row (every link of the section,
      numbered for keys 1–9) and the marker of a link on its own line are small
@@ -486,6 +500,12 @@
   .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
   .seg label:has(input:checked) { color: var(--text); background: var(--chip); }
   .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  /* Width's steps are buttons that light up when the slider sits on their value (TOOLS-512). */
+  .seg button { display: grid; place-items: center; min-block-size: 36px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
+  @media (pointer: coarse) { .seg button { min-block-size: 44px; } }
+  .seg button[aria-pressed="true"] { color: var(--text); background: var(--chip); }
+  .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .width-steps { margin-block-start: 6px; }
 
   /* Dialogs: paste */
   .dialog { inline-size: min(720px, 94vw); max-block-size: 90dvh; color: var(--text); background: var(--panel); border: 0; border-radius: 16px; padding: 18px 22px; box-shadow: var(--shadow); }
@@ -578,14 +598,22 @@
   }
   .rec-rail::after { content: ""; position: absolute; inset-inline-start: 3px; inset-block-start: 40%; block-size: 20%; inline-size: 3px; border-radius: 2px; background: var(--chip); }
   .rail-scene { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline: 9px 6px; opacity: 0; pointer-events: none; } /* closed, the grip takes no clicks meant for the script */
-  .rec-rail:focus-within { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+  .rec-rail:focus-within { inline-size: 124px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
   .rec-rail:focus-within::after { display: none; }
-  .rec-rail:focus-within .rail-scene { opacity: 1; pointer-events: auto; }
+  .rec-rail:focus-within :is(.rail-scene, .rail-all) { opacity: 1; pointer-events: auto; }
   @media (hover: hover) and (pointer: fine) { /* the same open rail, under a mouse */
-    .rec-rail:where(:not([data-shut])):hover { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+    .rec-rail:where(:not([data-shut])):hover { inline-size: 124px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
     .rec-rail:where(:not([data-shut])):hover::after { display: none; }
-    .rec-rail:where(:not([data-shut])):hover .rail-scene { opacity: 1; pointer-events: auto; }
+    .rec-rail:where(:not([data-shut])):hover :is(.rail-scene, .rail-all) { opacity: 1; pointer-events: auto; }
+    .rail-all:hover { background: var(--chip-hover); }
   }
+  /* All scenes (TOOLS-498): the rail's first button opens the Scenes page. Hidden with the scenes while the rail is closed. */
+  .rail-all {
+    flex: none; display: flex; align-items: center; gap: 6px; margin-inline: 4px; padding: 6px 8px; min-block-size: 24px;
+    font: 600 13px/1 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 8px; white-space: nowrap; cursor: pointer;
+    opacity: 0; pointer-events: none;
+  }
+  .rail-all svg { flex: none; }
   .rail-go {
     flex: none; max-inline-size: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 24px; min-block-size: 24px; padding: 6px 2px;
     color: var(--dim); background: transparent; border: 0; border-radius: 6px; font: 700 14px/1 var(--font-body); text-align: start; cursor: pointer;
@@ -602,18 +630,80 @@
   .rail-take:not([data-best="true"]):focus-visible::before { background: var(--text); }
   @media (pointer: coarse) { /* 44px targets on phones; the dots look the same */
     .rec-light, .rec-star, .rail-go, .rail-take { min-inline-size: 44px; min-block-size: 44px; }
+    .rail-all, .scene-row, .scenes-close { min-block-size: 44px; }
     .rec-rail { inline-size: 44px; } /* closed: a 44px strip to tap, still showing only the thin grip */
     .rec-rail:focus-within { inline-size: 160px; } /* opened by a tap */
   }
   @media (prefers-reduced-motion: no-preference) {
     .rec-rail { transition: inline-size 200ms var(--ease-out), background-color 200ms var(--ease-out); }
-    .rail-scene { transition: opacity 150ms var(--ease-out); }
+    :is(.rail-scene, .rail-all) { transition: opacity 150ms var(--ease-out), background-color 150ms var(--ease-out); }
+    .scene-row { transition: scale 160ms var(--ease-out), background-color 160ms var(--ease-out); }
   }
+  /* The Scenes page (TOOLS-498, the chosen prototype): every scene in one list, with its takes and the best
+     one; a row goes to that scene. On the page's own colour, the current scene raised; no borders or
+     separators, and no 1px highlight in its shadow. Focus shows as a fill, its words then white. */
+  .scenes-page { inline-size: min(640px, 94vw); padding: 0; background: var(--bg); box-shadow: var(--lift); }
+  .scenes-page[open] { display: flex; flex-direction: column; }
+  .scenes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 16px 16px 8px 20px; }
+  .scenes-head h2 { margin: 0; font-size: 21px; }
+  .scenes-sum { font-size: 13px; }
+  .scenes-close { margin-inline-start: auto; padding: 8px 14px; font-size: 14px; }
+  .scenes-list { flex: 1; min-block-size: 0; overflow-y: auto; margin: 0; padding: 4px 8px; list-style: none; }
+  .scene-row {
+    display: grid; grid-template-columns: 4.5em minmax(0, 1fr) fit-content(50%); align-items: center; gap: 4px 12px;
+    inline-size: 100%; padding: 12px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius);
+    font: 500 15px/1.3 var(--font-body); text-align: start; cursor: pointer;
+  }
+  .scene-row[aria-current="true"] { background: var(--panel); }
+  @media (hover: hover) and (pointer: fine) { .scene-row:hover { background: var(--panel-2); } }
+  .scene-row:active { scale: 0.99; }
+  .scene-tag { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-whole { grid-column: 1 / span 2; }
+  .scene-takes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; font-size: 13px; }
+  .scene-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
+  .scene-dot[data-best] { background: var(--star); }
+  .scene-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scene-best { color: var(--star); font-weight: 600; white-space: nowrap; }
+  .scene-none { color: var(--dim); }
+  :is(.scene-row, .scenes-close):focus-visible { outline: none; background: var(--rec-focus); }
+  .scene-row:focus-visible :is(.scene-name, .scene-count, .scene-best, .scene-none) { color: var(--text); }
+  .scene-row:focus-visible .scene-dot:not([data-best]) { background: var(--text); }
+  .scenes-foot { margin: 0; padding: 8px 20px 14px; font-size: 13px; }
+  @media (pointer: coarse) { .scenes-esc { display: none; } } /* a phone has no Esc key */
+  @media (max-width: 560px) {
+    .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
+    .scene-takes { grid-column: 2; justify-content: flex-start; }
+  }
+  /* Before recording (TOOLS-491 step 2): the pages the script opens, each opened on the main screen in
+     turn, and the links checked. One list per group, no separators, borders or rings; a row's state in
+     words at its end, green once it is ready. */
+  .prep { inline-size: min(520px, 94vw); box-shadow: var(--lift); }
+  .prep-label { margin: 16px 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .prep-list { margin: 0; padding: 0; list-style: none; }
+  .prep-list li { display: flex; align-items: center; gap: 12px; min-block-size: 44px; padding-block: 6px; }
+  .prep-what { flex: 1; min-inline-size: 0; display: grid; }
+  .prep-what b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prep-where { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .prep-st { font: 500 13px/1.2 var(--font-mono); color: var(--muted); white-space: nowrap; }
+  .prep-list li[data-state="opening"] .prep-st { color: var(--text); }
+  .prep-list li:is([data-state="ready"], [data-state="opened"], [data-state="on"]) .prep-st { color: var(--ok); }
+  .prep-open { padding: 6px 12px; font-size: 14px; }
+  .prep .dialog-actions { margin-block-start: 18px; }
   .obs-pass { display: grid; gap: 6px; margin-block-start: 16px; }
   .obs-pass[hidden] { display: none; }
   .obs-pass label { font-weight: 600; font-size: 14px; }
   .obs-pass input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
   .obs-pass input::placeholder { color: var(--muted); opacity: 1; }
+  /* The 0- mark (TOOLS-500): where the takes go, and whether the best take's files get 0- in front. */
+  .obs-mark[hidden] { display: none; }
+  .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .obs-mark-note b { color: var(--text); font-weight: 600; }
+  .obs-mark-says:not(:empty)::before { content: " "; }
+  .obs-mark-fix { margin-block-start: 8px; padding: 8px 14px; font-size: 14px; }
+  .obs-mark-fix[hidden] { display: none; }
+  @media (pointer: coarse) { .obs-mark-fix { min-block-size: 44px; } }
+  .obs-mark .seg:has(input:disabled) label { cursor: default; color: var(--dim); }
 
   /* Follow my voice, the main screen and the CamFrame link: big buttons side
      by side, about as tall as the control bar, icons only (their names, and
@@ -673,10 +763,11 @@
   @keyframes blink { 50% { opacity: 0.25; } }
 
   @media (max-width: 760px) {
-    .script { padding-inline: 5vw; }
+    .script { --step-room: 5vw; }
   }
   @media (pointer: coarse) { /* after the narrow-screen padding: on phones the words start clear of the rail's 44px strip, the column still centred */
-    :where(:root:has(.rec-rail:not([hidden]))) .script { padding-inline: max(5vw, 52px); }
+    :where(:root:has(.rec-rail:not([hidden]))) .script { --step-room: max(5vw, 52px); }
+    :root[data-width="share"]:has(.rec-rail:not([hidden])) { --side: max(52px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); }
   }
   @media (max-width: 760px) {
     .dock-wrap { padding-inline: 8px; }
@@ -778,6 +869,9 @@
     <span class="dock-sep" aria-hidden="true"></span>
     <button class="dock-btn clock" type="button" data-running="false" data-tip="Start the show clock"><span class="sr-only clock-label">Start the show clock, </span><span class="clock-time">00:00</span></button>
     <span class="dock-sep" aria-hidden="true"></span>
+    <button class="dock-btn prep-btn" type="button" aria-label="Before recording: open the pages" data-tip="Before recording: open the pages" aria-haspopup="dialog" hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="3" width="14" height="11" rx="2"/><path d="M17 17v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h2"/></svg>
+    </button>
     <button class="dock-btn settings-btn" type="button" popovertarget="settings" aria-label="Settings" data-tip="Settings">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     </button>
@@ -816,14 +910,19 @@
     <input class="para-space" id="para-space" type="range" min="0" max="200" step="5" value="200">
     <label class="range-value"><input class="para-space-val" type="number" min="0" max="200" inputmode="numeric" value="200" aria-label="Paragraph spacing in percent of the text size"><span aria-hidden="true">%</span></label>
   </div>
-  <fieldset class="setting width">
-    <legend>Width</legend>
-    <div class="seg">
-      <label><input type="radio" name="width" value="narrow">Narrow</label>
-      <label><input type="radio" name="width" value="medium">Medium</label>
-      <label><input type="radio" name="width" value="full">Full</label>
+  <div class="setting width-row">
+    <!-- The slider's value is set at start-up from the saved width (app.js showWidth); 70 is only a placeholder. -->
+    <div class="range-field width-field">
+      <label for="width">Width</label>
+      <input class="width" id="width" type="range" min="20" max="100" step="1" value="70">
+      <label class="range-value"><input class="width-val" type="number" min="20" max="100" inputmode="numeric" value="70" aria-label="Width in percent of the screen"><span aria-hidden="true">%</span></label>
     </div>
-  </fieldset>
+    <div class="seg width-steps" role="group" aria-label="Width steps">
+      <button type="button" data-width-step="narrow" aria-pressed="false">Narrow</button>
+      <button type="button" data-width-step="medium" aria-pressed="false">Medium</button>
+      <button type="button" data-width-step="full" aria-pressed="false">Full</button>
+    </div>
+  </div>
   <fieldset class="setting layout">
     <legend>Layout</legend>
     <div class="seg">
@@ -856,6 +955,15 @@
     </button>
   </div>
   <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false" placeholder="Only if OBS asks for one"></div>
+  <fieldset class="setting obs-mark" hidden>
+    <legend>Best take’s files</legend>
+    <div class="seg">
+      <label><input type="radio" name="best-mark" value="off" checked>Plain name</label>
+      <label><input type="radio" name="best-mark" value="on">0- in front</label>
+    </div>
+    <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
+    <button class="btn obs-mark-fix" type="button" hidden></button>
+  </fieldset>
 </div>
 
 <dialog class="dialog paste-dialog" aria-labelledby="paste-title">
@@ -872,6 +980,26 @@
   <textarea id="paste-text" class="paste" placeholder="### **INTRO · 00:00**&#10;&#10;QL: Why should they stay?&#10;&#10;Hi, I'm Sam. Welcome."></textarea>
   <p class="error-text paste-error" role="alert" hidden></p>
   <p class="dialog-actions"><button class="btn primary" type="button" data-action="open-paste">Open in the prompter</button> <button class="btn" type="button" data-action="close-dialog">Cancel</button></p>
+</dialog>
+
+<dialog class="dialog scenes-page" aria-labelledby="scenes-title">
+  <div class="scenes-head">
+    <h2 id="scenes-title">Scenes</h2>
+    <span class="muted scenes-sum"></span>
+    <button class="btn scenes-close" type="button">Close</button>
+  </div>
+  <ul class="scenes-list"></ul>
+  <p class="muted scenes-foot"><span class="scenes-esc">Esc also closes. </span>★ is the favourite take.</p>
+</dialog>
+
+<dialog class="dialog prep" aria-labelledby="prep-title">
+  <h2 id="prep-title">Before recording</h2>
+  <span class="prep-status sr-only" role="status"></span>
+  <h3 class="prep-label" id="prep-pages-label">Pages this script opens</h3>
+  <ul class="prep-list prep-pages" aria-labelledby="prep-pages-label"></ul>
+  <h3 class="prep-label" id="prep-checks-label">Also checked</h3>
+  <ul class="prep-list prep-checks" aria-labelledby="prep-checks-label"></ul>
+  <p class="dialog-actions"><button class="btn primary prep-go" type="button"></button> <button class="btn prep-close" type="button">Close</button></p>
 </dialog>
 
 <!-- An offline copy can carry a script here: scripts/embed.mjs replaces everything between the markers. -->

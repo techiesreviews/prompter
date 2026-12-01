@@ -7,7 +7,8 @@ import { createHash, webcrypto } from "node:crypto";
 import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
-  takeName, takeView, takesFor, videoKey, nextTake,
+  takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
+  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -87,9 +88,98 @@ test("a section without a number is a scene too, shown by its name", () => {
 
 test("a take name is told apart from a name OBS or the person chose", () => {
   assert.equal(isTakeName("scenes/02-what-it-really-costs/scene-02-what-it-really-costs-take-03"), true);
+  assert.equal(isTakeName("melapress-black-friday/02-what-it-really-costs/scene-02-what-it-really-costs-take-03"), true, "in a project's folder");
+  assert.equal(isTakeName("scenes/02-x/0-scene-02-x-take-03"), true, "with the favourite's mark");
+  assert.equal(isTakeName("My Videos/02-x/scene-02-x-take-03"), false, "a folder the page never names");
   assert.equal(isTakeName("%CCYY-%MM-%DD %hh-%mm-%ss"), false);
   assert.equal(isTakeName(""), false);
   assert.equal(isTakeName(null), false);
+});
+
+test("the takes go in a folder named after the project; with no name it is scenes, as before", () => {
+  const s = sceneOf("2 · What it really costs");
+  assert.equal(projectOf("Melapress Black Friday"), "melapress-black-friday");
+  assert.equal(projectOf("  Draw on screen in LexTop "), "draw-on-screen-in-lextop");
+  assert.equal(projectOf(""), "scenes");
+  assert.equal(projectOf("   "), "scenes");
+  assert.equal(projectOf(null), "scenes");
+  assert.match(projectOf("Søren's café: the 5 grinders I'd buy again in 2026"), /^[a-z0-9-]{1,33}-[a-z0-9]{6}$/, "a long name gets the scene folders' mark");
+  // A script named "Scenes" has a name: its own folder, never the one of the scripts with none.
+  assert.match(projectOf("Scenes"), /^scenes-[a-z0-9]{6}$/);
+  assert.match(projectOf(" SCENES! "), /^scenes-[a-z0-9]{6}$/);
+  assert.notEqual(projectOf("Scenes"), projectOf("scenes!"), "two such names never share a folder either");
+  assert.equal(takeName(s, 3, "melapress-black-friday"), "melapress-black-friday/02-what-it-really-costs/scene-02-what-it-really-costs-take-03");
+  assert.equal(takeName(s, 3), "scenes/02-what-it-really-costs/scene-02-what-it-really-costs-take-03", "no project: today's folder");
+  assert.ok(isTakeName(takeName(s, 3, projectOf("Melapress Black Friday"))), "a project's take name is still one of ours");
+});
+
+test("take numbers count per project and scene; the scenes folder keeps the numbers it had", () => {
+  assert.equal(folderKey("scenes", "02-x"), "02-x", "today's book keys stay as they are");
+  assert.equal(folderKey("melapress", "02-x"), "melapress/02-x");
+  let book = addTake(readTakes(null), "v", folderKey("scenes", "02-x"), 1, 3);
+  assert.equal(nextTake(book, folderKey("scenes", "02-x")), 4);
+  assert.equal(nextTake(book, folderKey("melapress", "02-x")), 1, "a new project starts at take 1");
+  book = addTake(book, "v", folderKey("melapress", "02-x"), 2, 1);
+  assert.equal(nextTake(book, folderKey("melapress", "02-x")), 2);
+  assert.equal(nextTake(book, folderKey("scenes", "02-x")), 4, "the scenes folder is its own");
+});
+
+test("the favourite's file starts with 0-: the mark moves to the starred take, the files on disk decide", () => {
+  const base = "02-what-it-really-costs";
+  const f = (take, mark = "", ext = "mkv") => `${mark}scene-${base}-take-${take}.${ext}`;
+  // Star take 4 while take 3 has the mark: 3 loses it first, then 4 gets it.
+  assert.deepEqual(markMoves([f("01"), f("02"), f("03", "0-"), f("04")], base, 4), [
+    { from: f("03", "0-"), to: f("03") },
+    { from: f("04"), to: f("04", "0-") },
+  ]);
+  assert.deepEqual(markMoves([f("01"), f("03", "0-")], base, 3), [], "already right: nothing moves");
+  // Whatever the book remembers, the files say which has the mark (another computer, cleared site data).
+  assert.deepEqual(markMoves([f("01", "0-"), f("02", "0-"), f("03")], base, 3), [
+    { from: f("01", "0-"), to: f("01") }, { from: f("02", "0-"), to: f("02") }, { from: f("03"), to: f("03", "0-") },
+  ]);
+  // A remuxed take has its .mkv and its .mp4: both carry the mark.
+  assert.deepEqual(markMoves([f("02", "", "mkv"), f("02", "", "mp4"), f("01", "0-", "mp4")], base, 2), [
+    { from: f("01", "0-", "mp4"), to: f("01", "", "mp4") },
+    { from: f("02", "", "mkv"), to: f("02", "0-", "mkv") }, { from: f("02", "", "mp4"), to: f("02", "0-", "mp4") },
+  ]);
+  // A take still being recorded or remuxed is left alone until its file is done.
+  assert.deepEqual(markMoves([f("01", "0-"), f("02")], base, 2, [2]), [{ from: f("01", "0-"), to: f("01") }]);
+  assert.deepEqual(markMoves([f("01", "0-"), f("02")], base, 1, [1]), [], "nor does a busy take lose its mark");
+  // Never over another file, never another scene's or a file that is not a take, never take 1 for take 10.
+  assert.deepEqual(markMoves([f("02"), f("02", "0-")], base, 2), [], "both names are there: nothing is overwritten");
+  assert.deepEqual(markMoves([`scene-03-other-take-02.mkv`, "notes.txt", f("10"), `0-scene-${base}-take-1.mkv`], base, 1), []);
+  assert.deepEqual(markMoves([f("02")], base, 0), [], "no favourite yet: nothing gets the mark");
+  // OBS's own " (2)" when a name was taken stays part of the name.
+  assert.deepEqual(markMoves([`scene-${base}-take-05 (2).mkv`], base, 5), [{ from: `scene-${base}-take-05 (2).mkv`, to: `0-scene-${base}-take-05 (2).mkv` }]);
+});
+
+test("a take's files are ready for the 0- mark once OBS has finished them: the remux's .mp4 there and no size still changing", () => {
+  const base = "02-x";
+  const file = (name, size) => ({ name, size });
+  const mkv = file(`scene-${base}-take-03.mkv`, 900);
+  const mp4 = file(`scene-${base}-take-03.mp4`, 800);
+  const others = [file(`scene-${base}-take-02.mkv`, 5), file(`0-scene-${base}-take-01.mp4`, 5), file("notes.txt", 1)];
+  assert.equal(takeReady(others, null, base, 3, false), "missing", "none of its files in the folder");
+  assert.equal(takeReady([mkv], null, base, 3, false), "wait", "one look is not enough: the size may still change");
+  assert.equal(takeReady([mkv, ...others], [mkv, ...others], base, 3, false), "ready", "remux off: the recording alone, as it was the look before");
+  assert.equal(takeReady([file(mkv.name, 950)], [mkv], base, 3, false), "wait", "still growing");
+  assert.equal(takeReady([mkv], [mkv], base, 3, true), "wait", "remux on: the .mp4 is not there yet");
+  assert.equal(takeReady([mkv, mp4], [mkv, file(mp4.name, 400)], base, 3, true), "wait", "the .mp4 is still being written");
+  assert.equal(takeReady([mkv, mp4], [mkv, mp4], base, 3, true), "ready");
+  assert.equal(takeReady([mkv, mp4], [mkv], base, 3, true), "wait", "a file that just came is looked at once more");
+  const recorded = file(`scene-${base}-take-03.MP4`, 10);
+  assert.equal(takeReady([recorded], [recorded], base, 3, true), "ready", "recorded straight to mp4: OBS has nothing to remux");
+  const marked = file(`0-scene-${base}-take-03.mov`, 10);
+  assert.equal(takeReady([marked], [marked], base, 3, true), "ready", "already marked (another computer): its files still count");
+  assert.equal(takeReady([file(`scene-${base}-take-30.mkv`, 1)], null, base, 3, false), "missing", "take 30 is not take 3");
+});
+
+test("OBS's auto remux setting: on, off, OBS's own default when the profile has none, unknown when OBS will not say", () => {
+  assert.equal(obsRemux({ parameterValue: "true", defaultParameterValue: "false" }), true);
+  assert.equal(obsRemux({ parameterValue: "false", defaultParameterValue: "true" }), false);
+  assert.equal(obsRemux({ parameterValue: null, defaultParameterValue: "true" }), true);
+  assert.equal(obsRemux({ parameterValue: null, defaultParameterValue: null }), null);
+  assert.equal(obsRemux(null), null);
 });
 
 test("the timer reads minutes and seconds", () => {
@@ -684,6 +774,41 @@ test("the next take number stays above every take of that scene folder, also und
   book = addTake(book, "old-script", "02-x", 5, nextTake(book, "02-x"));
   assert.deepEqual(takesFor(book, "old-script", "02-x"), { takes: [1, 2, 4], best: 4 });
   assert.deepEqual(starTake(book, "old-script", "02-x", 3), book, "another script's take cannot be starred here");
+});
+
+test("a scene folder shared by two scripts has one favourite on disk: the take starred or recorded last, whichever script is open", () => {
+  let book = readTakes(null);
+  assert.equal(folderBest(book, "02-x"), 0, "no takes, no favourite");
+  book = addTake(book, "a", "02-x", 10, 1);
+  book = addTake(book, "b", "02-x", 20, 2);
+  assert.equal(folderBest(book, "02-x"), 2, "the newest take of the folder");
+  book = starTake(book, "a", "02-x", 1, 30);
+  assert.equal(folderBest(book, "02-x"), 1, "starred later under the other script");
+  assert.deepEqual(takesFor(book, "b", "02-x"), { takes: [2], best: 2 }, "each script keeps its own star on the rail");
+  assert.equal(folderBest(readTakes(JSON.stringify(book)), "02-x"), 1, "kept on the device");
+  book = addTake(book, "b", "02-x", 40, 3);
+  assert.equal(folderBest(book, "02-x"), 3, "a newer take carries it again");
+  assert.equal(folderBest(book, "03-y"), 0);
+  // A book from before: no times, the favourite does not depend on the script open.
+  const old = readTakes('{"videos":{"a":{"at":5,"scenes":{"02-x":{"takes":[1],"best":1}}},"b":{"at":9,"scenes":{"02-x":{"takes":[2],"best":2}}}}}');
+  assert.equal(folderBest(old, "02-x"), 2, "the script recorded last");
+  // The script holding the favourite is let go (more scripts than TAKES_KEPT record elsewhere): it stays.
+  let many = starTake(addTake(addTake(readTakes(null), "a", "02-x", 1, 1), "b", "02-x", 2, 2), "a", "02-x", 1, 3);
+  for (let i = 0; i < TAKES_KEPT; i++) many = addTake(many, `other${i}`, "05-z", 10 + i, i + 1);
+  assert.equal(Object.hasOwn(many.videos, "a"), false, "the script that starred it was let go");
+  assert.equal(folderBest(many, "02-x"), 1, "the folder's favourite does not move to the other script's take");
+  assert.equal(folderBest(readTakes(JSON.stringify(many)), "02-x"), 1, "kept on the device");
+});
+
+test("a script's file name is kept with its takes, so the same script opened again with no name finds its folder", () => {
+  let book = addTake(readTakes(null), "v", "melapress/02-x", 1, 1, "Melapress Black Friday");
+  assert.equal(nameOf(book, "v"), "Melapress Black Friday");
+  book = starTake(book, "v", "melapress/02-x", 1, 2);
+  book = addTake(book, "v", "melapress/03-y", 3, 2);
+  assert.equal(nameOf(readTakes(JSON.stringify(book)), "v"), "Melapress Black Friday", "kept through a star, a take with no name given, and the device");
+  assert.equal(nameOf(book, "other"), "");
+  assert.equal(nameOf(addTake(readTakes(null), "w", "02-x", 1), "w"), "", "no name, none kept");
+  assert.equal(nameOf(readTakes('{"videos":{"v":{"at":1,"name":5,"scenes":{"b":{"takes":[1]}}}}}'), "v"), "", "a damaged name is none");
 });
 
 test("a take started straight after a stop waits until OBS has really stopped, then records", async (t) => {
@@ -2221,4 +2346,21 @@ test("an old answer after a reconnect never hides a recording OBS began since", 
   await sleep(350);
   assert.deepEqual([l.recording, l.take, obs.record.active], [true, null, true], "OBS records, and the link still says so");
   l.turn(false);
+});
+
+test("the link reads OBS's auto remux setting for the 0- mark; null while OBS is out of reach or will not say", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  assert.equal(await l.remux(), true, "OBS's own default: remux on");
+  obs.record.remux = "false";
+  assert.equal(await l.remux(), false);
+  // The link also reads OBS's own file name format as it connects, which may come after: look for the remux ask itself.
+  assert.ok(obs.requests("GetProfileParameter").some((r) => r.requestData?.parameterCategory === "Video" && r.requestData?.parameterName === "AutoRemux"), "asked for Video/AutoRemux");
+  obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.remux(), null, "refused: not known");
+  obs.answer = null;
+  l.turn(false);
+  assert.equal(await l.remux(), null, "the link off: not known, and nothing sent");
 });

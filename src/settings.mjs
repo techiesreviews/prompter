@@ -12,7 +12,9 @@ import { PRESET_NAMES } from "./core.mjs";
 export const SETTINGS = {
   speed: { key: "prompter-speed", fallback: 40, min: 1, max: 999, whole: true }, // px per second
   size: { key: "prompter-size", fallback: 52, phone: 32, min: 10, max: 300, whole: true }, // px
-  width: { key: "prompter-width", fallback: "medium", choices: ["narrow", "medium", "full"] },
+  // The text column: a share of the screen from 20 to 100% (100: edge to edge with 16px room each side), or
+  // one of today's three steps, kept as a word so it means what it always meant on any screen (TOOLS-512).
+  width: { key: "prompter-width", fallback: "medium", choices: ["narrow", "medium", "full"], min: 20, max: 100, whole: true },
   // Line height and the room between paragraphs, in percent of the text size; Lines ends each row after
   // a comma or a full stop, Paragraphs lets the lines of one thought flow together (TOOLS-486).
   lineHeight: { key: "prompter-line-height", fallback: 165, min: 110, max: 200, whole: true, quiet: true },
@@ -26,16 +28,20 @@ export const SETTINGS = {
   // Text only: reminders, camera cues and link lines are hidden and happen by themselves (TOOLS-491).
   textOnly: { key: "prompter-text-only", fallback: false, on: "on" },
   obs: { key: "prompter-obs", fallback: false, on: "on" }, // the record light's link to OBS
+  // The favourite take's files start with 0- in the OBS recordings folder the person picked (TOOLS-500).
+  bestMark: { key: "prompter-best-mark", fallback: false, on: "on" },
 };
 
 /**
  * Other things kept on this device: the last script opened, the day it was saved, the agent's token, the sites
  * that cut the main screen off (host names only, src/main-screen.mjs), the OBS password the person typed (it
- * never leaves this device) and the take memory (takes per scene, the best).
+ * never leaves this device), the take memory (takes per scene, the best), the name of the file the last
+ * script came from (its takes' folder, TOOLS-499) and `folders`, the name of the browser database (IndexedDB)
+ * that keeps the OBS recordings folder the person picked (only the browser's handle to it, TOOLS-500).
  */
 export const STORED = {
   lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-  obsPassword: "prompter-obs-password", takes: "prompter-takes",
+  obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
 };
 
 /**
@@ -54,9 +60,27 @@ const usable = (s, n) => Boolean(n) || (n === 0 && s.min === 0);
 export function settingValue(name, raw) {
   const s = SETTINGS[name];
   if (s.on) return raw === true || raw === s.on;
-  if (s.choices) return s.choices.includes(raw) ? raw : s.fallback;
+  if (s.choices?.includes(raw)) return raw;
+  if (s.min === undefined) return s.fallback;
   const n = s.whole ? Math.round(toNumber(raw)) : toNumber(raw);
-  return Math.min(s.max, Math.max(s.min, usable(s, n) ? n : s.fallback));
+  return usable(s, n) ? Math.min(s.max, Math.max(s.min, n)) : s.fallback;
+}
+
+/**
+ * Today's width steps: the column at most so many pixels wide (the page's `--col`), inside the room the page
+ * keeps on each side of the window (its `--step-room`: 4% of it, 5% on a small one, more beside the rail's strip).
+ */
+export const WIDTH_STEPS = { narrow: 600, medium: 960, full: Infinity };
+
+/**
+ * Where a width sits on the slider (whole percent of a window `screen` px wide, with `room` px each side of a
+ * step): a share is itself; a step depends on the window.
+ */
+export function widthPercent(value, screen, room = screen * 0.04) {
+  const s = SETTINGS.width;
+  if (typeof value === "number") return value;
+  const px = Math.min(WIDTH_STEPS[value] ?? WIDTH_STEPS[s.fallback], screen - 2 * room);
+  return Math.min(s.max, Math.max(s.min, Math.round((px / screen) * 100)));
 }
 
 /**

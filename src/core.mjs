@@ -451,6 +451,22 @@ export function classify(line) {
 }
 
 /**
+ * A script's title: a `# Title` line above its first section ("" when there is none). Like parse(), it
+ * reads only the script between the <!--SCRIPT-START--> and <!--SCRIPT-END--> markers when there are any.
+ */
+export function scriptTitle(md) {
+  const text = String(md ?? "").replace(/\r/g, "");
+  const body = text.split("<!--SCRIPT-START-->").pop().split("<!--SCRIPT-END-->")[0];
+  for (const raw of body.split("\n")) {
+    const line = raw.trim();
+    if (headingRe.test(line)) return "";
+    const m = /^#\s+(.*)$/.exec(line);
+    if (m) return m[1].replace(/\*\*/g, "").replace(/\s+#+$/, "").replace(/\s+/g, " ").trim();
+  }
+  return "";
+}
+
+/**
  * Parse a script into sections. Each section has title, time, line, links,
  * items (everything but links, with gaps) and entries (all non-gap lines in
  * order, links included). Lines are 1-based in the original text.
@@ -736,20 +752,31 @@ export function formatSavedDate(value) {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-/** The part of a link after the script: `&p=lex` and `&d=2026-11-10`, each only when it is not the default or unknown. */
-export function linkExtras(presetName, saved) {
+/** The longest script name a link carries (the name of the file it came from). */
+export const NAME_MAX = 80;
+/** A script's name as a link carries it: trimmed, at most NAME_MAX code points, never half of one, so a link never breaks ("" when none). */
+export function scriptName(value) {
+  return [...String(value ?? "").trim()].slice(0, NAME_MAX).join("").trim();
+}
+
+/**
+ * The part of a link after the script: `&p=lex`, `&d=2026-11-10` and `&n=` the name of the file the script came
+ * from (its takes' folder is named after it), each only when it is not the default or unknown.
+ */
+export function linkExtras(presetName, saved, name = "") {
   const day = savedDate(saved);
-  return `${presetName === "default" || !isPreset(presetName) ? "" : `&p=${presetName}`}${day ? `&d=${day}` : ""}`;
+  const n = scriptName(name);
+  return `${presetName === "default" || !isPreset(presetName) ? "" : `&p=${presetName}`}${day ? `&d=${day}` : ""}${n ? `&n=${encodeURIComponent(n)}` : ""}`;
 }
 
 /** Build a prompter link; the script travels only in the fragment. `saved` (YYYY-MM-DD) is the day the script was saved. */
-export async function makeLink(text, presetName, origin = SITE, saved = null) {
-  return `${origin.replace(/\/+$/, "")}/#s=${await encodeScript(text)}${linkExtras(presetName, saved)}`;
+export async function makeLink(text, presetName, origin = SITE, saved = null, name = "") {
+  return `${origin.replace(/\/+$/, "")}/#s=${await encodeScript(text)}${linkExtras(presetName, saved, name)}`;
 }
 
-/** Read { data, preset, saved } from a location hash like "#s=…&p=lex&d=2026-11-10". */
+/** Read { data, preset, saved, name } from a location hash like "#s=…&p=lex&d=2026-11-10&n=My%20video". */
 export function readHash(hash) {
   const q = new URLSearchParams(String(hash || "").replace(/^#/, ""));
   const p = q.get("p");
-  return { data: q.get("s"), preset: isPreset(p) ? p : null, saved: savedDate(q.get("d")) };
+  return { data: q.get("s"), preset: isPreset(p) ? p : null, saved: savedDate(q.get("d")), name: scriptName(q.get("n")) };
 }

@@ -43,6 +43,7 @@ function dirty(s) {
   s.passed = 1;
   s.missedKey = "0:0";
   s.anchorDue = 120;
+  s.prepared.set("https://a.test/", "ready");
 }
 
 function assertClean(s) {
@@ -53,6 +54,7 @@ function assertClean(s) {
   assert.equal(s.shownUrl, "", "the main screen's page is not this script's yet");
   assert.equal(s.ownShown.size, 0, "no page opened in a window of its own yet");
   assert.equal(s.ownUrl, "", "no own window's page marked as showing");
+  assert.equal(s.prepared.size, 0, "no page opened before recording yet");
   assert.deepEqual(s.voiceLines, []);
   assert.deepEqual(s.voiceSections, [], "no section numbers for the spoken lines yet");
   assert.deepEqual(s.voice, voiceStart(-1), "the voice starts from the top, with no result followed and no link opened by voice");
@@ -71,8 +73,10 @@ test("a fresh state holds the script and nothing else", () => {
   assert.equal(s.saved, "2026-11-05");
   assert.equal(s.sections, SECTIONS_A);
   assertClean(s);
+  assert.equal(s.name, "", "no file name given");
+  assert.equal(scriptState({ text: "A", name: "melapress-black-friday" }).name, "melapress-black-friday", "the loaded file's name");
   const empty = scriptState();
-  assert.deepEqual([empty.text, empty.saved, empty.sections], ["", null, []]);
+  assert.deepEqual([empty.text, empty.saved, empty.sections, empty.name], ["", null, [], ""]);
   assertClean(empty);
 });
 

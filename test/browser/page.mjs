@@ -509,9 +509,9 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(Math.abs(dockBox.x + dockBox.width / 2 - 683) < 2, "the control bar is centred");
   assert.ok(dockBox.y + dockBox.height <= 900 && dockBox.y > 900 - 100, `control bar at ${Math.round(dockBox.y)}px`);
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
-    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Settings"]);
+    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Before recording: open the pages", "Settings"]);
   await shot(page, "demo-desktop");
-  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Settings (no mic or monitor: those are in Settings), centred at the bottom");
+  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (no mic or monitor: those are in Settings), centred at the bottom");
 
   // Lines still to be read are white in every section (TOOLS-486), never faded with opacity.
   const looks = await page.evaluate(() => {
@@ -1172,7 +1172,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Follow my voice, the main screen and the CamFrame link: big buttons side by side (icons only).
   const bigButtons = (p) => p.locator("#settings .big-toggle:not([hidden])").evaluateAll((els) => els.map((el) => [el.getAttribute("aria-label"), el.innerText.trim()]));
   assert.deepEqual(await bigButtons(page), [["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]], "icons only; no Follow my voice without the speech API; the main screen's, CamFrame's and OBS's buttons");
-  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 20, "four sliders with their value boxes, three width, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, nothing else");
+  assert.equal(await page.locator("#settings").locator("input, select, button, textarea").count(), 25, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, the voice, main screen, CamFrame and OBS buttons, the (hidden) OBS password, the (hidden) 0- mark's two choices and its folder button, nothing else");
   assert.equal(await page.locator("#settings .camframe-status, #settings .check-row").count(), 0, "no CamFrame status text in Settings");
   const screenBox = await page.locator("#settings .screen").boundingBox();
   const rowBox = await page.locator("#settings .big-toggles").boundingBox();
@@ -1190,7 +1190,11 @@ export async function run({ browser, base, mode, dist, out }) {
     el.querySelector("label").getBoundingClientRect().left - el.getBoundingClientRect().left < 20,
     Math.abs(el.querySelector(".range-value").getBoundingClientRect().right - el.getBoundingClientRect().right) < 8,
   ]);
-  assert.deepEqual(await page.locator("#settings .width .seg label").allTextContents(), ["Narrow", "Medium", "Full"]);
+  // Width (TOOLS-512): a slider from 20 to 100% of the screen, and today's three steps as buttons that light up on their value.
+  assert.deepEqual(await page.locator("#settings .width-steps button").allTextContents(), ["Narrow", "Medium", "Full"]);
+  const widthState = (p) => p.evaluate(() => [document.querySelector(".width").value, document.querySelector(".width-val").value,
+    [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)]);
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "a new visitor: Medium, 960px of this 1366px window, sits at 70%");
   assert.deepEqual(await page.locator("#settings .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
   assert.equal(await page.locator('input[name="layout"]:checked').getAttribute("value"), "lines", "a new visitor gets the Lines layout");
   // Line height and paragraph spacing (TOOLS-486): taller rows, more room between paragraphs.
@@ -1205,7 +1209,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator('#settings .layout .seg label:has-text("Paragraphs")').click();
   await page.locator(".size").fill("70");
   await page.locator(".speed").fill("120");
-  await page.locator('#settings .seg label:has-text("Narrow")').click();
+  await page.locator("[data-width-step=narrow]").click();
+  assert.deepEqual(await widthState(page), ["44", "44", ["Narrow"]], "Narrow lights up and the slider goes to where 600px sits on this window");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "narrow", "a step is kept as its word, as before");
   assert.deepEqual([await page.locator(".size-val").inputValue(), await page.locator(".speed-val").inputValue()], ["70", "120"], "the boxes show the sliders' values");
   assert.deepEqual(await sliderLook(page), ["none", 44, true, true, true], "the page's own slider across the whole box: the name on the left, the value on the right");
   assert.deepEqual(await settingsSliderHits(page), [["size", false], ["value", true]], "in Settings: the name presses the slider, the value takes typing");
@@ -1229,7 +1235,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".section").first().waitFor();
   assert.deepEqual(await page.evaluate(() => [
     getComputedStyle(document.documentElement).getPropertyValue("--size").trim(),
-    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('input[name="width"]:checked').value,
+    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('[data-width-step][aria-pressed="true"]').dataset.widthStep,
     document.querySelector(".line-height").value, document.querySelector(".para-space").value,
     document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout,
   ]), ["70px", "70", "120", "narrow", "180", "120", "paragraphs", "paragraphs"]);
@@ -1241,10 +1247,37 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.waitForTimeout(250);
   await shot(page, "narrow-column-desktop");
   await (await dock(page, ".settings-btn")).click();
-  await page.locator('#settings .seg label:has-text("Full")').click();
+  await page.locator("[data-width-step=full]").click();
   const fullCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width);
   assert.ok(fullCol > 1300, `full column is ${fullCol}px`);
-  await page.locator('#settings .seg label:has-text("Medium")').click();
+  assert.deepEqual(await widthState(page), ["92", "92", ["Full"]], "Full sits at 92% (4% room each side, as always)");
+  // The slider: a share of the window from 20 to 100%, 100 edge to edge with 16px room on each side.
+  const textCol = () => page.locator(".script").evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { left: Math.round(r.left + parseFloat(cs.paddingLeft)), w: Math.round(r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), page: document.documentElement.clientWidth };
+  });
+  await page.locator(".width").fill("100");
+  let col = await textCol();
+  assert.deepEqual([col.left, col.w], [16, col.page - 32], `100%: edge to edge with 16px room on each side (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["100", "100", []], "no step lights up at 100%");
+  await page.locator(".width").fill("20");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.2) < 1.5 && Math.abs(col.left * 2 + col.w - col.page) < 2, `20%: a fifth of the window, centred (${JSON.stringify(col)})`);
+  await page.locator(".width-val").fill("57");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.57) < 1.5, `a typed 57% (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["57", "57", []], "the slider follows the typed value");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "57", "a share is kept as its number");
+  await page.locator(".width").fill("70");
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "on Medium's value Medium lights up");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual([await widthState(page), Math.abs((await textCol()).w - 0.7 * (await textCol()).page) < 1.5], [["70", "70", ["Medium"]], true], "the slider's width is remembered after a reload");
+  await scrollToSection(page, 2);
+  await page.waitForTimeout(250);
+  await (await dock(page, ".settings-btn")).click();
+  await page.locator("[data-width-step=medium]").click();
   // Changing the line height, the paragraph spacing or the layout keeps the line at the reading line where it was.
   const CHANGES = [["line-height", 200], ["para-space", 0], ["layout", "lines"], ["line-height", 110], ["para-space", 200], ["layout", "paragraphs"], ["line-height", 165], ["layout", "lines"]];
   // What sits at the reading line: the script line (or reminder) and the word under it, its place
@@ -1281,7 +1314,7 @@ export async function run({ browser, base, mode, dist, out }) {
   };
   await keepsPlace("mid-script");
   // A paragraph that wraps onto several rows, with the reading line on one of its last rows.
-  await page.locator('input[name="width"][value="narrow"]').evaluate((el) => el.click());
+  await page.locator("[data-width-step=narrow]").evaluate((el) => el.click());
   await page.locator(".size-val").fill("70");
   await page.evaluate(() => {
     const p = [...document.querySelectorAll(".script .para")].reduce((a, b) => (b.getBoundingClientRect().height > a.getBoundingClientRect().height ? b : a));
@@ -1431,7 +1464,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".speed-val").press("Enter");
   assert.equal(await page.locator("#settings:popover-open").count(), 1, "Enter in a value box keeps Settings open");
   await page.keyboard.press("Escape");
-  ok("Settings popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Narrow/Medium/Full width and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
+  ok("Settings popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Width slider from 20 to 100% (100: 16px from each edge) with Narrow/Medium/Full buttons that light up on their value, and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
 
   // Without CSS anchor positioning the page places the popovers itself.
   const noAnchor = await browser.newContext(DESKTOP);
@@ -2792,6 +2825,112 @@ export async function run({ browser, base, mode, dist, out }) {
     "a blocked own window: the main screen keeps its page and stays connected; said through the status line");
   await popups(true);
   await cutCtx.close();
+
+  // ---- Before recording (TOOLS-491 step 2): every page the script opens, on the main screen in turn ----
+  // Lex, 2026-11-27: "pre-open all pages before recording". The control bar's pages button shows only
+  // while the script opens pages; its list names each page once, with how often it shows, and the links
+  // checked beside it. Its main button connects the main screen and puts each page on it for a few
+  // seconds; a site known to cut the main screen off gets its own Open button instead. Afterwards the
+  // main screen goes back to the page at the reading line.
+  const prepCtx = await browser.newContext(DESKTOP);
+  await prepCtx.addInitScript(NO_SPEECH);
+  await prepCtx.addInitScript(() => { if (!localStorage.getItem("prompter-cut-sites")) localStorage.setItem("prompter-cut-sites", JSON.stringify(["cut1.localhost"])); });
+  const PW = await prepCtx.newPage();
+  watch(PW, "before recording");
+  await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
+  await PW.locator(".section").first().waitFor();
+  assert.equal(await PW.locator(".prep-btn").isHidden(), true, "a script that opens no page has no pages button");
+  const PREP_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\nIt opens here.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${site}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · RULES · 03:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window.\n\n### **4 · EXTRA · 04:00**\n\n- Extra: ${site}/extra\n\nOne more page.\nThe last one.\n`;
+  await PW.goto(await makeLink(PREP_SCRIPT, "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await scrollToSection(PW, 1); // the reading line at After: the main screen comes back to it afterwards
+  await PW.mouse.wheel(0, 0);
+  const prepRows = () => PW.locator(".prep-pages li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-where").textContent, li.querySelector(".prep-st").textContent, li.dataset.state]));
+  const checkRows = () => PW.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent]));
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.deepEqual(await prepRows(), [
+    ["Plain", "localhost/plain · shown 2 times", "not open", "wait"],
+    ["After", "localhost/after", "not open", "wait"],
+    ["Leak rules", "cut1.localhost/cuts", "own window", "own"],
+    ["Extra", "localhost/extra", "not open", "wait"],
+  ], "each page once, in reading order, with how often it shows; a site that cuts the main screen off is for its own window");
+  assert.deepEqual(await checkRows(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"]], "the links checked beside the pages, in words");
+  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");
+  assert.equal(await PW.evaluate(() => document.activeElement.className), "btn primary prep-go", "the main button has the focus");
+  const prepLook = await PW.locator(".prep").evaluate((d) => {
+    const look = (el) => { const s = getComputedStyle(el); return [s.borderTopStyle, s.outlineStyle, /inset/.test(s.boxShadow)]; };
+    return [look(d), ...[...d.querySelectorAll("li")].map(look)];
+  });
+  assert.ok(prepLook.every(([border, outline, inset]) => border === "none" && outline === "none" && !inset), `no border, ring or 1px highlight on the list or its rows: ${JSON.stringify(prepLook)}`);
+  await closeUp(PW, ".prep", "before-recording");
+  const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), PW.locator(".prep-go").click()]);
+  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Stop");
+  assert.equal((await prepRows())[0][2], "opening…", "the page on the main screen now");
+  assert.deepEqual((await checkRows())[0], ["Main screen", "connected"]);
+  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "opening…", "own window", "not open"], "one at a time, each with its time to load");
+  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 6000 });
+  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "ready", "own window", "ready"], "every page had its time");
+  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
+  await PW.locator(".prep-open").focus();
+  const [ownPrep] = await Promise.all([prepCtx.waitForEvent("page"), PW.keyboard.press("Enter")]);
+  await ownPrep.waitForURL(`${cut1}/cuts`);
+  assert.deepEqual((await prepRows())[2].slice(2), ["opened", "opened"], "its Open button opens it in a window of its own");
+  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-go")), true, "its Open button gone, the focus moves to the main button");
+  assert.equal(prepWin.url(), `${site}/after`, "the main screen keeps its page");
+  await PW.keyboard.press("Escape");
+  await PW.locator(".prep:not([open])").waitFor({ state: "attached" });
+  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-btn")), true, "Esc closes it; the focus goes back to its button");
+  // Opened again from the top (a fresh load: nothing opened yet, no page above the reading line).
+  // Blocked first; then the run, where the reading line moving sends nothing; Stop puts back the page
+  // at the reading line; run to the end, the main screen's own waiting page comes back.
+  // The main screen stays open (closed within 30 s of a page, it would count as cut off): a reload's
+  // Connect finds the same named window.
+  await ownPrep.close();
+  await PW.reload(); // the same link: a real load, not only the same address again
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => { const real = window.open; window.open = function (...a) { return window.__noPopups ? null : real.apply(this, a); }; });
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["not open", "not open", "own window", "not open"], "a fresh load: nothing opened yet");
+  await PW.evaluate(() => { window.__noPopups = true; });
+  await PW.locator(".prep-go").click();
+  await PW.waitForFunction(() => document.querySelector(".prep-checks .prep-st").textContent === "blocked: allow pop-ups");
+  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages", "blocked: the row says so and nothing runs");
+  await PW.evaluate(() => { window.__noPopups = false; });
+  await PW.locator(".prep-go").click();
+  const runWin = prepWin;
+  await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await scrollToSection(PW, 4);
+  await PW.waitForTimeout(1200);
+  assert.notEqual(runWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
+  await runWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  await PW.locator(".prep-go").click(); // Stop
+  await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  assert.deepEqual([await PW.locator(".prep-go").textContent(), (await prepRows()).map((r) => r[2])], ["Open the 2 pages", ["ready", "not open", "own window", "not open"]],
+    "Stop: the page still loading is not ready; the page at the reading line goes back on the main screen");
+  await PW.locator(".prep-close").click();
+  // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
+  const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
+  await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => window.scrollTo(0, 0));
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.equal(await PW.locator(".prep-go").textContent(), "Open the page", "the main screen still connected, one page to open");
+  await PW.locator(".prep-go").click();
+  const endWin = prepWin;
+  await endWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 8000 });
+  await endWin.waitForURL("about:blank", { timeout: 5000 });
+  await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
+  assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
+  await prepCtx.close();
+  ok("Before recording: the pages button shows only while the script opens pages; its list names each page once, in reading order, with how often it shows, and the main screen, CamFrame and OBS in words (no border, ring or highlight); its main button connects the main screen and puts each page on it in turn, a few seconds each, then the page at the reading line again; a site that cuts the main screen off has its own Open button; Esc closes it; blocked, its row says so; while it runs the reading line sends nothing; Stop and the end put back the page at the reading line, or the main screen's own waiting page");
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings), one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
@@ -3429,7 +3568,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(mobileDock.x >= 0 && mobileDock.x + mobileDock.width <= 390, `control bar ${Math.round(mobileDock.width)}px fits`);
   assert.ok(Math.abs(mobileDock.x + mobileDock.width / 2 - 195) < 2, "control bar centred");
   const tops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-  assert.equal(tops.length, 6, "six buttons: Open, previous, play, next, clock, Settings (voice and main screen are in Settings)");
+  assert.equal(tops.length, 7, "seven buttons: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (voice and main screen are in Settings)");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
@@ -3447,9 +3586,17 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(m, ".settings-btn")).click();
   await popAbove(m, "#settings", ".settings-btn", "mobile Settings");
   await noOverflow(m, "mobile Settings popover");
-  await m.locator('#settings .seg label:has-text("Narrow")').click();
+  // Width at 100% on a phone: 16px room on each side (more beside the rail's strip), nothing scrolls sideways.
+  await m.locator("#settings .width").fill("100");
+  assert.deepEqual(await m.locator(".script").evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return [Math.round(r.left + parseFloat(cs.paddingLeft)), Math.round(r.right - parseFloat(cs.paddingRight)), document.documentElement.scrollWidth <= document.documentElement.clientWidth];
+  }), [16, 374, true], "phone at 100%: the words reach 16px from each edge, no sideways scroll");
+  await noOverflow(m, "phone at 100% width");
+  await m.locator("[data-width-step=narrow]").click();
+  assert.equal(await m.locator("[data-width-step=narrow]").getAttribute("aria-pressed"), "true", "a phone: Narrow lights up (every step is 92% there)");
   assert.deepEqual(await bigButtons(m), [["Follow my voice", ""], ["Connect main screen", ""], ["CamFrame link: off", ""], ["OBS link: off", ""]]);
-  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .obs", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width label", "#settings .layout label"]) {
+  for (const sel of ["#settings .voice", "#settings .screen", "#settings .camframe", "#settings .obs", "#settings .size", "#settings .speed", "#settings .line-height", "#settings .para-space", "#settings .width", "#settings .width-steps button", "#settings .layout label"]) {
     for (const loc of await m.locator(sel).all()) {
       const box = await loc.boundingBox();
       assert.ok(box.height >= 44 && box.x >= 0 && box.x + box.width <= 390, `${sel} fits a phone as a 44px target: ${JSON.stringify(box)}`);
@@ -3465,7 +3612,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await settingsSliderHits(m), [["size", false], ["value", true]], "mobile Settings: the name presses the slider, the value takes typing");
   await m.locator("#settings .size-field .range-value").tap();
   assert.equal(await m.evaluate(() => document.activeElement.classList.contains("size-val")), true, "a tap on the value opens it for typing");
-  await m.locator('#settings .seg label:has-text("Narrow")').click();
+  await m.locator("[data-width-step=narrow]").click();
   await shot(m, "settings-popover-mobile");
   await closeUp(m, "#settings", "settings-close-up-mobile");
   await m.mouse.click(195, 120);
@@ -4781,6 +4928,14 @@ export async function run({ browser, base, mode, dist, out }) {
     watch(TW, "text only widths");
     await TW.goto(textOnlyLink);
     await TW.locator(".section").first().waitFor();
+    // A width step moves on the slider when the window changes size, and stays lit (TOOLS-512).
+    const widthNow = () => TW.evaluate(() => [document.querySelector(".width").value,
+      [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.dataset.widthStep)]);
+    await viaSettings(TW, '[data-width-step="medium"]');
+    assert.deepEqual(await widthNow(), ["70", ["medium"]], "Medium on a 1366px window");
+    await TW.setViewportSize({ width: 2560, height: 1200 });
+    await TW.waitForFunction(() => document.querySelector(".width").value === "38");
+    assert.deepEqual(await widthNow(), ["38", ["medium"]], "the window grown to 2560px: Medium's 960px is 38% of it, still Medium");
     const colWidth = () => TW.evaluate(() => {
       const m = document.querySelector(".script");
       const cs = getComputedStyle(m);
@@ -4788,19 +4943,34 @@ export async function run({ browser, base, mode, dist, out }) {
       const right = Math.max(...[...document.querySelectorAll("[data-k]")].map((el) => el.getBoundingClientRect().right));
       return { w: Math.round(m.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), side: getComputedStyle(document.querySelector(".next-up")).backgroundColor === "rgba(0, 0, 0, 0)", clear: strip.width === 0 || strip.left >= right || strip.bottom <= document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"]]) {
+    // A share from the Width slider too (TOOLS-512): 57% and 100%, the column centred whatever the strip takes.
+    const setShare = async (v) => {
+      await (await dock(TW, ".settings-btn")).click();
+      await TW.locator("#settings:popover-open").waitFor();
+      await TW.locator("#settings .width").fill(String(v));
+      await TW.evaluate(() => document.querySelector("#settings").hidePopover());
+    };
+    const centred = () => TW.evaluate(() => {
+      const m = document.querySelector(".script"), r = m.getBoundingClientRect(), cs = getComputedStyle(m);
+      return Math.abs(r.left + parseFloat(cs.paddingLeft) + (r.right - parseFloat(cs.paddingRight)) - document.documentElement.clientWidth) <= 2;
+    });
+    for (const [width, height, choice] of [[1920, 1080, "medium"], [1440, 900, "medium"], [1280, 800, "medium"], [1280, 800, "narrow"], [1024, 768, "medium"], [1920, 1080, "full"], [1920, 1080, 57], [1280, 800, 57], [1920, 1080, 100], [1280, 800, 100]]) {
       await TW.setViewportSize({ width, height });
-      await viaSettings(TW, `input[name="width"][value="${choice}"]`);
+      if (typeof choice === "number") await setShare(choice);
+      else await viaSettings(TW, `[data-width-step="${choice}"]`);
       await viaSettings(TW, 'input[name="show"][value="all"]');
       const all = await colWidth();
       await viaSettings(TW, 'input[name="show"][value="text"]');
       const text = await colWidth();
       const at = `${width}px, ${choice} width`;
       assert.equal(text.clear, true, `${at}: the strip covers no word`);
+      assert.equal(await centred(), true, `${at}: the column stays centred`);
       if (width < 1240) assert.deepEqual([text.side, text.w], [false, all.w], `${at}: the card, and the column as in Everything`);
       else {
         assert.equal(text.side, true, `${at}: the strip beside the text`);
-        assert.ok(text.w >= 0.8 * all.w, `${at}: the column keeps most of its width (${text.w} of ${all.w}px)`);
+        // (Edge to edge leaves the strip no room: there the column narrows as much as the strip needs.)
+        if (choice !== 100) assert.ok(text.w >= 0.8 * all.w, `${at}: the column keeps most of its width (${text.w} of ${all.w}px)`);
+        else assert.equal(text.w, width - 2 * (200 + 32), `${at}: the column narrows only as much as the smallest strip needs`);
         const room = (width - all.w) / 2;
         if (room >= 232) assert.equal(text.w, all.w, `${at}: with room for the strip the column keeps its width`);
       }

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INLINED } from "../scripts/build.mjs";
 import { PRESETS } from "../src/core.mjs";
-import { RETIRED, SETTINGS, STORED, settingValue, settingsStore } from "../src/settings.mjs";
+import { RETIRED, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
 
 // A stand-in for the page's store: strings in, strings out, like localStorage.
 function fakeStore(start = {}) {
@@ -31,13 +31,14 @@ const LIVE_KEYS = {
   voiceOk: "prompter-voice-ok",
   textOnly: "prompter-text-only",
   obs: "prompter-obs",
+  bestMark: "prompter-best-mark",
 };
 
 test("each setting keeps the key the live site saves under", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(SETTINGS).map(([name, s]) => [name, s.key])), LIVE_KEYS);
   assert.deepEqual(STORED, {
     lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-    obsPassword: "prompter-obs-password", takes: "prompter-takes",
+    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
   });
   const all = [...Object.values(SETTINGS).map((s) => s.key), ...Object.values(STORED)];
   assert.equal(new Set(all).size, all.length, "no two share a key");
@@ -50,7 +51,7 @@ test("each setting keeps the key the live site saves under", () => {
 test("an empty store gives each setting its default", () => {
   const prefs = settingsStore(fakeStore());
   assert.deepEqual(Object.fromEntries(Object.keys(SETTINGS).map((name) => [name, prefs.read(name)])), {
-    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false,
+    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false, bestMark: false,
   });
   assert.equal(settingsStore(fakeStore({ "prompter-spacing": "spacious" })).read("lineHeight"), 165, "the old Line spacing is not read");
   assert.equal(settingsStore(fakeStore(), { phone: true }).read("size"), 32, "a phone starts with smaller text");
@@ -69,11 +70,50 @@ test("numbers are held to their limits", () => {
   assert.equal(settingValue("paraSpace", "abc"), 200);
 });
 
+// Width (Lex, 2026-12-01, TOOLS-512): a slider from 20 to 100% of the screen in whole steps, plus today's
+// Narrow, Medium and Full, kept as words so a saved step means what it always meant on any screen.
+test("width is a share of the screen from 20 to 100%, or one of today's three steps", () => {
+  assert.deepEqual([SETTINGS.width.min, SETTINGS.width.max], [20, 100]);
+  assert.deepEqual([settingValue("width", 57), settingValue("width", "57"), settingValue("width", 57.4)], [57, 57, 57]);
+  assert.deepEqual([settingValue("width", 5), settingValue("width", 140), settingValue("width", "0")], [20, 100, "medium"]);
+  for (const step of ["narrow", "medium", "full"]) assert.equal(settingValue("width", step), step, `${step} stays a step`);
+  assert.equal(settingValue("width", "huge"), "medium");
+  const store = fakeStore();
+  const prefs = settingsStore(store);
+  assert.equal(prefs.save("width", 73), 73);
+  assert.equal(store.get("prompter-width"), "73");
+  assert.equal(prefs.read("width"), 73, "a share loads back after a reload");
+  assert.equal(prefs.save("width", "narrow"), "narrow");
+  assert.equal(store.get("prompter-width"), "narrow");
+});
+
+test("today's width steps map onto the slider for the screen they are on", () => {
+  // Narrow at most 600px, Medium 960px, Full the whole window, each inside 4% room on both sides (92% at most).
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 2560)), [23, 38, 92]);
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 1366)), [44, 70, 92]);
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 390)), [92, 92, 92], "a phone: every step fills the window");
+  assert.equal(widthPercent("narrow", 4000), 20, "never below the slider's end");
+  assert.equal(widthPercent(57, 1366), 57, "a share is itself on any screen");
+  // The room the page keeps beside a step on this window: 5% on a small one, 52px beside the rail's strip on a phone.
+  assert.deepEqual(["narrow", "medium", "full"].map((w) => widthPercent(w, 700, 35)), [86, 90, 90], "a small window: 5% room each side");
+  assert.equal(widthPercent("full", 390, 52), 73, "a phone with the rail's strip");
+});
+
+test("the width steps match the page's own column widths and room", () => {
+  const html = readFileSync(resolve(import.meta.dirname, "../src/page.html"), "utf8");
+  const px = (re) => Number(html.match(re)?.[1]);
+  assert.equal(px(/:root \{[^}]*?--col: (\d+)px;/), WIDTH_STEPS.medium, "Medium is the page's default --col");
+  assert.equal(px(/:root\[data-width="narrow"\] \{ --col: (\d+)px;/), WIDTH_STEPS.narrow, "Narrow's --col");
+  assert.match(html, /:root\[data-width="full"\] \{ --col: none;/, "Full has no limit");
+  assert.match(html, /\.script \{\s*--step-room: 4vw;/, "4% room each side by default, as widthPercent's default room");
+  assert.match(html, /padding: [^;]*var\(--step-room\)/, "the script's side padding is that room");
+});
+
 test("a damaged stored value falls back to the default", () => {
-  const bad = { speed: "fast", size: "", width: "huge", lineHeight: "tall", paraSpace: "", layout: "columns", line: "abc", preset: "constructor", camframe: "yes", voiceOk: "on", textOnly: "yes", obs: "yes" };
+  const bad = { speed: "fast", size: "", width: "huge", lineHeight: "tall", paraSpace: "", layout: "columns", line: "abc", preset: "constructor", camframe: "yes", voiceOk: "on", textOnly: "yes", obs: "yes", bestMark: "yes" };
   const prefs = settingsStore(fakeStore(Object.fromEntries(Object.entries(bad).map(([n, v]) => [SETTINGS[n].key, v]))));
   assert.deepEqual(Object.fromEntries(Object.keys(bad).map((name) => [name, prefs.read(name)])), {
-    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false,
+    speed: 40, size: 52, width: "medium", lineHeight: 165, paraSpace: 200, layout: "lines", line: 0.34, preset: "default", camframe: false, voiceOk: false, textOnly: false, obs: false, bestMark: false,
   });
   assert.equal(settingsStore(fakeStore({ "prompter-paragraph-spacing": "0" })).read("paraSpace"), 0, "a saved 0 loads as 0");
   // Names an object has of its own (toString, __proto__) are no preset.
@@ -91,7 +131,7 @@ test("settings saved by today's live site load back unchanged", () => {
   const store = fakeStore(live);
   const prefs = settingsStore(store, { phone: true });
   const read = Object.fromEntries(Object.keys(SETTINGS).map((name) => [name, prefs.read(name)]));
-  assert.deepEqual(read, { speed: 75, size: 150, width: "full", lineHeight: 130, paraSpace: 80, layout: "paragraphs", line: 0.4213, preset: "lex", camframe: true, voiceOk: true, textOnly: false, obs: true });
+  assert.deepEqual(read, { speed: 75, size: 150, width: "full", lineHeight: 130, paraSpace: 80, layout: "paragraphs", line: 0.4213, preset: "lex", camframe: true, voiceOk: true, textOnly: false, obs: true, bestMark: false });
   // Saving them again writes the very same strings.
   for (const [name, value] of Object.entries(read)) prefs.save(name, value);
   assert.deepEqual(Object.fromEntries(store.data), live);
@@ -138,6 +178,10 @@ test("saving stores what the page used to store", () => {
   assert.equal(store.get("prompter-text-only"), null, "off stores nothing");
   prefs.save("obs", true);
   assert.equal(store.get("prompter-obs"), "on");
+  // The favourite's 0- mark (TOOLS-500) is off until the person turns it on and picks the recordings folder.
+  assert.equal(SETTINGS.bestMark.fallback, false);
+  assert.equal(prefs.save("bestMark", true), true);
+  assert.equal(store.get("prompter-best-mark"), "on");
 });
 
 // ---------- Guard: keys and defaults live only in the table ----------
@@ -209,8 +253,11 @@ test("the page's controls start at the table's defaults and limits", () => {
   assert.match(rootStyle, new RegExp(`--line:\\s*${pctNow}vh;`), "the reading line before the script runs");
   assert.match(rootStyle, new RegExp(`--line-height:\\s*${SETTINGS.lineHeight.fallback / 100};`), "the line height before the script runs");
   assert.match(rootStyle, new RegExp(`--para:\\s*${SETTINGS.paraSpace.fallback / 100};`), "the paragraph spacing before the script runs");
-  for (const name of ["width", "layout"]) {
-    const values = [...html.matchAll(new RegExp(`<input type="radio" name="${name}" value="([^"]+)"`, "g"))].map((m) => m[1]);
-    assert.deepEqual(values, SETTINGS[name].choices, `the ${name} choices`);
-  }
+  const layouts = [...html.matchAll(/<input type="radio" name="layout" value="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(layouts, SETTINGS.layout.choices, "the layout choices");
+  // Width: the slider and its box reach the whole range in whole percent; today's steps are buttons under it.
+  assert.deepEqual([attrs("width").min, attrs("width").max, attrs("width").step].map(Number), [SETTINGS.width.min, SETTINGS.width.max, 1], "width slider");
+  assert.deepEqual([attrs("width-val").min, attrs("width-val").max].map(Number), [SETTINGS.width.min, SETTINGS.width.max], "width box");
+  const steps = [...html.matchAll(/<button type="button" data-width-step="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(steps, SETTINGS.width.choices, "the width steps");
 });

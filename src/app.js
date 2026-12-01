@@ -53,7 +53,7 @@ const continueBtn = $(".continue");
 const continueTitle = $(".continue-title");
 const continueSaved = $(".continue-saved");
 const saveNote = $(".save-note");
-const widthInputs = document.querySelectorAll('input[name="width"]');
+const widthSteps = document.querySelectorAll("[data-width-step]");
 const layoutInputs = document.querySelectorAll('input[name="layout"]');
 const showInputs = document.querySelectorAll('input[name="show"]');
 const toastEl = $(".toast");
@@ -62,12 +62,26 @@ const camframeBtn = $(".big-toggle.camframe"); // in Settings
 const obsBtn = $(".big-toggle.obs"); // in Settings
 const obsPass = $(".obs-pass"); // the OBS password row in Settings
 const obsPassword = $(".obs-password");
+const markRow = $(".obs-mark"); // the 0- mark in Settings (TOOLS-500)
+const markInputs = document.querySelectorAll('input[name="best-mark"]');
+const markFolderEl = $(".obs-mark-folder");
+const markSays = $(".obs-mark-says");
+const markFix = $(".obs-mark-fix");
 const recWrap = $(".rec"); // the record light and the star, top centre
 const recLight = $(".rec-light");
 const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
 const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
+const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
+const scenesList = $(".scenes-list");
+// Before recording (TOOLS-491 step 2): the list of pages the script opens, and the button that opens it.
+const prep = $(".prep");
+const prepBtn = $(".prep-btn");
+const prepPages = $(".prep-pages");
+const prepChecks = $(".prep-checks");
+const prepGo = $(".prep-go");
+const prepStatus = $(".prep-status");
 const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
@@ -134,34 +148,50 @@ const plainAddress = () => location.pathname + location.search;
  * `remember` keeps it as this browser's last script, with the day it was saved (`saved`, YYYY-MM-DD: from the
  * link, the file or the agent; null when not known) for the start screen. Returns false if empty.
  */
-async function openScript(text, { fromLink = false, remember = true, label = "", saved = null } = {}) {
+async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "" } = {}) {
   const parsed = parse(text);
   if (!parsed.length) return false;
   if (voiceOn) stopVoice();
   // Opened from the start screen, or over a script whose link (and its new history entry) is still being packed.
   const fromStart = isEmpty() || scripts.now.pushOwed;
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed });
+  // The same script opened again with no file name (the agent's fixed version, a paste, also from the start
+  // screen or after another script): it keeps the name it had, so its takes' folder and its takes stay. Known
+  // from the script open now, the name kept with its takes, or the last script this browser kept.
+  const video = videoKey(parsed.map((s) => s.title));
+  const lastText = name ? "" : store.get(LAST_KEY);
+  const known = name ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
+    || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
+  dropPrep();
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name || known) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
     const oldDate = store.get(LAST_SAVED_KEY);
+    const oldName = store.get(STORED.lastName);
     store.del(LAST_SAVED_KEY);
+    store.del(STORED.lastName);
     const kept = store.set(LAST_KEY, text);
     notKept = kept ? null : rememberedTitle(text);
-    if (kept) store.set(LAST_SAVED_KEY, script.saved || "");
-    else if (oldDate !== null) store.set(LAST_SAVED_KEY, oldDate);
+    if (kept) {
+      store.set(LAST_SAVED_KEY, script.saved || "");
+      if (script.name) store.set(STORED.lastName, script.name); // the takes' folder stays the same on Continue
+    } else {
+      if (oldDate !== null) store.set(LAST_SAVED_KEY, oldDate);
+      if (oldName !== null) store.set(STORED.lastName, oldName);
+    }
   }
   root.dataset.view = "script";
   $(".empty").hidden = true;
   window.scrollTo(0, 0);
   render();
   setStatus(label);
+  markAll();
   drawAsk(); // a cue that showed by itself over the start screen waits behind the pill now
   if (!fromLink) {
     script.pushOwed = fromStart;
     let url;
     try {
-      url = `#s=${await encodeScript(text)}${linkExtras(preset, script.saved)}`;
+      url = `#s=${await encodeScript(text)}${linkExtras(preset, script.saved, script.name)}`;
     } catch {
       // The link is a convenience; the prompter works without it. But the address must not keep another script's link.
       url = plainAddress();
@@ -192,6 +222,8 @@ function showStart() {
   if (voiceOn) stopVoice();
   setAuto(false);
   hidePopovers();
+  dropPrep();
+  prepBtn.hidden = true;
   // A drag of the reading line ends here; the line goes back to where it was.
   if (lineDrag && handle.hasPointerCapture(lineDrag.id)) handle.releasePointerCapture(lineDrag.id);
   scripts.close();
@@ -225,7 +257,7 @@ async function route() {
   showAlert("");
   const hash = location.hash;
   if (hash.startsWith("#s=") || hash.includes("&s=")) {
-    const { data, preset: p, saved } = readHash(hash);
+    const { data, preset: p, saved, name } = readHash(hash);
     // Unpacking takes a moment: a newer link (Back, then Forward), script or start screen that comes first wins.
     const newest = scripts.ask();
     let text;
@@ -240,7 +272,7 @@ async function route() {
     if (parse(text).length) {
       preset = prefs.save("preset", p);
     }
-    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved }))) {
+    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved, name }))) {
       showStart();
       showAlert("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
     }
@@ -349,7 +381,7 @@ function hiddenMarks(hidden, i) {
   return open + close;
 }
 
-// Follow my voice marks the words already heard in the line being read (CSS ::highlight(said), muted), from
+// Follow my voice marks the words already heard in the line being read (CSS ::highlight(said), faded like read lines), from
 // the start of its paragraph or point, so the next word to say stands out. Marking draws no new elements;
 // where the browser has no CSS highlights, nothing is marked. `voiceWord` is the next word to hear in the
 // line marked as being read (its place in the line's speechWords).
@@ -407,6 +439,7 @@ function markSaid(el, word) {
  */
 function render({ redraw = false } = {}) {
   const { sections, voiceLines, voiceSections } = scripts.now;
+  drawPrepBtn();
   const hide = textOnly();
   saidMark?.clear(); // its words are drawn again
   main.innerHTML = sections.map((s, i) => {
@@ -1056,6 +1089,10 @@ function sceneHere() {
   return s ? sceneOf(s.title) : null;
 }
 const videoHere = () => videoKey(scripts.now.sections.map((s) => s.title));
+// The takes' top folder (TOOLS-499): the script's # Title, else the name of the file it came from, else
+// `scenes`. Take numbers, the picked take and the best one are kept per project and scene (folderKey).
+const projectHere = () => projectOf(scriptTitle(scripts.now.text) || scripts.now.name);
+const folderHere = (scene) => folderKey(projectHere(), scene.base);
 
 function drawRecord() {
   const state = obs.state;
@@ -1069,6 +1106,7 @@ function drawRecord() {
   obsBtn.setAttribute("aria-label", name);
   obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
   obsPass.hidden = !obs.on;
+  drawMark();
   updateSettingsBtn();
   // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
@@ -1086,14 +1124,17 @@ function drawRecord() {
   const scene = sceneHere();
   if (recRail.hidden !== (!obs.on || !scene)) {
     // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
-    const set = () => { recRail.hidden = !obs.on || !scene; };
+    // Where a width step sits changes with the strip too (TOOLS-512); after this script has run, as this can come at start-up.
+    const set = () => { recRail.hidden = !obs.on || !scene; queueMicrotask(showWidth); };
     if (isEmpty()) set(); else { keepPlace(set); updateActive(); }
   }
-  if (!obs.on) { clearInterval(recTimer); recTimer = 0; return; }
+  if (!obs.on) { clearInterval(recTimer); recTimer = 0; if (scenesPage.open) scenesPage.close(); return; }
+  if (!scene && scenesPage.open) scenesPage.close();
   const video = scene && videoHere();
+  const folder = scene && folderHere(scene);
   const book = takesBook();
-  const counts = scene ? takesFor(book, video, scene.base) : { takes: [], best: 0 };
-  const next = scene ? nextTake(book, scene.base) : 1; // above every take of this folder, also from another script
+  const counts = scene ? takesFor(book, video, folder) : { takes: [], best: 0 };
+  const next = scene ? nextTake(book, folder) : 1; // above every take of this folder, also from another script
   // Red, the timer and "Recording" only once OBS itself says it records (the link's `recording`).
   const recording = state === "on" && obs.recording;
   // OBS took a take's start and has not said it records yet: the light waits, dim, and says Starting.
@@ -1103,7 +1144,7 @@ function drawRecord() {
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
   const trouble = state !== "on" ? OBS_LIGHT[state] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
-  const view = takeView(counts, scene ? picked[scene.base] : 0, false, next);
+  const view = takeView(counts, scene ? picked[folder] : 0, false, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
   // A stop asked while OBS is out of reach waits for it: the light says so before the trouble. Also for
@@ -1145,6 +1186,7 @@ function drawRecord() {
     recStar.title = starName;
   }
   drawRail(book, video);
+  if (scenesPage.open) drawScenes(book, video);
 }
 
 function drawTime() {
@@ -1152,15 +1194,20 @@ function drawTime() {
   recTime.textContent = clockText(obs.recording ? Date.now() - obs.since : 0);
 }
 
+// The rail's first button opens the Scenes page.
+const RAIL_ALL = `<button class="rail-all" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>All scenes</button>`;
+
 // The rail: each scene with a dot per take (gold: the best; the one shown is bigger). Drawn again
 // only when something changed, and the focused button keeps its focus.
 let railDrawn = "";
 function drawRail(book, video) {
   const current = Math.max(0, scripts.now.active);
+  const project = projectHere();
   const html = scripts.now.sections.map((s, i) => {
     const scene = sceneOf(s.title);
-    const t = takesFor(book, video, scene.base);
-    const view = takeView(t, picked[scene.base], false);
+    const folder = folderKey(project, scene.base);
+    const t = takesFor(book, video, folder);
+    const view = takeView(t, picked[folder], false);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
@@ -1170,10 +1217,56 @@ function drawRail(book, video) {
   }).join("");
   if (railDrawn === html) return;
   const focused = recRail.contains(document.activeElement) && document.activeElement !== recRail ? document.activeElement : null;
-  const key = focused && `.${focused.className}[data-i="${focused.dataset.i}"]${focused.dataset.take ? `[data-take="${focused.dataset.take}"]` : ""}`;
-  recRail.innerHTML = html;
+  const key = focused && (focused.dataset.i === undefined ? `.${focused.className}` : `.${focused.className}[data-i="${focused.dataset.i}"]${focused.dataset.take ? `[data-take="${focused.dataset.take}"]` : ""}`);
+  recRail.innerHTML = RAIL_ALL + html;
   railDrawn = html;
   if (key) recRail.querySelector(key)?.focus();
+}
+
+// The Scenes page (TOOLS-498): a row per scene with its tag, name, a dot per take (gold: the best), the
+// count and the best take, or a dash before the first. Drawn again only when something changed; the
+// focused row keeps its focus.
+let scenesDrawn = "";
+function drawScenes(book = takesBook(), video = videoHere()) {
+  const current = Math.max(0, scripts.now.active);
+  const project = projectHere();
+  let total = 0;
+  const html = scripts.now.sections.map((s, i) => {
+    const scene = sceneOf(s.title);
+    const t = takesFor(book, video, folderKey(project, scene.base));
+    const n = t.takes.length;
+    total += n;
+    const name = scene.number ? scene.words : "";
+    // A scene with no number ("INTRO", "BEHIND THE SCENES") has no tag of its own: its whole name takes both columns.
+    const head = scene.number ? `<span class="scene-tag">${esc(scene.tag)}</span><span class="scene-name">${esc(name)}</span>` : `<span class="scene-tag scene-whole">${esc(scene.words || scene.tag)}</span>`;
+    const count = `${n} take${n === 1 ? "" : "s"}`;
+    const takes = n
+      ? `${t.takes.map((k) => `<span class="scene-dot"${t.best === k ? " data-best" : ""}></span>`).join("")}<span class="scene-count">${count}</span>${t.best ? `<span class="scene-best">★ T${t.best}</span>` : ""}`
+      : `<span class="scene-none">—</span>`;
+    const label = `Go to ${sceneSay(scene)}${name ? `, ${name}` : ""}: ${n ? `${count}${t.best ? `, the best is take ${t.best}` : ""}` : "no takes yet"}`;
+    return `<li><button class="scene-row" type="button" data-i="${i}" aria-current="${i === current}" aria-label="${esc(label)}">${head}<span class="scene-takes">${takes}</span></button></li>`;
+  }).join("");
+  const scenes = scripts.now.sections.length;
+  $(".scenes-sum").textContent = `${scenes} scene${scenes === 1 ? "" : "s"} · ${total} take${total === 1 ? "" : "s"}`;
+  if (scenesDrawn === html) return;
+  const focused = scenesList.contains(document.activeElement) ? document.activeElement.dataset.i : null;
+  scenesList.innerHTML = html;
+  scenesDrawn = html;
+  if (focused !== null) scenesList.querySelector(`[data-i="${focused}"]`)?.focus();
+}
+
+// Closed from the keyboard (Esc, or Enter on a row or Close), focus goes to the record light, as Esc on the
+// rail does; closed by a click or a tap, nothing keeps focus, so the rail closes.
+let scenesKeyed = false;
+function openScenes() {
+  scenesDrawn = "";
+  drawScenes();
+  scenesPage.showModal();
+  scenesList.querySelector('[aria-current="true"]')?.focus();
+}
+function closeScenes(keyed) {
+  scenesKeyed = keyed;
+  scenesPage.close();
 }
 
 /** Start a take of the scene at the reading line, or stop the one recording. */
@@ -1206,17 +1299,19 @@ async function toggleTake() {
   const scene = sceneHere();
   if (!scene) return;
   const video = videoHere();
-  let take = nextTake(takesBook(), scene.base); // above every take of this folder, also from an older version of the script
-  let name = takeName(scene, take);
-  takeOf.set(name, { say: sceneSay(scene), take, video, base: scene.base, counted: false });
+  const project = projectHere();
+  const folder = folderKey(project, scene.base);
+  let take = nextTake(takesBook(), folder); // above every take of this folder, also from an older version of the script
+  let name = takeName(scene, take, project);
+  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, file: scripts.now.name, counted: false });
   // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
   const again = () => {
-    const fresh = nextTake(takesBook(), scene.base);
+    const fresh = nextTake(takesBook(), folder);
     if (fresh <= take) return name;
     const t = takeOf.get(name);
     takeOf.delete(name);
     take = fresh;
-    name = takeName(scene, take);
+    name = takeName(scene, take, project);
     if (t) takeOf.set(name, { ...t, take });
     return name;
   };
@@ -1253,8 +1348,9 @@ function countTake(name) {
   if (!t || t.counted) return;
   t.counted = true;
   delete picked[t.base];
-  saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take));
+  saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take, t.file));
   drawRecord();
+  markScene(t.project, t.scene); // the old favourite loses its 0- now; the new one gets it once its file is done
 }
 
 // A take started here has stopped (asked here, in OBS, or found stopped after a reconnect): read out.
@@ -1264,6 +1360,7 @@ function takeEnded(name, recorded = true) {
   takeOf.delete(name);
   drawRecord();
   if (!t) return;
+  if (recorded) markWhenDone(name, t);
   // OBS back (drawn just now) and the take's end in one moment: one read-out with both, as the status line keeps only the last.
   setStatus((obsJustSaid ? `${obsJustSaid} ` : "") + (recorded ? `Stopped ${t.say}, take ${t.take}.` : t.stop ? "Take called off." : `OBS didn’t start recording ${t.say}, take ${t.take}.`));
 }
@@ -1282,22 +1379,227 @@ function starShownTake() {
   const scene = sceneHere();
   if (!scene || (obs.state === "on" && (obs.recording || obs.pending || obs.starting))) return; // as the star is drawn
   const video = videoHere();
+  const folder = folderHere(scene);
   const book = takesBook();
-  const { take } = takeView(takesFor(book, video, scene.base), picked[scene.base], false, nextTake(book, scene.base));
-  saveTakes(starTake(book, video, scene.base, take));
+  const { take } = takeView(takesFor(book, video, folder), picked[folder], false, nextTake(book, folder));
+  saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
+  markScene(projectHere(), scene.base);
 }
 
-function railPress(button) {
-  const i = Number(button.dataset.i);
+// The 0- mark (TOOLS-500): the best take's files start with 0- in the OBS recordings folder the person
+// picked once (File System Access, Chrome and Edge), so they sort to the top of the scene's folder. Only
+// renamed in place (move()), never copied; only after OBS has finished the file (and its remux); and the
+// files in the folder decide which have the mark, never this page's memory. The browser's handle to the
+// folder is kept in its own database on this device (STORED.folders); no file is ever read.
+const MARK_DB = "handles";
+const MARK_KEY = "obs-recordings";
+const canMark = typeof window.showDirectoryPicker === "function" && typeof FileSystemFileHandle === "function" && typeof FileSystemFileHandle.prototype.move === "function";
+let markHandle = null; // the folder picked (kept across visits)
+let markDir = null; // the same, once the browser lets this visit use it
+let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
+let markQueue = Promise.resolve(); // one rename after another
+let markTimer = 0;
+const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
+const markAgain = new Map(); // scene folders whose renames failed (a file still open): key → [project, scene]
+
+function markStore(mode, work) {
+  return new Promise((done, fail) => {
+    const open = indexedDB.open(STORED.folders, 1);
+    open.onupgradeneeded = () => open.result.createObjectStore(MARK_DB);
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const ask = work(db.transaction(MARK_DB, mode).objectStore(MARK_DB));
+      ask.onsuccess = () => { done(ask.result ?? null); db.close(); };
+      ask.onerror = () => { fail(ask.error); db.close(); };
+    };
+  });
+}
+const markSaved = () => markStore("readonly", (s) => s.get(MARK_KEY)).catch(() => null);
+const markKeep = (handle) => markStore("readwrite", (s) => (handle ? s.put(handle, MARK_KEY) : s.delete(MARK_KEY))).catch(() => null);
+
+function drawMark() {
+  markRow.hidden = !obs.on;
+  if (!obs.on) return;
+  const project = projectHere();
+  const titled = project !== NO_PROJECT || isEmpty();
+  markFolderEl.innerHTML = `Takes save to <b>${esc(project)}/</b>${titled ? "" : " (add a # title line to name it)"}.`;
+  const on = prefs.read("bestMark");
+  markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); input.disabled = !canMark; });
+  let says = "";
+  let fix = "";
+  if (!canMark) says = "The 0- mark needs Chrome or Edge on a computer.";
+  else if (on && markTrouble === "ask") { says = `<b>0- mark off:</b> allow “${esc(markHandle?.name || "")}” again.`; fix = "Allow folder"; }
+  else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to.`; fix = "Pick folder"; }
+  else if (on && markTrouble) { says = "<b>0- mark off:</b> no folder. Pick the folder OBS records to."; fix = "Pick folder"; }
+  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.`;
+  markSays.innerHTML = says;
+  markFix.hidden = !fix;
+  markFix.textContent = fix;
+}
+
+const markReady = () => Boolean(canMark && markDir && obs.on && prefs.read("bestMark"));
+
+function markFail(error) {
+  if (error?.name === "NotAllowedError" || error?.name === "SecurityError") { markDir = null; markTrouble = "ask"; }
+  else if (error?.name === "NotFoundError") { markDir = null; markTrouble = "gone"; }
+  else return false;
+  drawMark();
+  return true;
+}
+
+// A scene's folder in the recordings folder, or null when it is not there (yet).
+async function markFolderOf(project, scene) {
+  try { return await (await markDir.getDirectoryHandle(project)).getDirectoryHandle(scene); } catch (error) {
+    if (error?.name !== "NotFoundError" && error?.name !== "TypeMismatchError") throw error;
+    await markDir.keys().next(); // the recordings folder itself still there (NotFoundError when it is not)
+    return null;
+  }
+}
+async function markFiles(folder) {
+  const files = [];
+  for await (const handle of folder.values()) if (handle.kind === "file") files.push({ name: handle.name, size: (await handle.getFile()).size });
+  return files;
+}
+
+/**
+ * Give the scene folder's favourite take, and only it, the 0- mark, from the files really there. The folder is
+ * shared by every script with that project and scene, so its favourite is the take starred or recorded last
+ * under any of them (folderBest): opening another script never moves the mark. Takes not done yet are left alone.
+ */
+function markScene(project, scene) {
+  if (!markReady()) return;
+  markQueue = markQueue.then(async () => {
+    if (!markReady()) return;
+    const best = folderBest(takesBook(), folderKey(project, scene));
+    if (!best) return; // no take known here: the marks on disk (another computer's) stay
+    const busy = [...takeOf.values(), ...settling.values()].filter((t) => t.project === project && t.scene === scene).map((t) => t.take);
+    let failed = false;
+    try {
+      const folder = await markFolderOf(project, scene);
+      if (!folder) { markAgain.delete(folderKey(project, scene)); return; } // no scene folder: nothing to mark
+      for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
+        if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
+        try { await (await folder.getFileHandle(move.from)).move(move.to); } catch (error) {
+          if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
+          failed = true; // a file still open (a player, OBS): tried again later
+        }
+      }
+    } catch (error) { if (!markFail(error)) failed = true; }
+    const key = folderKey(project, scene);
+    if (failed) markAgain.set(key, [project, scene]); else markAgain.delete(key);
+    markLater();
+  }).catch(() => {}); // the queue goes on after any trouble
+}
+
+// A take OBS stopped gets its 0- once its files are done: OBS's remux written, nothing still growing.
+function markWhenDone(name, t) {
+  if (!markReady()) return;
+  const s = { project: t.project, scene: t.scene, take: t.take, since: Date.now(), before: null, remux: undefined };
+  settling.set(name, s);
+  obs.remux().then((remux) => { s.remux = remux; markLater(); });
+}
+
+function markLater() {
+  clearTimeout(markTimer);
+  markTimer = 0;
+  if (!markReady() || (!settling.size && !markAgain.size)) return;
+  markTimer = setTimeout(() => { markQueue = markQueue.then(markLook).catch(() => {}); }, settling.size ? MARK_DELAYS.look : MARK_DELAYS.retry);
+}
+
+async function markLook() {
+  markTimer = 0;
+  if (!markReady()) return;
+  const done = [];
+  for (const [name, s] of settling) {
+    if (s.remux === undefined) continue; // OBS's remux setting not known yet
+    const waited = Date.now() - s.since;
+    let files;
+    try {
+      const folder = await markFolderOf(s.project, s.scene);
+      files = folder ? await markFiles(folder) : [];
+    } catch (error) { if (markFail(error)) return; continue; }
+    // A remux OBS would not tell about is waited for a while, then the recording alone counts.
+    const state = waited >= MARK_DELAYS.most ? "ready" : takeReady(files, s.before, s.scene, s.take, s.remux ?? waited < MARK_DELAYS.unsure);
+    s.before = files;
+    if (state === "missing" && waited >= MARK_DELAYS.missing) { settling.delete(name); markTrouble = "wrong"; drawMark(); }
+    else if (state === "ready" && files.length) { settling.delete(name); done.push(s); if (markTrouble === "wrong") { markTrouble = ""; drawMark(); } }
+  }
+  for (const s of done) markScene(s.project, s.scene);
+  for (const [project, scene] of [...markAgain.values()]) markScene(project, scene);
+  markLater();
+}
+
+/** Every scene of the open script that has takes here: its marks as the files are now. */
+function markAll() {
+  if (!markReady() || isEmpty()) return;
+  const project = projectHere();
+  for (const s of scripts.now.sections) markScene(project, sceneOf(s.title).base);
+}
+
+function markUsable(handle) {
+  markHandle = handle;
+  markDir = handle;
+  markTrouble = "";
+  drawMark();
+  markAll();
+}
+
+// Turned on: the person picks the folder OBS records to (the click lets the browser ask).
+async function markPick() {
+  let handle;
+  try { handle = await window.showDirectoryPicker({ id: "obs-recordings", mode: "readwrite" }); } catch {
+    drawMark(); // picked nothing: as it was
+    return;
+  }
+  prefs.save("bestMark", true);
+  await markKeep(handle);
+  markUsable(handle);
+}
+
+async function markAllow() {
+  if (!markHandle) { markPick(); return; }
+  let state = "denied";
+  try { state = await markHandle.requestPermission({ mode: "readwrite" }); } catch { /* answered as not allowed */ }
+  if (state === "granted") markUsable(markHandle); else drawMark();
+}
+
+function markOff() {
+  prefs.save("bestMark", false);
+  markHandle = markDir = null;
+  markTrouble = "";
+  settling.clear();
+  markAgain.clear();
+  clearTimeout(markTimer);
+  markKeep(null); // the files keep the names they have
+  drawMark();
+}
+
+// At start-up: the folder picked before, if the browser still lets this page use it (else one click allows it again).
+async function markStart() {
+  if (!canMark || !prefs.read("bestMark")) return;
+  const handle = await markSaved();
+  if (!handle) { markTrouble = "pick"; drawMark(); return; }
+  markHandle = handle;
+  let state = "prompt";
+  try { state = await handle.queryPermission({ mode: "readwrite" }); } catch { /* not known: asked with a click */ }
+  if (state === "granted") markUsable(handle);
+  else { markTrouble = "ask"; drawMark(); }
+}
+
+// A scene from the rail or the Scenes page: a take started here stops first; a take's dot picks that take.
+function goScene(i, take = 0) {
   const section = main.querySelectorAll(".section")[i];
   if (!section) return;
-  stopTake();
-  if (button.dataset.take) picked[sceneOf(scripts.now.sections[i].title).base] = Number(button.dataset.take);
+  // Staying on the scene (its rail name or Scenes page row while it is at the reading line) keeps a take going; another scene or take stops it.
+  if (i !== scripts.now.active || take) stopTake();
+  if (take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = take;
   if (i !== scripts.now.active) { reading.bring(section); followLine(); }
   drawRecord();
 }
+const railPress = (button) => goScene(Number(button.dataset.i), Number(button.dataset.take || 0));
 
 function askObsPassword() {
   const settings = $("#settings");
@@ -1307,6 +1609,7 @@ function askObsPassword() {
 
 function setObsOn(on) {
   obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "");
+  markAll(); // the 0- marks catch up with stars given while the link was off
 }
 
 // The password stays on this device, as typed; an empty box forgets it.
@@ -1567,6 +1870,7 @@ function screenUrl(url) {
 }
 
 function showLink(si, li, fromUser) {
+  if (!fromUser && prepRun) return; // Before recording is putting its pages on the main screen; it puts the reading line's back after
   const script = scripts.now;
   const s = script.sections[si];
   if (!s || !s.links[li]) return;
@@ -1670,6 +1974,150 @@ function markShown() {
     const url = screenUrl(script.sections[b.dataset.s].links[b.dataset.l].url);
     b.dataset.shown = String(url === script.shownUrl || (Boolean(script.ownUrl) && url === script.ownUrl));
   });
+}
+
+// Before recording (TOOLS-491 step 2; Lex, 2026-11-27: "pre-open all pages before recording"). The
+// control bar's pages button, only while the open script opens pages, lists each page once with how it
+// is doing, and the links checked beside it. Its main button puts every page on the main screen in
+// turn, PREOPEN_MS each, so logins, cookie banners and slow sites are seen to before the take, and a
+// site that cuts the main screen off shows itself now: it is remembered and opens in a window of its
+// own from then on. All go through the one main screen, as a browser lets a page open only one window
+// per click; a site that needs a window of its own has its own Open button (a click). Afterwards the
+// main screen goes back to the page at the reading line, or to its own waiting page while none is above
+// it yet, so no page shows early on a screen that may be recorded. Closing the list stops the run.
+let prepRun = null; // { script, timer } while the pages open
+// A newer script or the start screen closes the list; a run ends and the main screen shows its own
+// waiting page, as the page before belongs to the script before (the new one's own page comes as usual).
+function dropPrep() {
+  const run = prepRun;
+  prepRun = null;
+  if (run) {
+    clearTimeout(run.timer);
+    if (connected() && !placing) screenWaits();
+  }
+  if (prep.open) prep.close();
+}
+let prepBlocked = false; // the browser blocked the main screen this list asked for
+let prepWatch = 0;
+let prepDrawn = "";
+const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened" };
+const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
+function prepState(page) {
+  const said = scripts.now.prepared.get(page.url);
+  if (said === "ready" || said === "opened") return said;
+  if (cutsLink(scripts.now.sections[page.s].links[page.l])) return "own";
+  return said || "wait";
+}
+// The links checked beside the pages, in words: [their name, state ("on" when ready, green), words].
+function prepChecked() {
+  const screen = { true: ["on", "connected"], false: ["off", prepBlocked ? "blocked: allow pop-ups" : "not connected"], cut: ["off", "cut off"] }[connectBtn.dataset.on];
+  const cam = !camframe.on ? ["off", "off"] : camframe.state === "on" ? ["on", "connected"]
+    : [camframe.state, { looking: "looking", reconnecting: "reconnecting", lost: "not found" }[camframe.state] || camframe.state];
+  const rec = !obs.on ? ["off", "off"] : obs.state === "on" ? ["on", "connected"]
+    : [obs.state, { connecting: "connecting", reconnecting: "reconnecting", lost: "not found", password: "password needed", wrong: "password wrong" }[obs.state] || obs.state];
+  return [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
+}
+function drawPrep() {
+  const pages = pagesHere();
+  const states = pages.map(prepState);
+  const rows = pages.map((p, i) => `<li data-state="${states[i]}"><span class="prep-what"><b>${esc(p.label)}</b><span class="prep-where">${esc(p.where)}${p.count > 1 ? ` · shown ${p.count} times` : ""}</span></span><span class="prep-st">${PREP_SAYS[states[i]]}</span>${
+    states[i] === "own" ? `<button class="btn prep-open" type="button" data-i="${i}" aria-label="Open ${esc(p.label)} in its own window">Open</button>` : ""}</li>`).join("");
+  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span></li>`).join("");
+  const left = states.filter((st) => st === "wait" || st === "opening").length;
+  const pagesWord = left === 1 ? "the page" : `the ${left} pages`;
+  const go = prepRun ? "Stop" : !left ? "Done" : connected() ? `Open ${pagesWord}` : `Connect main screen and open ${pagesWord}`;
+  const html = rows + checks + go;
+  if (html === prepDrawn) return;
+  prepDrawn = html;
+  // Drawn again only when something changed, and the focus stays on the row's Open button it was on.
+  const focused = prepPages.contains(document.activeElement) ? document.activeElement.dataset.i : null;
+  prepPages.innerHTML = rows;
+  prepChecks.innerHTML = checks;
+  prepGo.textContent = go;
+  // A row's Open button gone (its page opened): the focus goes to the main button, never the page.
+  if (focused !== null) (prepPages.querySelector(`[data-i="${focused}"]`) || prepGo).focus();
+}
+// Shown only while the open script opens pages.
+function drawPrepBtn() { prepBtn.hidden = isEmpty() || !scripts.now.sections.some((s) => s.links.length); }
+function openPrep() {
+  setAuto(false); // auto-scroll stops (and stays off after); Follow my voice waits while the list is open (onVoiceResult holds what is heard)
+  prepBlocked = false;
+  prepDrawn = "";
+  drawPrep();
+  prep.showModal();
+  prepGo.focus();
+  clearInterval(prepWatch);
+  prepWatch = setInterval(drawPrep, 500); // the main screen, CamFrame and OBS, as they are now
+}
+function pressPrepGo() {
+  if (prepRun) { endPrep(); return; }
+  const left = pagesHere().filter((p) => ["wait", "opening"].includes(prepState(p)));
+  if (!left.length) { prep.close(); return; }
+  // Running before Connect, so the new main screen does not load the reading line's page first.
+  prepRun = { script: scripts.now, timer: 0 };
+  if (!connected()) {
+    connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
+    prepBlocked = !connected();
+    if (prepBlocked) { prepRun = null; drawPrep(); return; } // the row says so; the alert behind the list stays for after
+  }
+  stepPrep();
+}
+// One page at a time: the one before had its time, so it is ready, and the next one not open yet goes.
+function stepPrep() {
+  const run = prepRun;
+  if (!run) return;
+  if (!scripts.current(run.script)) { prepRun = null; return; }
+  if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
+  if (!connected()) { endPrep(); return; } // closed or cut off: what is left stays not open
+  const script = run.script;
+  for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
+  const page = pagesHere().find((p) => prepState(p) === "wait");
+  if (!page) { endPrep(); setStatus("All pages opened."); return; }
+  script.prepared.set(page.url, "opening");
+  showLink(page.s, page.l, true);
+  drawPrep();
+  run.timer = setTimeout(stepPrep, PREOPEN_MS);
+}
+// The run ends (all opened, stopped, the list closed, or the main screen gone): a page still loading is
+// not ready (a site that cut the main screen off is remembered and now needs a window of its own), and
+// the main screen goes back to where the reading is.
+function endPrep() {
+  const run = prepRun;
+  if (!run) return;
+  clearTimeout(run.timer);
+  prepRun = null;
+  const script = run.script;
+  for (const [url, st] of script.prepared) if (st === "opening") script.prepared.delete(url);
+  // During the first Connect's placement wait nothing was sent yet: the wait sends the reading line's page.
+  if (scripts.current(script) && connected() && !placing) {
+    const at = script.anchor;
+    const link = at && script.sections[at.s]?.links[at.l];
+    if (link && !cutsLink(link)) showLink(at.s, at.l, true);
+    else screenWaits();
+  }
+  if (prep.open) drawPrep();
+}
+// No page above the reading line yet: the main screen shows its own waiting page again.
+const LOOK_MS = 100; // how often it looks whether the blank page has come, for up to 5 s
+function screenWaits() {
+  const win = mainWin;
+  try { win.location.href = "about:blank"; } catch { return; }
+  scripts.now.shownUrl = "";
+  sent = { url: "", site: "", at: 0 };
+  markShown();
+  drawNext();
+  let tries = 0;
+  const draw = () => {
+    if (win !== mainWin || !connected()) return;
+    try {
+      if (win.location.href === "about:blank" && win.document.readyState === "complete") {
+        if (!win.document.querySelector("[data-note]")) drawWaiting(win, Boolean(screenArea()), false);
+        return;
+      }
+    } catch { /* still the page before */ }
+    if (++tries < 50) setTimeout(draw, LOOK_MS);
+  };
+  setTimeout(draw, LOOK_MS);
 }
 
 // Text only's strip (TOOLS-491): beside the text on a wide screen, a card at the top on a narrow one;
@@ -1819,7 +2267,7 @@ function setTextOnly(on, keep = true) {
 let statusSeq = 0;
 function setStatus(t) {
   const n = ++statusSeq;
-  const el = pasteDialog.open ? pasteStatus : statusEl;
+  const el = pasteDialog.open ? pasteStatus : prep.open ? prepStatus : statusEl;
   if (t && el.textContent === t) { el.textContent = ""; requestAnimationFrame(() => { if (n === statusSeq) el.textContent = t; }); }
   else el.textContent = t;
 }
@@ -1941,11 +2389,36 @@ function setSize(px) {
 }
 const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size"), 10);
 
-function setWidth(name) {
-  const w = prefs.save("width", name);
-  root.dataset.width = w;
-  widthInputs.forEach((input) => { input.checked = input.value === w; });
+// Width (TOOLS-512): a share of the screen from the slider, or one of the three steps, kept as its word so a
+// saved step means what it always did on any screen. The slider shows where a step sits on this window, and
+// a step's button lights up when the width is that step or the slider sits on its value.
+let width = prefs.read("width");
+function showWidth() {
+  const screen = root.clientWidth;
+  // A step's room each side, as the page keeps it now; a browser without @property gives "4vw" back, so the 4 % default then.
+  const raw = getComputedStyle(main).getPropertyValue("--step-room").trim();
+  const room = raw.endsWith("px") ? parseFloat(raw) : undefined;
+  showWidthShare(widthPercent(width, screen, room));
+  widthSteps.forEach((btn) => {
+    const step = btn.dataset.widthStep;
+    btn.setAttribute("aria-pressed", String(width === step || (typeof width === "number" && widthPercent(step, screen, room) === width)));
+  });
 }
+function setWidth(value, keep = true) {
+  const set = () => {
+    width = prefs.save("width", value);
+    if (typeof width === "number") {
+      root.dataset.width = "share";
+      root.style.setProperty("--share", width + "%");
+    } else {
+      root.dataset.width = width;
+      root.style.removeProperty("--share");
+    }
+    showWidth();
+  };
+  if (keep) keepPlace(set); else set();
+}
+const showWidthShare = rangeField($(".width-field"), (v) => setWidth(v));
 
 // The rows an element of the script sits on, top to bottom. A line inside a paragraph is an inline
 // span: its boxes are as tall as the letters, while its row is as tall as the line height (the
@@ -2097,7 +2570,7 @@ function endVoiceMove() {
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
-  if (!voiceOn || handScrolling || voiceScrolling || askShowing || !cur) return;
+  if (!voiceOn || handScrolling || voiceScrolling || askShowing || prep.open || !cur) return;
   if (Number(cur.dataset.k) !== voiceBrought || voiceWord !== voiceBroughtWord) markLine(Number(cur.dataset.k), true, voiceWord);
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
@@ -2249,7 +2722,8 @@ function onVoiceResult(e) {
   // While the Producer's cue box shows, the host reads it, not the script: what is heard then, and until
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
-  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
+  // The same while Before recording's list covers the script.
+  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing || prep.open);
   // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
@@ -2300,9 +2774,8 @@ async function copyText(text, ask) {
 // Copy link confirms on its own menu item, like Wait for MCP: Copied and a check for 2 seconds.
 let linkCopiedTimer = 0;
 async function copyLink(button) {
-  const { text, saved } = scripts.now; // the script may change while it is packed
-  const name = preset;
-  const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(name, saved)}`;
+  const { text, saved, name } = scripts.now; // the script may change while it is packed
+  const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(preset, saved, name)}`;
   if (!(await copyText(link, "Copy this link. The script is inside it:"))) return;
   const label = button.querySelector(".share-label");
   button.setAttribute("data-copied", "");
@@ -2443,7 +2916,8 @@ async function loadFile(file) {
   const newest = scripts.ask();
   const text = await file.text();
   if (!newest()) return; // a newer file, link, script or the start screen came while it was read
-  if (await openScript(text, { label: `Loaded ${file.name}`, saved })) showAlert("");
+  // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
+  if (await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, "") })) showAlert("");
   else showAlert(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
 }
 
@@ -2479,7 +2953,7 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); });
+window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
@@ -2532,19 +3006,22 @@ autoBtn.addEventListener("click", toggleAuto);
 voiceBtn.addEventListener("click", toggleVoice);
 $(".prev").addEventListener("click", () => goSection(-1));
 $(".next").addEventListener("click", () => goSection(1));
-widthInputs.forEach((input) => input.addEventListener("change", () => setWidth(input.value)));
+widthSteps.forEach((btn) => btn.addEventListener("click", () => setWidth(btn.dataset.widthStep)));
 layoutInputs.forEach((input) => input.addEventListener("change", () => setLayout(input.value)));
 showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly(input.value === "text")));
+markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
+markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : markPick()));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 // A tap on the closed strip only opens the rail (the scene that appears under the finger is not pressed);
 // the rail itself keeps focus, so it stays open until the next tap picks a scene or a take, or a tap elsewhere.
 let railOpening = false;
-recRail.addEventListener("pointerdown", (e) => { railOpening = e.pointerType !== "mouse" && !e.target.closest(".rail-go, .rail-take"); });
+recRail.addEventListener("pointerdown", (e) => { railOpening = e.pointerType !== "mouse" && !e.target.closest(".rail-go, .rail-take, .rail-all"); });
 recRail.addEventListener("pointercancel", () => { railOpening = false; }); // the touch became a scroll: no click follows
 recRail.addEventListener("click", (e) => {
   if (railOpening) { railOpening = false; recRail.focus(); return; }
+  if (e.target.closest(".rail-all")) openScenes();
   const b = e.target.closest(".rail-go, .rail-take");
   if (b) railPress(b);
   if (e.detail && recRail.contains(document.activeElement)) document.activeElement.blur(); // see letGo
@@ -2559,9 +3036,43 @@ recRail.addEventListener("keydown", (e) => {
   if (recRail.contains(document.activeElement)) document.activeElement.blur(); // no light to go to
 });
 recRail.addEventListener("pointerleave", () => { delete recRail.dataset.shut; });
+scenesList.addEventListener("click", (e) => {
+  const row = e.target.closest(".scene-row");
+  if (!row) return;
+  closeScenes(!e.detail);
+  goScene(Number(row.dataset.i));
+});
+$(".scenes-close").addEventListener("click", (e) => closeScenes(!e.detail));
+scenesPage.addEventListener("cancel", () => { scenesKeyed = true; }); // Esc
+scenesPage.addEventListener("close", () => {
+  // The browser gives focus back to All scenes, which would hold the rail open.
+  const keyed = scenesKeyed;
+  scenesKeyed = false;
+  if (!recRail.contains(document.activeElement)) return;
+  if (keyed && !recWrap.hidden) recLight.focus();
+  else document.activeElement.blur();
+});
+prepBtn.addEventListener("click", openPrep);
+prepGo.addEventListener("click", pressPrepGo);
+$(".prep-close").addEventListener("click", () => prep.close());
+prepPages.addEventListener("click", (e) => {
+  const b = e.target.closest(".prep-open");
+  if (!b) return;
+  const page = pagesHere()[Number(b.dataset.i)];
+  if (!page) return;
+  showLink(page.s, page.l, true); // its own window, from this click
+  if (scripts.now.ownUrl === page.url) scripts.now.prepared.set(page.url, "opened");
+  drawPrep();
+});
+// Closing the list (Close, Esc) stops a run and puts the main screen back.
+prep.addEventListener("close", () => { clearInterval(prepWatch); endPrep(); voiceCatchUp(); });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
-$("#settings").addEventListener("toggle", (e) => { if (e.newState === "open") camframe.check(); });
+$("#settings").addEventListener("toggle", (e) => {
+  if (e.newState !== "open") return;
+  camframe.check();
+  showWidth(); // a backstop: where a step sits may have changed while Settings was shut
+});
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
   if (!b) return;
@@ -2586,7 +3097,7 @@ document.addEventListener("click", (e) => {
   else if (action === "copy-link") copyLink(button);
   else if (action === "start") { showAlert(""); history.pushState(null, "", plainAddress()); showStart(); }
   else if (action === "demo") { showAlert(""); openDemo(); }
-  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY) }); }
+  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
   else if (action === "connect") connect();
@@ -2654,7 +3165,7 @@ voiceBtn.hidden = !Recognition;
 setLine(prefs.read("line"));
 setSpeed(speed);
 setSize(prefs.read("size"));
-setWidth(prefs.read("width"));
+setWidth(width, false);
 setLineHeight(prefs.read("lineHeight"), false);
 setParaSpace(prefs.read("paraSpace"), false);
 setLayout(prefs.read("layout"), false);
@@ -2662,4 +3173,5 @@ setTextOnly(prefs.read("textOnly"), false);
 camframe.turn(prefs.read("camframe"));
 obsPassword.value = store.get(STORED.obsPassword) || "";
 setObsOn(prefs.read("obs"));
+markStart();
 route();
