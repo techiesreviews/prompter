@@ -147,7 +147,10 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   if (voiceOn) stopVoice();
   // Opened from the start screen, or over a script whose link (and its new history entry) is still being packed.
   const fromStart = isEmpty() || scripts.now.pushOwed;
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name) });
+  // The same script opened again with no file name (the agent's fixed version, a paste): it keeps the name it
+  // had, so its takes' folder and its takes stay.
+  const same = !name && !isEmpty() && videoKey(parsed.map((s) => s.title)) === videoHere();
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: same ? scripts.now.name : scriptName(name) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
@@ -1218,12 +1221,14 @@ function drawScenes(book = takesBook(), video = videoHere()) {
     const n = t.takes.length;
     total += n;
     const name = scene.number ? scene.words : "";
+    // A scene with no number ("INTRO", "BEHIND THE SCENES") has no tag of its own: its whole name takes both columns.
+    const head = scene.number ? `<span class="scene-tag">${esc(scene.tag)}</span><span class="scene-name">${esc(name)}</span>` : `<span class="scene-tag scene-whole">${esc(scene.words || scene.tag)}</span>`;
     const count = `${n} take${n === 1 ? "" : "s"}`;
     const takes = n
       ? `${t.takes.map((k) => `<span class="scene-dot"${t.best === k ? " data-best" : ""}></span>`).join("")}<span class="scene-count">${count}</span>${t.best ? `<span class="scene-best">★ T${t.best}</span>` : ""}`
       : `<span class="scene-none">—</span>`;
     const label = `Go to ${sceneSay(scene)}${name ? `, ${name}` : ""}: ${n ? `${count}${t.best ? `, the best is take ${t.best}` : ""}` : "no takes yet"}`;
-    return `<li><button class="scene-row" type="button" data-i="${i}" aria-current="${i === current}" aria-label="${esc(label)}"><span class="scene-tag">${esc(scene.tag)}</span><span class="scene-name">${esc(name)}</span><span class="scene-takes">${takes}</span></button></li>`;
+    return `<li><button class="scene-row" type="button" data-i="${i}" aria-current="${i === current}" aria-label="${esc(label)}">${head}<span class="scene-takes">${takes}</span></button></li>`;
   }).join("");
   const scenes = scripts.now.sections.length;
   $(".scenes-sum").textContent = `${scenes} scene${scenes === 1 ? "" : "s"} · ${total} take${total === 1 ? "" : "s"}`;
@@ -1411,14 +1416,15 @@ function drawMark() {
   let fix = "";
   if (!canMark) says = "The 0- mark needs Chrome or Edge on a computer.";
   else if (on && markTrouble === "ask") { says = `<b>0- mark off:</b> allow “${esc(markHandle?.name || "")}” again.`; fix = "Allow folder"; }
-  else if (on && markTrouble) { says = `<b>0- mark off:</b> ${markTrouble === "wrong" ? `takes not found in “${esc(markHandle?.name || "")}”.` : "no folder."} Pick the folder OBS records to.`; fix = "Pick folder"; }
+  else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to.`; fix = "Pick folder"; }
+  else if (on && markTrouble) { says = "<b>0- mark off:</b> no folder. Pick the folder OBS records to."; fix = "Pick folder"; }
   else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.`;
   markSays.innerHTML = says;
   markFix.hidden = !fix;
   markFix.textContent = fix;
 }
 
-const markReady = () => Boolean(canMark && markDir && prefs.read("bestMark"));
+const markReady = () => Boolean(canMark && markDir && obs.on && prefs.read("bestMark"));
 
 function markFail(error) {
   if (error?.name === "NotAllowedError" || error?.name === "SecurityError") { markDir = null; markTrouble = "ask"; }
@@ -1456,7 +1462,7 @@ function markScene(project, scene, video) {
       if (!folder) return;
       for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
         try { await (await folder.getFileHandle(move.from)).move(move.to); } catch (error) {
-          if (markFail(error)) return;
+          if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
           failed = true; // a file still open (a player, OBS): tried again later
         }
       }
@@ -1567,7 +1573,8 @@ async function markStart() {
 function goScene(i, take = 0) {
   const section = main.querySelectorAll(".section")[i];
   if (!section) return;
-  stopTake();
+  // Staying on the scene (Enter on the Scenes page's own row) keeps a take going; another scene or take stops it.
+  if (i !== scripts.now.active || take) stopTake();
   if (take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = take;
   if (i !== scripts.now.active) { reading.bring(section); followLine(); }
   drawRecord();
@@ -1582,6 +1589,7 @@ function askObsPassword() {
 
 function setObsOn(on) {
   obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "");
+  markAll(); // the 0- marks catch up with stars given while the link was off
 }
 
 // The password stays on this device, as typed; an empty box forgets it.
