@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Techies Prompter helper",
+  "version": "1.0.0",
+  "description": "Lets the Techies Prompter switch real tabs on your main screen while you record. Works only on prompter.techies.tools.",
+  "minimum_chrome_version": "116",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://prompter.techies.tools/*",
+        "https://preview.prompter.techies.tools/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "permissions": ["storage"]
+}
