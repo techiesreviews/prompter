@@ -386,6 +386,14 @@ export async function run({ browser, base, out }) {
     await np.goto(base);
     await np.locator(".file-input").setInputFiles({ name: "Melapress Black Friday.md", mimeType: "text/markdown", buffer: Buffer.from(untitled) });
     await np.locator(".section").first().waitFor();
+    // Before any take, the name is known only from the last script kept: pasted again from the start screen, it stays.
+    await until(np, () => /&n=/.test(location.hash));
+    await np.goto(base);
+    await np.locator('.empty [data-action="paste"]').click();
+    await np.locator("#paste-text").fill(untitled);
+    await np.locator('[data-action="open-paste"]').click();
+    await np.locator(".section").first().waitFor();
+    await until(np, () => /&n=Melapress%20Black%20Friday(&|$)/.test(location.hash));
     assert.equal(await take(np, 1), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-01.mkv", "the file's name is the project folder");
     assert.match(await np.evaluate(() => location.hash), /&n=Melapress%20Black%20Friday(&|$)/, "the link keeps the file's name");
     await np.reload();
@@ -407,12 +415,13 @@ export async function run({ browser, base, out }) {
 
     // Another script (other scene titles) pasted over it: the name does not carry over.
     await np.mouse.move(683, 870);
+    const before = await np.evaluate(() => location.hash);
     await np.locator(".dock .open-btn").click();
     await np.locator('#open-menu [data-action="paste"]').click();
     await np.locator("#paste-text").fill(untitled.replace("FIRST PART", "ALPHA").replace("SECOND PART", "BETA"));
     await np.locator('[data-action="open-paste"]').click();
     await until(np, () => document.querySelectorAll(".section")[2]?.textContent.includes("BETA"));
-    await until(np, () => location.hash.length > 10);
+    await until(np, (old) => location.hash.length > 10 && location.hash !== old, before); // the new script's link, not the last one's
     assert.doesNotMatch(await np.evaluate(() => location.hash), /&n=/, "another script has no file name");
     assert.equal(await take(np, 1), "D:\\Stream\\scenes\\02-beta\\scene-02-beta-take-01.mkv", "and records under scenes/");
     // The first script pasted again from the start screen, after that other one: its folder and takes are still its own.
