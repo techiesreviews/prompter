@@ -754,9 +754,9 @@ export function formatSavedDate(value) {
 
 /** The longest script name a link carries (the name of the file it came from). */
 export const NAME_MAX = 80;
-/** A script's name as a link carries it: trimmed, at most NAME_MAX characters ("" when none). */
+/** A script's name as a link carries it: trimmed, at most NAME_MAX characters, never half of one ("" when none). */
 export function scriptName(value) {
-  return String(value ?? "").trim().slice(0, NAME_MAX).trim();
+  return [...String(value ?? "").trim()].slice(0, NAME_MAX).join("").trim();
 }
 
 /**

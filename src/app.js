@@ -147,10 +147,14 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   if (voiceOn) stopVoice();
   // Opened from the start screen, or over a script whose link (and its new history entry) is still being packed.
   const fromStart = isEmpty() || scripts.now.pushOwed;
-  // The same script opened again with no file name (the agent's fixed version, a paste): it keeps the name it
-  // had, so its takes' folder and its takes stay.
-  const same = !name && !isEmpty() && videoKey(parsed.map((s) => s.title)) === videoHere();
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: same ? scripts.now.name : scriptName(name) });
+  // The same script opened again with no file name (the agent's fixed version, a paste, also from the start
+  // screen or after another script): it keeps the name it had, so its takes' folder and its takes stay. Known
+  // from the script open now, the name kept with its takes, or the last script this browser kept.
+  const video = videoKey(parsed.map((s) => s.title));
+  const lastText = name ? "" : store.get(LAST_KEY);
+  const known = name ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
+    || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name || known) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
@@ -1287,7 +1291,7 @@ async function toggleTake() {
   const folder = folderKey(project, scene.base);
   let take = nextTake(takesBook(), folder); // above every take of this folder, also from an older version of the script
   let name = takeName(scene, take, project);
-  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, counted: false });
+  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, file: scripts.now.name, counted: false });
   // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
   const again = () => {
     const fresh = nextTake(takesBook(), folder);
@@ -1332,9 +1336,9 @@ function countTake(name) {
   if (!t || t.counted) return;
   t.counted = true;
   delete picked[t.base];
-  saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take));
+  saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take, t.file));
   drawRecord();
-  markScene(t.project, t.scene, t.video); // the old favourite loses its 0- now; the new one gets it once its file is done
+  markScene(t.project, t.scene); // the old favourite loses its 0- now; the new one gets it once its file is done
 }
 
 // A take started here has stopped (asked here, in OBS, or found stopped after a reconnect): read out.
@@ -1366,10 +1370,10 @@ function starShownTake() {
   const folder = folderHere(scene);
   const book = takesBook();
   const { take } = takeView(takesFor(book, video, folder), picked[folder], false, nextTake(book, folder));
-  saveTakes(starTake(book, video, folder, take));
+  saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
-  markScene(projectHere(), scene.base, video);
+  markScene(projectHere(), scene.base);
 }
 
 // The 0- mark (TOOLS-500): the best take's files start with 0- in the OBS recordings folder the person
@@ -1385,8 +1389,8 @@ let markDir = null; // the same, once the browser lets this visit use it
 let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
 let markQueue = Promise.resolve(); // one rename after another
 let markTimer = 0;
-const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, video, since, before, remux }
-const markAgain = new Map(); // scene folders whose renames failed (a file still open): key → [project, scene, video]
+const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
+const markAgain = new Map(); // scene folders whose renames failed (a file still open): key → [project, scene]
 
 function markStore(mode, work) {
   return new Promise((done, fail) => {
@@ -1448,12 +1452,16 @@ async function markFiles(folder) {
   return files;
 }
 
-/** Give the scene's best take, and only it, the 0- mark, from the files really there. Takes not done yet are left alone. */
-function markScene(project, scene, video) {
+/**
+ * Give the scene folder's favourite take, and only it, the 0- mark, from the files really there. The folder is
+ * shared by every script with that project and scene, so its favourite is the take starred or recorded last
+ * under any of them (folderBest): opening another script never moves the mark. Takes not done yet are left alone.
+ */
+function markScene(project, scene) {
   if (!markReady()) return;
   markQueue = markQueue.then(async () => {
     if (!markReady()) return;
-    const best = takesFor(takesBook(), video, folderKey(project, scene)).best;
+    const best = folderBest(takesBook(), folderKey(project, scene));
     if (!best) return; // no take known here: the marks on disk (another computer's) stay
     const busy = [...takeOf.values(), ...settling.values()].filter((t) => t.project === project && t.scene === scene).map((t) => t.take);
     let failed = false;
@@ -1461,6 +1469,7 @@ function markScene(project, scene, video) {
       const folder = await markFolderOf(project, scene);
       if (!folder) { markAgain.delete(folderKey(project, scene)); return; } // no scene folder: nothing to mark
       for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
+        if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
         try { await (await folder.getFileHandle(move.from)).move(move.to); } catch (error) {
           if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
           failed = true; // a file still open (a player, OBS): tried again later
@@ -1468,7 +1477,7 @@ function markScene(project, scene, video) {
       }
     } catch (error) { if (!markFail(error)) failed = true; }
     const key = folderKey(project, scene);
-    if (failed) markAgain.set(key, [project, scene, video]); else markAgain.delete(key);
+    if (failed) markAgain.set(key, [project, scene]); else markAgain.delete(key);
     markLater();
   }).catch(() => {}); // the queue goes on after any trouble
 }
@@ -1476,7 +1485,7 @@ function markScene(project, scene, video) {
 // A take OBS stopped gets its 0- once its files are done: OBS's remux written, nothing still growing.
 function markWhenDone(name, t) {
   if (!markReady()) return;
-  const s = { project: t.project, scene: t.scene, take: t.take, video: t.video, since: Date.now(), before: null, remux: undefined };
+  const s = { project: t.project, scene: t.scene, take: t.take, since: Date.now(), before: null, remux: undefined };
   settling.set(name, s);
   obs.remux().then((remux) => { s.remux = remux; markLater(); });
 }
@@ -1506,8 +1515,8 @@ async function markLook() {
     if (state === "missing" && waited >= MARK_DELAYS.missing) { settling.delete(name); markTrouble = "wrong"; drawMark(); }
     else if (state === "ready" && files.length) { settling.delete(name); done.push(s); if (markTrouble === "wrong") { markTrouble = ""; drawMark(); } }
   }
-  for (const s of done) markScene(s.project, s.scene, s.video);
-  for (const [project, scene, video] of [...markAgain.values()]) markScene(project, scene, video);
+  for (const s of done) markScene(s.project, s.scene);
+  for (const [project, scene] of [...markAgain.values()]) markScene(project, scene);
   markLater();
 }
 
@@ -1515,8 +1524,7 @@ async function markLook() {
 function markAll() {
   if (!markReady() || isEmpty()) return;
   const project = projectHere();
-  const video = videoHere();
-  for (const s of scripts.now.sections) markScene(project, sceneOf(s.title).base, video);
+  for (const s of scripts.now.sections) markScene(project, sceneOf(s.title).base);
 }
 
 function markUsable(handle) {

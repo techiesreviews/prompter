@@ -646,10 +646,11 @@
   .scene-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .scene-best { color: var(--star); font-weight: 600; white-space: nowrap; }
   .scene-none { color: var(--dim); }
-  .scene-row:focus-visible { outline: none; background: var(--rec-focus); }
+  :is(.scene-row, .scenes-close):focus-visible { outline: none; background: var(--rec-focus); }
   .scene-row:focus-visible :is(.scene-name, .scene-count, .scene-best, .scene-none) { color: var(--text); }
   .scene-row:focus-visible .scene-dot:not([data-best]) { background: var(--text); }
   .scenes-foot { margin: 0; padding: 8px 20px 14px; font-size: 13px; }
+  @media (pointer: coarse) { .scenes-esc { display: none; } } /* a phone has no Esc key */
   @media (max-width: 560px) {
     .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
     .scene-takes { grid-column: 2; justify-content: flex-start; }
@@ -944,7 +945,7 @@
     <button class="btn scenes-close" type="button">Close</button>
   </div>
   <ul class="scenes-list"></ul>
-  <p class="muted scenes-foot">Esc also closes. ★ is the favourite take.</p>
+  <p class="muted scenes-foot"><span class="scenes-esc">Esc also closes. </span>★ is the favourite take.</p>
 </dialog>
 
 <!-- An offline copy can carry a script here: scripts/embed.mjs replaces everything between the markers. -->

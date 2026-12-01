@@ -67,10 +67,10 @@ export async function run({ browser, base, out }) {
       await new Promise((r) => setTimeout(r, 25));
     }
   };
-  const open = async (page) => {
+  const open = async (page, text = SCRIPT) => {
     await page.goto(base);
     await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(SCRIPT);
+    await page.locator("#paste-text").fill(text);
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").first().waitFor();
   };
@@ -304,6 +304,62 @@ export async function run({ browser, base, out }) {
     await obs4.stop();
   }
 
+  // Two scripts with the same # title share the scene's folder on disk: it has one favourite, the take starred
+  // or recorded last under either, and opening the other script never moves the 0-.
+  const shared = await browser.newContext(DESKTOP);
+  await shared.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  await shared.addInitScript(PICKER);
+  const sp = await shared.newPage();
+  watch(sp);
+  const obs5 = await startObsStandin({ port: 4455 });
+  obs5.record.remux = "false";
+  const other = SCRIPT.replace("FIRST PART", "ANOTHER PART");
+  const atS2 = async (n) => {
+    await sp.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
+    await until(sp, (t) => document.querySelector(".rec-light .rec-tag").textContent === t, `S2 · T${n}`);
+  };
+  const starTake = async (n) => {
+    await sp.mouse.move(4, 450);
+    await until(sp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    await sp.locator(`.rail-take[data-take="${n}"]`).click();
+    await sp.locator(".rec-star").click();
+    await sp.mouse.move(683, 300);
+  };
+  // Opening a script runs the 0- check of its scenes: given time, the files must stay as they are.
+  const staysAs = async (want, what) => {
+    await sp.waitForTimeout(3000);
+    assert.deepEqual(await files(sp), want, what);
+  };
+  try {
+    await open(sp);
+    await settings(sp);
+    await sp.locator('.obs-mark label:has(input[value="on"])').click();
+    await until(sp, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
+    await closeSettings(sp);
+    await atS2(1);
+    await record(sp, obs5);
+    await stop(sp, obs5);
+    await filesAre(sp, [file(1, "0-")], "script A's take 1 is the favourite");
+    await open(sp, other);
+    await atS2(2); // before its first take, the light shows the take R records next
+    await record(sp, obs5);
+    await stop(sp, obs5);
+    await filesAre(sp, [file(2, "0-"), file(1)], "script B's new take 2 carries it");
+    await open(sp);
+    await staysAs([file(2, "0-"), file(1)], "opening A again leaves the 0- on take 2");
+    await atS2(1);
+    await starTake(1);
+    await filesAre(sp, [file(1, "0-"), file(2)], "starring A's take 1 moves it");
+    await open(sp, other);
+    await staysAs([file(1, "0-"), file(2)], "opening B again leaves it on take 1");
+    await open(sp);
+    await staysAs([file(1, "0-"), file(2)], "and A again");
+    ok("two scripts sharing a scene folder: one favourite on disk, the take starred or recorded last; opening either never moves the 0-");
+  } finally {
+    await shared.close();
+    await obs5.stop();
+  }
+
   // TOOLS-499: a script with no # title line takes its project folder from the file it was opened from;
   // its link keeps that name, so a reload or Continue keeps the folder, and so does the same script
   // opened again with a line changed (a paste or the agent's show_script carry no file name).
@@ -348,6 +404,26 @@ export async function run({ browser, base, out }) {
     await np.locator(".section").first().waitFor();
     assert.equal(await take(np, 4), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-04.mkv", "changed lines keep the folder and the takes");
     ok("a script with no # title line records under its file's name; the link, a reload, Continue and the same script with a changed line keep that folder");
+
+    // Another script (other scene titles) pasted over it: the name does not carry over.
+    await np.mouse.move(683, 870);
+    await np.locator(".dock .open-btn").click();
+    await np.locator('#open-menu [data-action="paste"]').click();
+    await np.locator("#paste-text").fill(untitled.replace("FIRST PART", "ALPHA").replace("SECOND PART", "BETA"));
+    await np.locator('[data-action="open-paste"]').click();
+    await until(np, () => document.querySelectorAll(".section")[2]?.textContent.includes("BETA"));
+    await until(np, () => location.hash.length > 10);
+    assert.doesNotMatch(await np.evaluate(() => location.hash), /&n=/, "another script has no file name");
+    assert.equal(await take(np, 1), "D:\\Stream\\scenes\\02-beta\\scene-02-beta-take-01.mkv", "and records under scenes/");
+    // The first script pasted again from the start screen, after that other one: its folder and takes are still its own.
+    await np.goto(base);
+    await np.locator('.empty [data-action="paste"]').click();
+    await np.locator("#paste-text").fill(untitled);
+    await np.locator('[data-action="open-paste"]').click();
+    await np.locator(".section").first().waitFor();
+    assert.equal(await take(np, 5), "D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-05.mkv", "pasted from the start screen: the same folder, the next take");
+    assert.match(await np.evaluate(() => location.hash), /&n=Melapress%20Black%20Friday(&|$)/, "and its link has the name again");
+    ok("another script pasted over it has no name; the same script pasted again from the start screen, after another one, keeps its folder and takes");
   } finally {
     await named.close();
     await obs3.stop();

@@ -78,11 +78,14 @@ export const NO_PROJECT = "scenes";
 
 /**
  * The top folder of a script's takes (TOOLS-499): its name with the scene folders' rules
- * (`melapress-black-friday`), or `scenes` when it has none.
+ * (`melapress-black-friday`), or `scenes` when it has none. A name that would read `scenes` gets a
+ * mark of the name, so it never shares the folder (and the take numbers) of the scripts with none.
  */
 export function projectOf(name) {
   const words = String(name ?? "").trim();
-  return words ? slugOf(words) : NO_PROJECT;
+  if (!words) return NO_PROJECT;
+  const slug = slugOf(words);
+  return slug === NO_PROJECT ? `${slug}-${markOf(words).padStart(6, "0").slice(-6)}` : slug;
 }
 
 /**
@@ -189,10 +192,12 @@ export function videoKey(titles) {
 }
 
 /**
- * The take memory from its stored text: { videos: { [script]: { at, scenes: { [scene]: { takes, best } } } },
- * highest: { [scene]: n } }, `takes` the numbers recorded for that scene under that script, in order (a
- * scene folder is shared by every script with that scene, so another script's numbers are not this
- * one's), `highest` each scene folder's highest take number ever counted, kept when its scripts are let go.
+ * The take memory from its stored text: { videos: { [script]: { at, name?, scenes: { [scene]: { takes, best,
+ * chose } } } }, highest: { [scene]: n } }, `takes` the numbers recorded for that scene under that script, in
+ * order (a scene folder is shared by every script with that scene, so another script's numbers are not this
+ * one's), `chose` when its best was last starred or recorded, `name` the file name the script came from
+ * (so the same script opened again without one keeps its folder), `highest` each scene folder's highest
+ * take number ever counted, kept when its scripts are let go.
  */
 export function readTakes(text) {
   let book;
@@ -204,9 +209,9 @@ export function readTakes(text) {
       const scenes = {};
       for (const [base, s] of Object.entries(v.scenes)) {
         const takes = Array.isArray(s?.takes) ? [...new Set(s.takes.filter((n) => Number.isInteger(n) && n >= 1))].sort((a, b) => a - b).slice(-TAKES_PER_SCENE) : [];
-        if (takes.length) scenes[base] = { takes, best: takes.includes(s.best) ? s.best : takes.at(-1) };
+        if (takes.length) scenes[base] = { takes, best: takes.includes(s.best) ? s.best : takes.at(-1), chose: Number(s.chose) || 0 };
       }
-      videos[key] = { at: Number(v.at) || 0, scenes };
+      videos[key] = { at: Number(v.at) || 0, ...(typeof v.name === "string" && v.name ? { name: v.name } : {}), scenes };
     }
   }
   const highest = {};
@@ -234,9 +239,31 @@ export function nextTake(book, base) {
   return most + 1;
 }
 
-function withScene(book, video, base, scene, at) {
+/**
+ * The favourite take of a scene folder on disk, for the 0- mark: the best of the script whose best was starred
+ * or recorded last (then the script recorded last), so opening another script that shares the folder never
+ * moves the mark. 0 before any take.
+ */
+export function folderBest(book, base) {
+  let most = null;
+  for (const v of Object.values(book.videos)) {
+    if (!Object.hasOwn(v.scenes, base)) continue;
+    const s = v.scenes[base];
+    const seen = [s.chose || 0, v.at || 0];
+    if (!most || seen[0] > most.seen[0] || (seen[0] === most.seen[0] && seen[1] > most.seen[1])) most = { best: s.best, seen };
+  }
+  return most ? most.best : 0;
+}
+
+/** The file name a script came from, as kept with its takes ("" when none). */
+export function nameOf(book, video) {
+  return (Object.hasOwn(book.videos, video) && book.videos[video].name) || "";
+}
+
+function withScene(book, video, base, scene, at, name = "") {
   const v = Object.hasOwn(book.videos, video) ? book.videos[video] : { at, scenes: {} };
-  const videos = { ...book.videos, [video]: { at, scenes: { ...v.scenes, [base]: scene } } };
+  const kept = name || v.name;
+  const videos = { ...book.videos, [video]: { at, ...(kept ? { name: kept } : {}), scenes: { ...v.scenes, [base]: scene } } };
   const keep = Object.entries(videos).sort((a, b) => b[1].at - a[1].at).slice(0, TAKES_KEPT);
   const highest = { ...book.highest, [base]: Math.max(book.highest?.[base] || 0, ...scene.takes) };
   return { videos: Object.fromEntries(keep), highest };
@@ -244,19 +271,20 @@ function withScene(book, video, base, scene, at) {
 
 /**
  * Take number `take` of a scene (by default one above this script's newest), once: a take already
- * counted changes nothing. The new take carries the star. `at` orders the scripts (newest kept).
+ * counted changes nothing. The new take carries the star. `at` orders the scripts (newest kept); `name` is the
+ * file name the script came from, kept with its takes.
  */
-export function addTake(book, video, base, at, take = (takesFor(book, video, base).takes.at(-1) || 0) + 1) {
+export function addTake(book, video, base, at, take = (takesFor(book, video, base).takes.at(-1) || 0) + 1, name = "") {
   const { takes } = takesFor(book, video, base);
   if (takes.includes(take)) return book;
-  return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take }, at);
+  return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take, chose: at }, at, name);
 }
 
-/** Star a scene's take as its best. */
-export function starTake(book, video, base, take) {
+/** Star a scene's take as its best, at `at` (when the star was given). */
+export function starTake(book, video, base, take, at = book.videos[video]?.at || 0) {
   const s = takesFor(book, video, base);
   if (!s.takes.includes(take)) return book;
-  return withScene(book, video, base, { takes: s.takes, best: take }, book.videos[video].at);
+  return withScene(book, video, base, { takes: s.takes, best: take, chose: at }, book.videos[video].at);
 }
 
 /**

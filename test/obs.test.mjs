@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
-  takeReady, obsRemux,
+  takeReady, obsRemux, folderBest, nameOf,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -104,6 +104,10 @@ test("the takes go in a folder named after the project; with no name it is scene
   assert.equal(projectOf("   "), "scenes");
   assert.equal(projectOf(null), "scenes");
   assert.match(projectOf("Søren's café: the 5 grinders I'd buy again in 2026"), /^[a-z0-9-]{1,33}-[a-z0-9]{6}$/, "a long name gets the scene folders' mark");
+  // A script named "Scenes" has a name: its own folder, never the one of the scripts with none.
+  assert.match(projectOf("Scenes"), /^scenes-[a-z0-9]{6}$/);
+  assert.match(projectOf(" SCENES! "), /^scenes-[a-z0-9]{6}$/);
+  assert.notEqual(projectOf("Scenes"), projectOf("scenes!"), "two such names never share a folder either");
   assert.equal(takeName(s, 3, "melapress-black-friday"), "melapress-black-friday/02-what-it-really-costs/scene-02-what-it-really-costs-take-03");
   assert.equal(takeName(s, 3), "scenes/02-what-it-really-costs/scene-02-what-it-really-costs-take-03", "no project: today's folder");
   assert.ok(isTakeName(takeName(s, 3, projectOf("Melapress Black Friday"))), "a project's take name is still one of ours");
@@ -770,6 +774,35 @@ test("the next take number stays above every take of that scene folder, also und
   book = addTake(book, "old-script", "02-x", 5, nextTake(book, "02-x"));
   assert.deepEqual(takesFor(book, "old-script", "02-x"), { takes: [1, 2, 4], best: 4 });
   assert.deepEqual(starTake(book, "old-script", "02-x", 3), book, "another script's take cannot be starred here");
+});
+
+test("a scene folder shared by two scripts has one favourite on disk: the take starred or recorded last, whichever script is open", () => {
+  let book = readTakes(null);
+  assert.equal(folderBest(book, "02-x"), 0, "no takes, no favourite");
+  book = addTake(book, "a", "02-x", 10, 1);
+  book = addTake(book, "b", "02-x", 20, 2);
+  assert.equal(folderBest(book, "02-x"), 2, "the newest take of the folder");
+  book = starTake(book, "a", "02-x", 1, 30);
+  assert.equal(folderBest(book, "02-x"), 1, "starred later under the other script");
+  assert.deepEqual(takesFor(book, "b", "02-x"), { takes: [2], best: 2 }, "each script keeps its own star on the rail");
+  assert.equal(folderBest(readTakes(JSON.stringify(book)), "02-x"), 1, "kept on the device");
+  book = addTake(book, "b", "02-x", 40, 3);
+  assert.equal(folderBest(book, "02-x"), 3, "a newer take carries it again");
+  assert.equal(folderBest(book, "03-y"), 0);
+  // A book from before: no times, the favourite does not depend on the script open.
+  const old = readTakes('{"videos":{"a":{"at":5,"scenes":{"02-x":{"takes":[1],"best":1}}},"b":{"at":9,"scenes":{"02-x":{"takes":[2],"best":2}}}}}');
+  assert.equal(folderBest(old, "02-x"), 2, "the script recorded last");
+});
+
+test("a script's file name is kept with its takes, so the same script opened again with no name finds its folder", () => {
+  let book = addTake(readTakes(null), "v", "melapress/02-x", 1, 1, "Melapress Black Friday");
+  assert.equal(nameOf(book, "v"), "Melapress Black Friday");
+  book = starTake(book, "v", "melapress/02-x", 1, 2);
+  book = addTake(book, "v", "melapress/03-y", 3, 2);
+  assert.equal(nameOf(readTakes(JSON.stringify(book)), "v"), "Melapress Black Friday", "kept through a star, a take with no name given, and the device");
+  assert.equal(nameOf(book, "other"), "");
+  assert.equal(nameOf(addTake(readTakes(null), "w", "02-x", 1), "w"), "", "no name, none kept");
+  assert.equal(nameOf(readTakes('{"videos":{"v":{"at":1,"name":5,"scenes":{"b":{"takes":[1]}}}}}'), "v"), "", "a damaged name is none");
 });
 
 test("a take started straight after a stop waits until OBS has really stopped, then records", async (t) => {
