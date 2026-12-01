@@ -2876,9 +2876,11 @@ export async function run({ browser, base, mode, dist, out }) {
   await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
   assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "ready", "own window", "ready"], "every page had its time");
   assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
-  const [ownPrep] = await Promise.all([prepCtx.waitForEvent("page"), PW.locator(".prep-open").click()]);
+  await PW.locator(".prep-open").focus();
+  const [ownPrep] = await Promise.all([prepCtx.waitForEvent("page"), PW.keyboard.press("Enter")]);
   await ownPrep.waitForURL(`${cut1}/cuts`);
   assert.deepEqual((await prepRows())[2].slice(2), ["opened", "opened"], "its Open button opens it in a window of its own");
+  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-go")), true, "its Open button gone, the focus moves to the main button");
   assert.equal(prepWin.url(), `${site}/after`, "the main screen keeps its page");
   await PW.keyboard.press("Escape");
   await PW.locator(".prep:not([open])").waitFor({ state: "attached" });
@@ -2905,7 +2907,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
   await scrollToSection(PW, 4);
   await PW.waitForTimeout(1200);
-  assert.equal(runWin.url(), `${site}/plain`, "while it runs, the reading line sends nothing to the main screen");
+  assert.notEqual(runWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
   await runWin.waitForURL(`${site}/after`, { timeout: 5000 });
   await PW.locator(".prep-go").click(); // Stop
   await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });

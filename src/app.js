@@ -2040,7 +2040,7 @@ function drawPrep() {
 // Shown only while the open script opens pages.
 function drawPrepBtn() { prepBtn.hidden = isEmpty() || !scripts.now.sections.some((s) => s.links.length); }
 function openPrep() {
-  setAuto(false); // the script waits while the list is open (Follow my voice too: onVoiceResult holds what is heard)
+  setAuto(false); // auto-scroll stops (and stays off after); Follow my voice waits while the list is open (onVoiceResult holds what is heard)
   prepBlocked = false;
   prepDrawn = "";
   drawPrep();
