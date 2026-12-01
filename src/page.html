@@ -578,14 +578,22 @@
   }
   .rec-rail::after { content: ""; position: absolute; inset-inline-start: 3px; inset-block-start: 40%; block-size: 20%; inline-size: 3px; border-radius: 2px; background: var(--chip); }
   .rail-scene { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; padding-inline: 9px 6px; opacity: 0; pointer-events: none; } /* closed, the grip takes no clicks meant for the script */
-  .rec-rail:focus-within { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+  .rec-rail:focus-within { inline-size: 124px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
   .rec-rail:focus-within::after { display: none; }
-  .rec-rail:focus-within .rail-scene { opacity: 1; pointer-events: auto; }
+  .rec-rail:focus-within :is(.rail-scene, .rail-all) { opacity: 1; pointer-events: auto; }
   @media (hover: hover) and (pointer: fine) { /* the same open rail, under a mouse */
-    .rec-rail:where(:not([data-shut])):hover { inline-size: 112px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
+    .rec-rail:where(:not([data-shut])):hover { inline-size: 124px; overflow-y: auto; background: color-mix(in oklch, var(--rail) 94%, transparent); }
     .rec-rail:where(:not([data-shut])):hover::after { display: none; }
-    .rec-rail:where(:not([data-shut])):hover .rail-scene { opacity: 1; pointer-events: auto; }
+    .rec-rail:where(:not([data-shut])):hover :is(.rail-scene, .rail-all) { opacity: 1; pointer-events: auto; }
+    .rail-all:hover { background: var(--chip-hover); }
   }
+  /* All scenes (TOOLS-498): the rail's first button opens the Scenes page. Hidden with the scenes while the rail is closed. */
+  .rail-all {
+    flex: none; display: flex; align-items: center; gap: 6px; margin-inline: 4px; padding: 6px 8px; min-block-size: 24px;
+    font: 600 13px/1 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 8px; white-space: nowrap; cursor: pointer;
+    opacity: 0; pointer-events: none;
+  }
+  .rail-all svg { flex: none; }
   .rail-go {
     flex: none; max-inline-size: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 24px; min-block-size: 24px; padding: 6px 2px;
     color: var(--dim); background: transparent; border: 0; border-radius: 6px; font: 700 14px/1 var(--font-body); text-align: start; cursor: pointer;
@@ -602,12 +610,48 @@
   .rail-take:not([data-best="true"]):focus-visible::before { background: var(--text); }
   @media (pointer: coarse) { /* 44px targets on phones; the dots look the same */
     .rec-light, .rec-star, .rail-go, .rail-take { min-inline-size: 44px; min-block-size: 44px; }
+    .rail-all, .scene-row, .scenes-close { min-block-size: 44px; }
     .rec-rail { inline-size: 44px; } /* closed: a 44px strip to tap, still showing only the thin grip */
     .rec-rail:focus-within { inline-size: 160px; } /* opened by a tap */
   }
   @media (prefers-reduced-motion: no-preference) {
     .rec-rail { transition: inline-size 200ms var(--ease-out), background-color 200ms var(--ease-out); }
-    .rail-scene { transition: opacity 150ms var(--ease-out); }
+    :is(.rail-scene, .rail-all) { transition: opacity 150ms var(--ease-out), background-color 150ms var(--ease-out); }
+    .scene-row { transition: scale 160ms var(--ease-out), background-color 160ms var(--ease-out); }
+  }
+  /* The Scenes page (TOOLS-498, the chosen prototype): every scene in one list, with its takes and the best
+     one; a row goes to that scene. On the page's own colour, the current scene raised; no borders or
+     separators, and no 1px highlight in its shadow. Focus shows as a fill, its words then white. */
+  .scenes-page { inline-size: min(640px, 94vw); padding: 0; background: var(--bg); box-shadow: var(--lift); }
+  .scenes-page[open] { display: flex; flex-direction: column; }
+  .scenes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 16px 16px 8px 20px; }
+  .scenes-head h2 { margin: 0; font-size: 21px; }
+  .scenes-sum { font-size: 13px; }
+  .scenes-close { margin-inline-start: auto; padding: 8px 14px; font-size: 14px; }
+  .scenes-list { flex: 1; min-block-size: 0; overflow-y: auto; margin: 0; padding: 4px 8px; list-style: none; }
+  .scene-row {
+    display: grid; grid-template-columns: 4.5em minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
+    inline-size: 100%; padding: 12px; color: var(--text); background: transparent; border: 0; border-radius: var(--radius);
+    font: 500 15px/1.3 var(--font-body); text-align: start; cursor: pointer;
+  }
+  .scene-row[aria-current="true"] { background: var(--panel); }
+  @media (hover: hover) and (pointer: fine) { .scene-row:hover { background: var(--panel-2); } }
+  .scene-row:active { scale: 0.99; }
+  .scene-tag { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-name { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scene-takes { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; font-size: 13px; }
+  .scene-dot { inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
+  .scene-dot[data-best] { background: var(--star); }
+  .scene-count { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scene-best { color: var(--star); font-weight: 600; white-space: nowrap; }
+  .scene-none { color: var(--dim); }
+  .scene-row:focus-visible { outline: none; background: var(--rec-focus); }
+  .scene-row:focus-visible :is(.scene-name, .scene-count, .scene-best, .scene-none) { color: var(--text); }
+  .scene-row:focus-visible .scene-dot:not([data-best]) { background: var(--text); }
+  .scenes-foot { margin: 0; padding: 8px 20px 14px; font-size: 13px; }
+  @media (max-width: 560px) {
+    .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
+    .scene-takes { grid-column: 2; justify-content: flex-start; }
   }
   .obs-pass { display: grid; gap: 6px; margin-block-start: 16px; }
   .obs-pass[hidden] { display: none; }
@@ -872,6 +916,16 @@
   <textarea id="paste-text" class="paste" placeholder="### **INTRO · 00:00**&#10;&#10;QL: Why should they stay?&#10;&#10;Hi, I'm Sam. Welcome."></textarea>
   <p class="error-text paste-error" role="alert" hidden></p>
   <p class="dialog-actions"><button class="btn primary" type="button" data-action="open-paste">Open in the prompter</button> <button class="btn" type="button" data-action="close-dialog">Cancel</button></p>
+</dialog>
+
+<dialog class="dialog scenes-page" aria-labelledby="scenes-title">
+  <div class="scenes-head">
+    <h2 id="scenes-title">Scenes</h2>
+    <span class="muted scenes-sum"></span>
+    <button class="btn scenes-close" type="button">Close</button>
+  </div>
+  <ul class="scenes-list"></ul>
+  <p class="muted scenes-foot">Esc also closes. ★ is the favourite take.</p>
 </dialog>
 
 <!-- An offline copy can carry a script here: scripts/embed.mjs replaces everything between the markers. -->

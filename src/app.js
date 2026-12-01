@@ -68,6 +68,8 @@ const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
 const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
+const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
+const scenesList = $(".scenes-list");
 const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
@@ -1100,7 +1102,8 @@ function drawRecord() {
     const set = () => { recRail.hidden = !obs.on || !scene; };
     if (isEmpty()) set(); else { keepPlace(set); updateActive(); }
   }
-  if (!obs.on) { clearInterval(recTimer); recTimer = 0; return; }
+  if (!obs.on) { clearInterval(recTimer); recTimer = 0; if (scenesPage.open) scenesPage.close(); return; }
+  if (!scene && scenesPage.open) scenesPage.close();
   const video = scene && videoHere();
   const folder = scene && folderHere(scene);
   const book = takesBook();
@@ -1157,12 +1160,16 @@ function drawRecord() {
     recStar.title = starName;
   }
   drawRail(book, video);
+  if (scenesPage.open) drawScenes(book, video);
 }
 
 function drawTime() {
   if (obs.stopping) return; // the time stands still while OBS finishes the file
   recTime.textContent = clockText(obs.recording ? Date.now() - obs.since : 0);
 }
+
+// The rail's first button opens the Scenes page.
+const RAIL_ALL = `<button class="rail-all" type="button"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>All scenes</button>`;
 
 // The rail: each scene with a dot per take (gold: the best; the one shown is bigger). Drawn again
 // only when something changed, and the focused button keeps its focus.
@@ -1184,10 +1191,54 @@ function drawRail(book, video) {
   }).join("");
   if (railDrawn === html) return;
   const focused = recRail.contains(document.activeElement) && document.activeElement !== recRail ? document.activeElement : null;
-  const key = focused && `.${focused.className}[data-i="${focused.dataset.i}"]${focused.dataset.take ? `[data-take="${focused.dataset.take}"]` : ""}`;
-  recRail.innerHTML = html;
+  const key = focused && (focused.dataset.i === undefined ? `.${focused.className}` : `.${focused.className}[data-i="${focused.dataset.i}"]${focused.dataset.take ? `[data-take="${focused.dataset.take}"]` : ""}`);
+  recRail.innerHTML = RAIL_ALL + html;
   railDrawn = html;
   if (key) recRail.querySelector(key)?.focus();
+}
+
+// The Scenes page (TOOLS-498): a row per scene with its tag, name, a dot per take (gold: the best), the
+// count and the best take, or a dash before the first. Drawn again only when something changed; the
+// focused row keeps its focus.
+let scenesDrawn = "";
+function drawScenes(book = takesBook(), video = videoHere()) {
+  const current = Math.max(0, scripts.now.active);
+  const project = projectHere();
+  let total = 0;
+  const html = scripts.now.sections.map((s, i) => {
+    const scene = sceneOf(s.title);
+    const t = takesFor(book, video, folderKey(project, scene.base));
+    const n = t.takes.length;
+    total += n;
+    const name = scene.number ? scene.words : "";
+    const count = `${n} take${n === 1 ? "" : "s"}`;
+    const takes = n
+      ? `${t.takes.map((k) => `<span class="scene-dot"${t.best === k ? " data-best" : ""}></span>`).join("")}<span class="scene-count">${count}</span>${t.best ? `<span class="scene-best">★ T${t.best}</span>` : ""}`
+      : `<span class="scene-none">—</span>`;
+    const label = `Go to ${sceneSay(scene)}${name ? `, ${name}` : ""}: ${n ? `${count}${t.best ? `, the best is take ${t.best}` : ""}` : "no takes yet"}`;
+    return `<li><button class="scene-row" type="button" data-i="${i}" aria-current="${i === current}" aria-label="${esc(label)}"><span class="scene-tag">${esc(scene.tag)}</span><span class="scene-name">${esc(name)}</span><span class="scene-takes">${takes}</span></button></li>`;
+  }).join("");
+  const scenes = scripts.now.sections.length;
+  $(".scenes-sum").textContent = `${scenes} scene${scenes === 1 ? "" : "s"} · ${total} take${total === 1 ? "" : "s"}`;
+  if (scenesDrawn === html) return;
+  const focused = scenesList.contains(document.activeElement) ? document.activeElement.dataset.i : null;
+  scenesList.innerHTML = html;
+  scenesDrawn = html;
+  if (focused !== null) scenesList.querySelector(`[data-i="${focused}"]`)?.focus();
+}
+
+// Closed from the keyboard (Esc, or Enter on a row or Close), focus goes to the record light, as Esc on the
+// rail does; closed by a click or a tap, nothing keeps focus, so the rail closes.
+let scenesKeyed = false;
+function openScenes() {
+  scenesDrawn = "";
+  drawScenes();
+  scenesPage.showModal();
+  scenesList.querySelector('[aria-current="true"]')?.focus();
+}
+function closeScenes(keyed) {
+  scenesKeyed = keyed;
+  scenesPage.close();
 }
 
 /** Start a take of the scene at the reading line, or stop the one recording. */
@@ -1306,15 +1357,16 @@ function starShownTake() {
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
 }
 
-function railPress(button) {
-  const i = Number(button.dataset.i);
+// A scene from the rail or the Scenes page: a take started here stops first; a take's dot picks that take.
+function goScene(i, take = 0) {
   const section = main.querySelectorAll(".section")[i];
   if (!section) return;
   stopTake();
-  if (button.dataset.take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = Number(button.dataset.take);
+  if (take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = take;
   if (i !== scripts.now.active) { reading.bring(section); followLine(); }
   drawRecord();
 }
+const railPress = (button) => goScene(Number(button.dataset.i), Number(button.dataset.take || 0));
 
 function askObsPassword() {
   const settings = $("#settings");
@@ -2558,10 +2610,11 @@ obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 // A tap on the closed strip only opens the rail (the scene that appears under the finger is not pressed);
 // the rail itself keeps focus, so it stays open until the next tap picks a scene or a take, or a tap elsewhere.
 let railOpening = false;
-recRail.addEventListener("pointerdown", (e) => { railOpening = e.pointerType !== "mouse" && !e.target.closest(".rail-go, .rail-take"); });
+recRail.addEventListener("pointerdown", (e) => { railOpening = e.pointerType !== "mouse" && !e.target.closest(".rail-go, .rail-take, .rail-all"); });
 recRail.addEventListener("pointercancel", () => { railOpening = false; }); // the touch became a scroll: no click follows
 recRail.addEventListener("click", (e) => {
   if (railOpening) { railOpening = false; recRail.focus(); return; }
+  if (e.target.closest(".rail-all")) openScenes();
   const b = e.target.closest(".rail-go, .rail-take");
   if (b) railPress(b);
   if (e.detail && recRail.contains(document.activeElement)) document.activeElement.blur(); // see letGo
@@ -2576,6 +2629,22 @@ recRail.addEventListener("keydown", (e) => {
   if (recRail.contains(document.activeElement)) document.activeElement.blur(); // no light to go to
 });
 recRail.addEventListener("pointerleave", () => { delete recRail.dataset.shut; });
+scenesList.addEventListener("click", (e) => {
+  const row = e.target.closest(".scene-row");
+  if (!row) return;
+  closeScenes(!e.detail);
+  goScene(Number(row.dataset.i));
+});
+$(".scenes-close").addEventListener("click", (e) => closeScenes(!e.detail));
+scenesPage.addEventListener("cancel", () => { scenesKeyed = true; }); // Esc
+scenesPage.addEventListener("close", () => {
+  // The browser gives focus back to All scenes, which would hold the rail open.
+  const keyed = scenesKeyed;
+  scenesKeyed = false;
+  if (!recRail.contains(document.activeElement)) return;
+  if (keyed && !recWrap.hidden) recLight.focus();
+  else document.activeElement.blur();
+});
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
 $("#settings").addEventListener("toggle", (e) => { if (e.newState === "open") camframe.check(); });

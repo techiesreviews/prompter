@@ -1298,6 +1298,166 @@ export async function run({ browser, base, mode, out }) {
   }
   ok("two tabs on the same scene: when the first tab's take 1 is called off after OBS took its start, the take the second tab asked for meanwhile records as take 2, never take 1 again");
 
+  // TOOLS-499: a script with a `# Title` line records under that project's folder, and its take numbers
+  // count apart from the same scene of a script with no title (the folder `scenes`, as before).
+  // TOOLS-498: All scenes, at the top of the rail, opens the Scenes page: a row per scene with its takes
+  // and the best one; a row goes to that scene, and Close or Esc closes the page.
+  obs = await startObsStandin({ port: 4455 });
+  const project = await browser.newContext(DESKTOP);
+  await project.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  const pp = await project.newPage();
+  watch(pp);
+  try {
+    const TITLED = `# Melapress Black Friday\n\n${SCRIPT}`;
+    await open(pp, TITLED);
+    await toSection(pp, 2);
+    await tagIs(pp, "S2 · T1");
+    const paths = [];
+    for (const n of [1, 2]) {
+      await pp.keyboard.press("r");
+      await obsUntil(() => obs.record.active, `OBS records take ${n}`);
+      paths.push(obs.record.path);
+      await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+      await pp.keyboard.press("r");
+      await obsUntil(() => !obs.record.active, `take ${n} stops`);
+      await until(pp, () => document.querySelector(".rec-light").dataset.state === "idle");
+    }
+    assert.deepEqual(paths, [1, 2].map((n) => `D:\\Stream\\melapress-black-friday\\02-second-part\\scene-02-second-part-take-0${n}.mkv`), "the takes record under the project's folder");
+    const highest = JSON.parse(await pp.evaluate(() => localStorage.getItem("prompter-takes"))).highest;
+    assert.deepEqual(highest, { "melapress-black-friday/02-second-part": 2 }, "the take book counts per project and scene");
+    // Take 1 becomes the best: picked on the rail, then starred.
+    await pp.mouse.move(4, 450);
+    await until(pp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    await pp.locator('.rail-take[data-take="1"]').click();
+    await pp.locator(".rec-star").click();
+    await until(pp, () => document.querySelector('.rail-take[data-take="1"]').dataset.best === "true");
+    ok("a script with a # title line records its takes under the project's folder (melapress-black-friday/02-second-part/…), counted per project and scene");
+
+    // The Scenes page, from the rail's All scenes button.
+    await pp.mouse.move(4, 450);
+    await until(pp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    assert.equal(await pp.locator(".rec-rail .rail-all").textContent(), "All scenes", "the rail's first button");
+    assert.equal(await pp.evaluate(() => document.querySelector(".rec-rail").firstElementChild.className), "rail-all", "at the top of the rail");
+    await pp.locator(".rail-all").click();
+    await until(pp, () => document.querySelector(".scenes-page").open);
+    const page = await pp.evaluate(() => {
+      const d = document.querySelector(".scenes-page");
+      const text = (el, sel) => el.querySelector(sel)?.textContent ?? null;
+      return {
+        title: text(d, "h2"),
+        sum: text(d, ".scenes-sum"),
+        rows: [...d.querySelectorAll(".scene-row")].map((r) => [text(r, ".scene-tag"), text(r, ".scene-name"), r.querySelectorAll(".scene-dot").length, text(r, ".scene-count"), text(r, ".scene-best"), text(r, ".scene-none"), r.getAttribute("aria-current")]),
+        label: d.querySelectorAll(".scene-row")[2].getAttribute("aria-label"),
+        none: d.querySelectorAll(".scene-row")[0].getAttribute("aria-label"),
+        best: [...d.querySelectorAll(".scene-row")[2].querySelectorAll(".scene-dot")].map((dot) => dot.hasAttribute("data-best")),
+        focus: document.activeElement?.dataset.i ?? null,
+        modal: d.matches(":modal"),
+      };
+    });
+    assert.deepEqual(page.rows, [
+      ["INTRO", "", 0, null, null, "—", "false"],
+      ["S1", "FIRST PART", 0, null, null, "—", "false"],
+      ["S2", "SECOND PART", 2, "2 takes", "★ T1", null, "true"],
+      ["S3", "LAST PART", 0, null, null, "—", "false"],
+    ], "a row per scene: its tag, name, a dot per take, the count and the best take; a dash with no takes");
+    assert.deepEqual([page.title, page.sum, page.modal], ["Scenes", "4 scenes · 2 takes", true]);
+    assert.deepEqual(page.best, [true, false], "the best take's dot is gold");
+    assert.equal(page.label, "Go to scene 2, SECOND PART: 2 takes, the best is take 1");
+    assert.equal(page.none, "Go to INTRO: no takes yet");
+    assert.equal(page.focus, "2", "the current scene's row has focus");
+    // No border, ring or edge band on the page, its rows or its buttons (focus shows as a fill).
+    const lines = await pp.evaluate(() => [".scenes-page", ".scenes-head", ".scenes-foot", ".scene-row", ".scenes-close"].map((sel) => {
+      const cs = getComputedStyle(document.querySelector(sel));
+      return [sel, cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth, cs.outlineStyle];
+    }));
+    for (const [sel, ...w] of lines) assert.deepEqual(w, ["0px", "0px", "0px", "0px", "none"], `${sel} has no border or ring`);
+    await pp.keyboard.press("ArrowDown"); // keyboard use: a row shows focus as a fill
+    await pp.keyboard.press("Shift+Tab");
+    await pp.keyboard.press("Tab");
+    const focusLook = await pp.evaluate(() => { const el = document.activeElement; const cs = getComputedStyle(el); return [el.className, cs.outlineStyle, cs.backgroundColor]; });
+    assert.equal(focusLook[0], "scene-row");
+    assert.equal(focusLook[1], "none", "no focus ring on a row");
+    assert.notEqual(focusLook[2], "rgba(0, 0, 0, 0)", "a focused row is filled");
+    await shot(pp, "record-scenes-page-desktop");
+    // A row goes to its scene and closes the page.
+    await pp.locator('.scene-row[data-i="1"]').click();
+    await until(pp, () => !document.querySelector(".scenes-page").open);
+    await tagIs(pp, "S1 · T1");
+    assert.equal(await pp.evaluate(() => document.querySelector('.rail-go[aria-current="true"]').textContent), "S1", "the script is at scene 1");
+    await until(pp, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 10 || document.querySelector(".rec-rail").matches(":hover"));
+    // From the keyboard: Enter on All scenes opens it, R does nothing while it shows, Esc closes it and focus goes to the light.
+    await pp.mouse.move(683, 450);
+    await pp.locator(".rail-all").focus();
+    await pp.keyboard.press("Enter");
+    await until(pp, () => document.querySelector(".scenes-page").open);
+    assert.equal(await pp.evaluate(() => document.activeElement?.dataset.i), "1", "the row of the scene now at the reading line has focus");
+    await pp.keyboard.press("r");
+    await pp.waitForTimeout(300);
+    assert.equal(obs.requests("StartRecord").length, 2, "R records nothing while the Scenes page shows");
+    await pp.keyboard.press("Escape");
+    await until(pp, () => !document.querySelector(".scenes-page").open);
+    await until(pp, () => document.activeElement === document.querySelector(".rec-light"));
+    await until(pp, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 10);
+    // Close closes it too.
+    await pp.locator(".rail-all").focus();
+    await pp.keyboard.press("Enter");
+    await until(pp, () => document.querySelector(".scenes-page").open);
+    await pp.locator(".scenes-close").click();
+    await until(pp, () => !document.querySelector(".scenes-page").open);
+    ok("All scenes at the top of the rail opens the Scenes page: a row per scene with its tag, name, take dots, take count and best take (★ T1), a dash with none, no borders; a row goes to that scene; Esc (focus back on the light) or Close closes it; R records nothing meanwhile");
+
+    // The same scenes in a script with no title (and no file name): the folder `scenes`, numbered on its own.
+    await open(pp);
+    await toSection(pp, 2);
+    await tagIs(pp, "S2 · T1");
+    assert.equal(await pp.locator(".rec-light").getAttribute("aria-label"), "Record scene 2, take 1", "a project's takes are counted apart");
+    await pp.keyboard.press("r");
+    await obsUntil(() => obs.record.active, "OBS records");
+    assert.equal(obs.record.path, "D:\\Stream\\scenes\\02-second-part\\scene-02-second-part-take-01.mkv", "no title: the folder `scenes`, as before");
+    await pp.keyboard.press("r");
+    await obsUntil(() => !obs.record.active, "it stops");
+    ok("a script with no title records under `scenes`, as before, with its own take numbers");
+  } finally {
+    await project.close();
+    await obs.stop();
+  }
+
+  // The Scenes page on a phone: it fits the screen (no sideways scroll) and its rows are 44px targets.
+  obs = await startObsStandin({ port: 4455 });
+  const phonePage = await browser.newContext(MOBILE);
+  await phonePage.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  const ph = await phonePage.newPage();
+  watch(ph);
+  try {
+    await open(ph, SCRIPT.replace("2 · SECOND PART", "2 · A SECOND PART WITH A VERY LONG NAME THAT NEVER ENDS"));
+    await toSection(ph, 2);
+    await tagIs(ph, "S2 · T1");
+    await ph.locator(".rec-rail").tap({ position: { x: 20, y: 422 } });
+    await until(ph, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 160);
+    await ph.locator(".rail-all").tap();
+    await until(ph, () => document.querySelector(".scenes-page").open);
+    const fit = await ph.evaluate(() => {
+      const d = document.querySelector(".scenes-page");
+      const rows = [...d.querySelectorAll(".scene-row")];
+      return {
+        page: document.documentElement.scrollWidth <= innerWidth,
+        dialog: d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth,
+        rows: rows.every((r) => r.getBoundingClientRect().height >= 44 && r.scrollWidth <= r.clientWidth),
+        close: document.querySelector(".scenes-close").getBoundingClientRect().height >= 44,
+        allBtn: document.querySelector(".rail-all").getBoundingClientRect().height >= 44,
+      };
+    });
+    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true }, "fits a phone with 44px targets");
+    await shot(ph, "record-scenes-page-mobile");
+    await ph.locator('.scene-row[data-i="3"]').tap();
+    await until(ph, () => !document.querySelector(".scenes-page").open);
+    await tagIs(ph, "S3 · T1");
+  } finally {
+    await phonePage.close();
+    await obs.stop();
+  }
+  ok("the Scenes page fits a phone (no sideways scroll, a long name cut), its rows, Close and All scenes are 44px targets, and a tap on a row goes there");
+
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");
   return { checks, screenshots };
