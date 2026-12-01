@@ -1,0 +1,47 @@
+# The browser helper: install it once
+
+The helper is a small add-on for Chrome or Edge on the computer you record with. With it, every page
+your script opens gets a tab of its own on the main screen. The Prompter brings the right tab to the
+front at its line, so pages never load again (the Playground keeps its state), and scrolling back
+brings the earlier page back. Without it, the Prompter works as before: one window that swaps pages.
+
+It only works on prompter.techies.tools. It does not read your pages, send anything anywhere, or keep
+anything after you close the browser.
+
+## Install (Windows, Chrome or Edge, about 2 minutes)
+
+1. Open the Prompter at prompter.techies.tools with a script that opens pages, and click
+   **Before recording** (the button with two squares in the bar at the bottom).
+2. On the **Helper** row, click **Get it**. The file `prompter-helper.zip` downloads.
+3. Open your **Downloads** folder, right-click `prompter-helper.zip` and choose **Extract All…**,
+   then **Extract**. You now have a folder called `prompter-helper` (inside it is another folder with
+   the same name: that inner one is the helper). Move it somewhere it can stay, for example
+   **Documents**. Do not delete it later: the browser loads the helper from this folder.
+4. In the address bar, type `chrome://extensions` (Chrome) or `edge://extensions` (Edge) and press
+   Enter.
+5. Turn on **Developer mode** (Chrome: the switch at the top right; Edge: the switch on the left).
+6. Click **Load unpacked** and pick the inner `prompter-helper` folder (the one with `manifest.json`
+   in it).
+7. "Techies Prompter helper" now shows in the list. Go back to the Prompter tab and reload it (F5).
+8. Open **Before recording** again. The Helper row now says **linked**.
+
+If the browser later asks whether to keep developer mode extensions, choose to keep them.
+
+## What you will see
+
+- **Connect main screen** (or the big button in Before recording) opens the main screen window. When
+  the browser asks whether the Prompter may place windows on your screens, allow it: the window then
+  opens full screen on your other screen. Otherwise drag it there and press F11.
+- Before recording opens each page once, each in its own tab on the main screen.
+- While you read, the right tab comes to the front at its line. Scrolling back brings back the page
+  you had before.
+- If a switch does not work, your words keep scrolling, nothing pops up, the main screen stays where
+  it was, and the "What happens next" strip says **Missed** with an **Open** button.
+- If you close the main screen window, the button says **Connect main screen** again.
+
+## Update or remove it
+
+- Update: download it again from prompter.techies.tools/helper/prompter-helper.zip, extract it over
+  the old folder, then click the round arrow on "Techies Prompter helper" in `chrome://extensions` or
+  `edge://extensions`, and reload the Prompter.
+- Remove: click **Remove** on "Techies Prompter helper" in the same page.
