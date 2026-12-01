@@ -509,9 +509,9 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(Math.abs(dockBox.x + dockBox.width / 2 - 683) < 2, "the control bar is centred");
   assert.ok(dockBox.y + dockBox.height <= 900 && dockBox.y > 900 - 100, `control bar at ${Math.round(dockBox.y)}px`);
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
-    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Settings"]);
+    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Before recording: open the pages", "Settings"]);
   await shot(page, "demo-desktop");
-  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Settings (no mic or monitor: those are in Settings), centred at the bottom");
+  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (no mic or monitor: those are in Settings), centred at the bottom");
 
   // Lines still to be read are white in every section (TOOLS-486), never faded with opacity.
   const looks = await page.evaluate(() => {
@@ -2825,6 +2825,66 @@ export async function run({ browser, base, mode, dist, out }) {
     "a blocked own window: the main screen keeps its page and stays connected; said through the status line");
   await popups(true);
   await cutCtx.close();
+
+  // ---- Before recording (TOOLS-491 step 2): every page the script opens, on the main screen in turn ----
+  // Lex, 2026-11-27: "pre-open all pages before recording". The control bar's pages button shows only
+  // while the script opens pages; its list names each page once, with how often it shows, and the links
+  // checked beside it. Its main button connects the main screen and puts each page on it for a few
+  // seconds; a site known to cut the main screen off gets its own Open button instead. Afterwards the
+  // main screen goes back to the page at the reading line.
+  const prepCtx = await browser.newContext(DESKTOP);
+  await prepCtx.addInitScript(NO_SPEECH);
+  await prepCtx.addInitScript(() => { if (!localStorage.getItem("prompter-cut-sites")) localStorage.setItem("prompter-cut-sites", JSON.stringify(["cut1.localhost"])); });
+  const PW = await prepCtx.newPage();
+  watch(PW, "before recording");
+  await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
+  await PW.locator(".section").first().waitFor();
+  assert.equal(await PW.locator(".prep-btn").isHidden(), true, "a script that opens no page has no pages button");
+  const PREP_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\nIt opens here.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${site}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · RULES · 03:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window.\n\n### **4 · EXTRA · 04:00**\n\n- Extra: ${site}/extra\n\nOne more page.\nThe last one.\n`;
+  await PW.goto(await makeLink(PREP_SCRIPT, "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await scrollToSection(PW, 1); // the reading line at After: the main screen comes back to it afterwards
+  await PW.mouse.wheel(0, 0);
+  const prepRows = () => PW.locator(".prep-pages li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-where").textContent, li.querySelector(".prep-st").textContent, li.dataset.state]));
+  const checkRows = () => PW.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent]));
+  await (await dock(PW, ".prep-btn")).click();
+  await PW.locator(".prep[open]").waitFor();
+  assert.deepEqual(await prepRows(), [
+    ["Plain", "localhost/plain · shown 2 times", "not open", "wait"],
+    ["After", "localhost/after", "not open", "wait"],
+    ["Leak rules", "cut1.localhost/cuts", "own window", "own"],
+    ["Extra", "localhost/extra", "not open", "wait"],
+  ], "each page once, in reading order, with how often it shows; a site that cuts the main screen off is for its own window");
+  assert.deepEqual(await checkRows(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"]], "the links checked beside the pages, in words");
+  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");
+  assert.equal(await PW.evaluate(() => document.activeElement.className), "btn primary prep-go", "the main button has the focus");
+  const prepLook = await PW.locator(".prep").evaluate((d) => {
+    const look = (el) => { const s = getComputedStyle(el); return [s.borderTopStyle, s.outlineStyle, /inset/.test(s.boxShadow)]; };
+    return [look(d), ...[...d.querySelectorAll("li")].map(look)];
+  });
+  assert.ok(prepLook.every(([border, outline, inset]) => border === "none" && outline === "none" && !inset), `no border, ring or 1px highlight on the list or its rows: ${JSON.stringify(prepLook)}`);
+  await closeUp(PW, ".prep", "before-recording");
+  const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), PW.locator(".prep-go").click()]);
+  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Stop");
+  assert.equal((await prepRows())[0][2], "opening…", "the page on the main screen now");
+  assert.deepEqual((await checkRows())[0], ["Main screen", "connected"]);
+  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "opening…", "own window", "not open"], "one at a time, each with its time to load");
+  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 6000 });
+  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
+  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "ready", "own window", "ready"], "every page had its time");
+  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
+  const [ownPrep] = await Promise.all([prepCtx.waitForEvent("page"), PW.locator(".prep-open").click()]);
+  await ownPrep.waitForURL(`${cut1}/cuts`);
+  assert.deepEqual((await prepRows())[2].slice(2), ["opened", "opened"], "its Open button opens it in a window of its own");
+  assert.equal(prepWin.url(), `${site}/after`, "the main screen keeps its page");
+  await PW.keyboard.press("Escape");
+  await PW.locator(".prep:not([open])").waitFor({ state: "attached" });
+  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-btn")), true, "Esc closes it; the focus goes back to its button");
+  await prepCtx.close();
+  ok("Before recording: the pages button shows only while the script opens pages; its list names each page once, in reading order, with how often it shows, and the main screen, CamFrame and OBS in words (no border, ring or highlight); its main button connects the main screen and puts each page on it in turn, a few seconds each, then the page at the reading line again; a site that cuts the main screen off has its own Open button; Esc closes it");
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings), one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
@@ -3462,7 +3522,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(mobileDock.x >= 0 && mobileDock.x + mobileDock.width <= 390, `control bar ${Math.round(mobileDock.width)}px fits`);
   assert.ok(Math.abs(mobileDock.x + mobileDock.width / 2 - 195) < 2, "control bar centred");
   const tops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-  assert.equal(tops.length, 6, "six buttons: Open, previous, play, next, clock, Settings (voice and main screen are in Settings)");
+  assert.equal(tops.length, 7, "seven buttons: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (voice and main screen are in Settings)");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");

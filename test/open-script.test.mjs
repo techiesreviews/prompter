@@ -43,6 +43,7 @@ function dirty(s) {
   s.passed = 1;
   s.missedKey = "0:0";
   s.anchorDue = 120;
+  s.prepared.set("https://a.test/", "ready");
 }
 
 function assertClean(s) {
@@ -53,6 +54,7 @@ function assertClean(s) {
   assert.equal(s.shownUrl, "", "the main screen's page is not this script's yet");
   assert.equal(s.ownShown.size, 0, "no page opened in a window of its own yet");
   assert.equal(s.ownUrl, "", "no own window's page marked as showing");
+  assert.equal(s.prepared.size, 0, "no page opened before recording yet");
   assert.deepEqual(s.voiceLines, []);
   assert.deepEqual(s.voiceSections, [], "no section numbers for the spoken lines yet");
   assert.deepEqual(s.voice, voiceStart(-1), "the voice starts from the top, with no result followed and no link opened by voice");

@@ -29,6 +29,9 @@ import { voiceStart } from "./follow.mjs";
  * - `switches` (Text only: what the hidden lines do, in reading order, see switchesOf), `passed` (how many of
  *   them reached the reading line) and `missedKey` (the page that belongs on the main screen now but could
  *   not go there: no main screen, cut off, or held back; "" when none);
+ * - `prepared`: Before recording's word on each page it opened (by the address the main screen loads):
+ *   "opening" while it loads there, "ready" once it had its time, "opened" for a page opened in a window
+ *   of its own by its Open button;
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
  *   there); a script opened before that link lands takes the entry over.
  */
@@ -54,6 +57,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "" 
     switches: [],
     passed: 0,
     missedKey: "",
+    prepared: new Map(),
     pushOwed: false,
   };
 }
