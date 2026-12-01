@@ -134,22 +134,29 @@ const plainAddress = () => location.pathname + location.search;
  * `remember` keeps it as this browser's last script, with the day it was saved (`saved`, YYYY-MM-DD: from the
  * link, the file or the agent; null when not known) for the start screen. Returns false if empty.
  */
-async function openScript(text, { fromLink = false, remember = true, label = "", saved = null } = {}) {
+async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "" } = {}) {
   const parsed = parse(text);
   if (!parsed.length) return false;
   if (voiceOn) stopVoice();
   // Opened from the start screen, or over a script whose link (and its new history entry) is still being packed.
   const fromStart = isEmpty() || scripts.now.pushOwed;
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed });
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
     const oldDate = store.get(LAST_SAVED_KEY);
+    const oldName = store.get(STORED.lastName);
     store.del(LAST_SAVED_KEY);
+    store.del(STORED.lastName);
     const kept = store.set(LAST_KEY, text);
     notKept = kept ? null : rememberedTitle(text);
-    if (kept) store.set(LAST_SAVED_KEY, script.saved || "");
-    else if (oldDate !== null) store.set(LAST_SAVED_KEY, oldDate);
+    if (kept) {
+      store.set(LAST_SAVED_KEY, script.saved || "");
+      if (script.name) store.set(STORED.lastName, script.name); // the takes' folder stays the same on Continue
+    } else {
+      if (oldDate !== null) store.set(LAST_SAVED_KEY, oldDate);
+      if (oldName !== null) store.set(STORED.lastName, oldName);
+    }
   }
   root.dataset.view = "script";
   $(".empty").hidden = true;
@@ -161,7 +168,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     script.pushOwed = fromStart;
     let url;
     try {
-      url = `#s=${await encodeScript(text)}${linkExtras(preset, script.saved)}`;
+      url = `#s=${await encodeScript(text)}${linkExtras(preset, script.saved, script.name)}`;
     } catch {
       // The link is a convenience; the prompter works without it. But the address must not keep another script's link.
       url = plainAddress();
@@ -225,7 +232,7 @@ async function route() {
   showAlert("");
   const hash = location.hash;
   if (hash.startsWith("#s=") || hash.includes("&s=")) {
-    const { data, preset: p, saved } = readHash(hash);
+    const { data, preset: p, saved, name } = readHash(hash);
     // Unpacking takes a moment: a newer link (Back, then Forward), script or start screen that comes first wins.
     const newest = scripts.ask();
     let text;
@@ -240,7 +247,7 @@ async function route() {
     if (parse(text).length) {
       preset = prefs.save("preset", p);
     }
-    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved }))) {
+    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved, name }))) {
       showStart();
       showAlert("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
     }
@@ -1056,6 +1063,10 @@ function sceneHere() {
   return s ? sceneOf(s.title) : null;
 }
 const videoHere = () => videoKey(scripts.now.sections.map((s) => s.title));
+// The takes' top folder (TOOLS-499): the script's # Title, else the name of the file it came from, else
+// `scenes`. Take numbers, the picked take and the best one are kept per project and scene (folderKey).
+const projectHere = () => projectOf(scriptTitle(scripts.now.text) || scripts.now.name);
+const folderHere = (scene) => folderKey(projectHere(), scene.base);
 
 function drawRecord() {
   const state = obs.state;
@@ -1091,9 +1102,10 @@ function drawRecord() {
   }
   if (!obs.on) { clearInterval(recTimer); recTimer = 0; return; }
   const video = scene && videoHere();
+  const folder = scene && folderHere(scene);
   const book = takesBook();
-  const counts = scene ? takesFor(book, video, scene.base) : { takes: [], best: 0 };
-  const next = scene ? nextTake(book, scene.base) : 1; // above every take of this folder, also from another script
+  const counts = scene ? takesFor(book, video, folder) : { takes: [], best: 0 };
+  const next = scene ? nextTake(book, folder) : 1; // above every take of this folder, also from another script
   // Red, the timer and "Recording" only once OBS itself says it records (the link's `recording`).
   const recording = state === "on" && obs.recording;
   // OBS took a take's start and has not said it records yet: the light waits, dim, and says Starting.
@@ -1103,7 +1115,7 @@ function drawRecord() {
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
   const trouble = state !== "on" ? OBS_LIGHT[state] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
-  const view = takeView(counts, scene ? picked[scene.base] : 0, false, next);
+  const view = takeView(counts, scene ? picked[folder] : 0, false, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
   // A stop asked while OBS is out of reach waits for it: the light says so before the trouble. Also for
@@ -1157,10 +1169,12 @@ function drawTime() {
 let railDrawn = "";
 function drawRail(book, video) {
   const current = Math.max(0, scripts.now.active);
+  const project = projectHere();
   const html = scripts.now.sections.map((s, i) => {
     const scene = sceneOf(s.title);
-    const t = takesFor(book, video, scene.base);
-    const view = takeView(t, picked[scene.base], false);
+    const folder = folderKey(project, scene.base);
+    const t = takesFor(book, video, folder);
+    const view = takeView(t, picked[folder], false);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
@@ -1206,17 +1220,19 @@ async function toggleTake() {
   const scene = sceneHere();
   if (!scene) return;
   const video = videoHere();
-  let take = nextTake(takesBook(), scene.base); // above every take of this folder, also from an older version of the script
-  let name = takeName(scene, take);
-  takeOf.set(name, { say: sceneSay(scene), take, video, base: scene.base, counted: false });
+  const project = projectHere();
+  const folder = folderKey(project, scene.base);
+  let take = nextTake(takesBook(), folder); // above every take of this folder, also from an older version of the script
+  let name = takeName(scene, take, project);
+  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, counted: false });
   // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
   const again = () => {
-    const fresh = nextTake(takesBook(), scene.base);
+    const fresh = nextTake(takesBook(), folder);
     if (fresh <= take) return name;
     const t = takeOf.get(name);
     takeOf.delete(name);
     take = fresh;
-    name = takeName(scene, take);
+    name = takeName(scene, take, project);
     if (t) takeOf.set(name, { ...t, take });
     return name;
   };
@@ -1282,9 +1298,10 @@ function starShownTake() {
   const scene = sceneHere();
   if (!scene || (obs.state === "on" && (obs.recording || obs.pending || obs.starting))) return; // as the star is drawn
   const video = videoHere();
+  const folder = folderHere(scene);
   const book = takesBook();
-  const { take } = takeView(takesFor(book, video, scene.base), picked[scene.base], false, nextTake(book, scene.base));
-  saveTakes(starTake(book, video, scene.base, take));
+  const { take } = takeView(takesFor(book, video, folder), picked[folder], false, nextTake(book, folder));
+  saveTakes(starTake(book, video, folder, take));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
 }
@@ -1294,7 +1311,7 @@ function railPress(button) {
   const section = main.querySelectorAll(".section")[i];
   if (!section) return;
   stopTake();
-  if (button.dataset.take) picked[sceneOf(scripts.now.sections[i].title).base] = Number(button.dataset.take);
+  if (button.dataset.take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = Number(button.dataset.take);
   if (i !== scripts.now.active) { reading.bring(section); followLine(); }
   drawRecord();
 }
@@ -2300,9 +2317,8 @@ async function copyText(text, ask) {
 // Copy link confirms on its own menu item, like Wait for MCP: Copied and a check for 2 seconds.
 let linkCopiedTimer = 0;
 async function copyLink(button) {
-  const { text, saved } = scripts.now; // the script may change while it is packed
-  const name = preset;
-  const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(name, saved)}`;
+  const { text, saved, name } = scripts.now; // the script may change while it is packed
+  const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(preset, saved, name)}`;
   if (!(await copyText(link, "Copy this link. The script is inside it:"))) return;
   const label = button.querySelector(".share-label");
   button.setAttribute("data-copied", "");
@@ -2443,7 +2459,8 @@ async function loadFile(file) {
   const newest = scripts.ask();
   const text = await file.text();
   if (!newest()) return; // a newer file, link, script or the start screen came while it was read
-  if (await openScript(text, { label: `Loaded ${file.name}`, saved })) showAlert("");
+  // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
+  if (await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, "") })) showAlert("");
   else showAlert(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
 }
 
@@ -2586,7 +2603,7 @@ document.addEventListener("click", (e) => {
   else if (action === "copy-link") copyLink(button);
   else if (action === "start") { showAlert(""); history.pushState(null, "", plainAddress()); showStart(); }
   else if (action === "demo") { showAlert(""); openDemo(); }
-  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY) }); }
+  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
   else if (action === "connect") connect();
