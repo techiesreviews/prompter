@@ -1744,6 +1744,10 @@ function helperShow(script, si, li, url, fromUser) {
     if (now !== said) { script.prepared.set(url, now); if (prep.open) drawPrep(); }
     if (n !== helperSeq) return;
     if (!reply.ok) {
+      // What the main screen shows is not known for sure now, so the next page is always sent, also
+      // the one it showed before (scrolled back to).
+      script.shownUrl = "";
+      markShown();
       missed();
       setStatus(`Not shown on the main screen: ${link.label}. Its link button tries again.`);
       return;
@@ -2133,6 +2137,7 @@ let prepBlocked = false; // the browser blocked the main screen this list asked 
 let prepWatch = 0;
 let prepDrawn = "";
 const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened", failed: "didn’t open" };
+const PREP_LEFT = ["wait", "opening", "failed"]; // still to open: a page that didn’t open is tried again by the next run
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
@@ -2160,7 +2165,7 @@ function drawPrep() {
     states[i] === "own" ? `<button class="btn prep-open" type="button" data-i="${i}" aria-label="Open ${esc(p.label)} in its own window">Open</button>` : ""}</li>`).join("");
   const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span>${
     name === "Helper" && !helper.linked && /^https?:$/.test(location.protocol) ? HELPER_GET : ""}</li>`).join("");
-  const left = states.filter((st) => st === "wait" || st === "opening").length;
+  const left = states.filter((st) => PREP_LEFT.includes(st)).length;
   const pagesWord = left === 1 ? "the page" : `the ${left} pages`;
   const go = prepRun ? "Stop" : !left ? "Done" : connected() ? `Open ${pagesWord}` : `Connect main screen and open ${pagesWord}`;
   const html = rows + checks + go;
@@ -2188,8 +2193,10 @@ function openPrep() {
 }
 function pressPrepGo() {
   if (prepRun) { endPrep(); return; }
-  const left = pagesHere().filter((p) => ["wait", "opening"].includes(prepState(p)));
+  const left = pagesHere().filter((p) => PREP_LEFT.includes(prepState(p)));
   if (!left.length) { prep.close(); return; }
+  // A page that didn’t open is not open again, so this run tries it once more (and only once).
+  for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
   // Running before Connect, so the new main screen does not load the reading line's page first.
   prepRun = { script: scripts.now, timer: 0 };
   if (!connected()) {

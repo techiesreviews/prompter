@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { join, resolve } from "node:path";
-import { HELPER_FILES, INLINED, zipStore } from "../scripts/build.mjs";
+import { HELPER_FILES, INLINED, build, zipStore } from "../scripts/build.mjs";
 import { HELPER_ASK_MS, HELPER_ASKS, HELPER_TAG, HELPER_ZIP, helperLink } from "../src/helper.mjs";
 import { PLAIN_WINDOW, pageAddress, prompterSite, screenArea, startHelper } from "../helper/screen.js";
 
@@ -16,6 +16,7 @@ function fakeClock() {
   const timers = new Map();
   let next = 1;
   return {
+    now: () => now,
     setTimeout(fn, ms) { timers.set(next, { at: now + ms, fn }); return next++; },
     clearTimeout(id) { timers.delete(id); },
     tick(ms) {
@@ -56,7 +57,8 @@ test("the page and the helper find each other: hello, then here", () => {
 test("an ask waits for its own answer, and gives up when none comes", async () => {
   const sent = [];
   const clock = fakeClock();
-  const link = helperLink({ post: (m) => sent.push(m), clock });
+  const link = helperLink({ post: (m) => sent.push(m), clock, now: clock.now });
+  clock.tick(1000);
   assert.deepEqual(await link.ask(HELPER_ASKS.show, { url: "https://a.example/" }), { ok: false, error: "no helper" }, "nothing is sent before the helper says it is here");
   assert.equal(sent.length, 0);
   link.receive({ [HELPER_TAG]: "helper", type: "here", version: "1" });
@@ -66,6 +68,7 @@ test("an ask waits for its own answer, and gives up when none comes", async () =
   assert.equal(sent[0].type, "show");
   assert.equal(sent[0][HELPER_TAG], "page");
   assert.equal(sent[0].url, "https://a.example/");
+  assert.equal(sent[0].until, 1000 + HELPER_ASK_MS, "each ask says when the page stops waiting for it, so the helper never acts on it later");
   assert.notEqual(sent[0].id, sent[1].id);
   link.receive({ [HELPER_TAG]: "helper", type: "reply", id: sent[1].id, ok: true });
   link.receive({ [HELPER_TAG]: "helper", type: "reply", id: sent[0].id, ok: "yes", opened: true });
@@ -104,7 +107,7 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   const content = read("helper/content.js");
   assert.ok(content.includes(`const TAG = "${HELPER_TAG}";`), "the tab's part uses the page's tag");
   assert.match(content, /e\.source !== window \|\| e\.origin !== location\.origin/, "and hears only its own page");
-  assert.match(content, /sendMessage\(\{ type: m\.type, url: m\.url, area: m\.area \}\)/, "and passes on only the ask, the address and the area");
+  assert.match(content, /sendMessage\(\{ type: m\.type, url: m\.url, area: m\.area, until: m\.until \}\)/, "and passes on only the ask, the address, the area and until when the page waits");
   assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
 });
 
@@ -253,6 +256,73 @@ test("a failing browser call answers no, and the next ask still works", async ()
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: false, error: "could not switch" });
   chrome.windows.create = create;
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: true });
+});
+
+test("an ask the page has stopped waiting for is not carried out", async () => {
+  let now = 50000;
+  const chrome = fakeChrome();
+  startHelper(chrome, () => now);
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: now - 1 }), { ok: false, error: "too late" });
+  assert.deepEqual(chrome.calls, [], "no window, no tab: the screen stays where it was");
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: now }), { ok: true, opened: true });
+  // Queued behind a slow ask, it is checked when its turn comes.
+  const create = chrome.tabs.create;
+  chrome.tabs.create = async (opts) => { now += 6000; return create(opts); };
+  const slow = chrome.ask({ type: "show", url: "https://b.example/", until: now + 5000 });
+  const late = chrome.ask({ type: "show", url: "https://a.example/", until: now + 5000 });
+  assert.deepEqual(await slow, { ok: true, opened: true });
+  assert.deepEqual(await late, { ok: false, error: "too late" });
+  assert.equal(chrome.calls.filter(([c]) => c === "tabs.update").length, 0, "the earlier tab is not brought back late");
+  assert.deepEqual(await chrome.ask({ type: "wait" }), { ok: true }, "an ask with no time still works");
+});
+
+test("a reloaded Prompter tab gets its open main screen back", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "show", url: "https://a.example/" });
+  await chrome.ask({ type: "open-screen" }); // the same tab, after a reload
+  assert.equal(chrome.calls.filter(([c]) => c === "windows.create").length, 1, "no second window");
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: false }, "and its page's tab comes back");
+});
+
+// helper/content.js in a stand-in tab: what the page posts, what goes to the background, what it hears back.
+function contentTab(sendMessage) {
+  const heard = [];
+  const posted = [];
+  let onMessage;
+  const window = {
+    addEventListener: (type, fn) => { if (type === "message") onMessage = fn; },
+    postMessage: (m, origin) => posted.push([m, origin]),
+  };
+  const chrome = { runtime: { getManifest: () => ({ version: "1.0.0" }), sendMessage: (m) => { heard.push(m); return sendMessage(m); }, onMessage: { addListener() {} } } };
+  const location = { origin: "https://prompter.techies.tools" };
+  new Function("window", "chrome", "location", read("helper/content.js"))(window, chrome, location);
+  const page = (data, source = window) => onMessage({ source, origin: location.origin, data });
+  return { heard, posted, page, window };
+}
+
+test("the tab's part passes on only the ask, and answers no when the helper has gone", async () => {
+  const tab = contentTab(async () => ({ ok: true, opened: true, extra: "kept" }));
+  assert.deepEqual(tab.posted.shift(), [{ type: "here", version: "1.0.0", [HELPER_TAG]: "helper" }, "https://prompter.techies.tools"]);
+  tab.page({ [HELPER_TAG]: "page", type: "show", id: 3, url: "https://a.example/", area: null, until: 9, script: "secret" });
+  await flush();
+  assert.deepEqual(tab.heard, [{ type: "show", url: "https://a.example/", area: null, until: 9 }], "never the script or anything else");
+  assert.deepEqual(tab.posted.shift()[0], { ok: true, opened: true, extra: "kept", type: "reply", id: 3, [HELPER_TAG]: "helper" });
+  tab.page({ [HELPER_TAG]: "page", type: "show", id: 4 }, {}); // another window's message
+  assert.equal(tab.heard.length, 1);
+  const gone = contentTab(() => { throw new Error("Extension context invalidated."); });
+  gone.posted.length = 0;
+  gone.page({ [HELPER_TAG]: "page", type: "show", id: 5, url: "https://a.example/" });
+  assert.deepEqual(gone.posted, [[{ type: "reply", id: 5, ok: false, error: "helper not answering", [HELPER_TAG]: "helper" }, "https://prompter.techies.tools"]], "the helper was reloaded since the tab loaded");
+});
+
+test("the built download holds every file of helper/, exactly", () => {
+  assert.deepEqual([...HELPER_FILES].sort(), readdirSync(join(root, "helper")).sort(), "every helper file is zipped, and only those");
+  const { dir } = build(join(root, ".scratch/test-dist-helper"));
+  const entries = unzip(readFileSync(join(dir, HELPER_ZIP)));
+  assert.deepEqual(entries.map(([name]) => name), HELPER_FILES.map((f) => `prompter-helper/${f}`));
+  for (const [name, data] of entries) assert.ok(data.equals(readFileSync(join(root, "helper", name.slice("prompter-helper/".length)))), name);
 });
 
 test("the download holds the extension's files in one folder, as the build zips them", () => {
