@@ -44,10 +44,13 @@ export function startHelper(chrome, now = () => Date.now()) {
   const tried = async (call) => { try { return await call(); } catch { return null; } };
   const late = (m) => typeof m.until === "number" && now() > m.until; // the Prompter stopped waiting
 
-  // The Prompter tab's main screen window, opened when there is none (or it was closed).
-  async function screenFor(from, area) {
+  // The Prompter tab's main screen window. With none (or it was closed), only Connect and a click (a
+  // link button, a Before recording run) open one; a page that comes by itself gets null, so a window
+  // closed by hand never comes back on its own, also before the Prompter has heard it went.
+  async function screenFor(from, area, open) {
     const screen = await load(from.tabId);
     if (screen && await tried(() => chrome.windows.get(screen.windowId))) return screen;
+    if (!open) return null;
     const place = screenArea(area);
     const win = await chrome.windows.create({ url: waitingUrl, focused: false, type: "normal", ...(place || PLAIN_WINDOW) });
     const fresh = { windowId: win.id, waitTabId: win.tabs?.[0]?.id ?? null, tabs: {} };
@@ -66,15 +69,17 @@ export function startHelper(chrome, now = () => Date.now()) {
     return { tabId: tab.id, opened: true };
   }
 
+  const NO_SCREEN = { ok: false, error: "no main screen" };
   const asks = {
     async "open-screen"(from, m) {
-      await screenFor(from, m.area);
+      await screenFor(from, m.area, true);
       return { ok: true };
     },
     async show(from, m) {
       const url = pageAddress(m.url);
       if (!url) return { ok: false, error: "not a web page" };
-      const screen = await screenFor(from, m.area);
+      const screen = await screenFor(from, m.area, m.click === true);
+      if (!screen) return NO_SCREEN;
       if (late(m)) return { ok: false, error: "too late" }; // a new main screen took that long
       const { tabId, opened } = await front(screen, screen.tabs[url], url);
       screen.tabs[url] = tabId;
@@ -82,7 +87,8 @@ export function startHelper(chrome, now = () => Date.now()) {
       return { ok: true, opened };
     },
     async wait(from, m) {
-      const screen = await screenFor(from, m.area);
+      const screen = await screenFor(from, m.area, false);
+      if (!screen) return NO_SCREEN;
       const { tabId } = await front(screen, screen.waitTabId, waitingUrl);
       screen.waitTabId = tabId;
       await save(from.tabId, screen);

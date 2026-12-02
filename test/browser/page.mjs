@@ -2858,6 +2858,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await checkRows(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"], ["Helper", "not installed"]], "the links checked beside the pages, in words");
   // Without the browser helper (TOOLS-491 step 3) its row offers the download, and everything else works as before.
   assert.equal(await PW.locator('.prep-checks a[href="/helper/prompter-helper.zip"][download]').textContent(), "Get it");
+  // Its name for screen readers and voice control holds the words it shows (WCAG 2.5.3 Label in Name).
+  assert.match(await PW.locator('.prep-checks a[href="/helper/prompter-helper.zip"]').getAttribute("aria-label"), /^Get it\b/);
   const zip = await PW.evaluate(() => fetch("/helper/prompter-helper.zip").then(async (r) => [r.status, (await r.arrayBuffer()).byteLength]));
   assert.ok(zip[0] === 200 && zip[1] > 1000, `the helper's zip is served: ${zip}`);
   assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");

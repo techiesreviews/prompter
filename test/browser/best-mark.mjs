@@ -519,6 +519,51 @@ export async function run({ browser, base, out }) {
     await obs3.stop();
   }
 
+  // Long names (/break-ui): the longest title and scene title that keep their own words (40 characters)
+  // with no space to break at. Settings' line names OBS's whole folder and the renamed file, and must
+  // still wrap inside Settings, on a computer and on a phone, never scroll sideways.
+  const LONG = "Supercalifragilisticexpialidociousvideos";
+  const SCENE = "PNEUMONOULTRAMICROSCOPICSILICOVOLCANOXYZ";
+  assert.equal(LONG.length, 40);
+  assert.equal(SCENE.length, 40);
+  const longCtx = await browser.newContext(DESKTOP);
+  await longCtx.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
+  await longCtx.addInitScript(PICKER);
+  const lp2 = await longCtx.newPage();
+  watch(lp2);
+  const obs7 = await startObsStandin({ port: 4455 });
+  obs7.record.remux = "false";
+  const sideways = (page) => page.evaluate(() => { const pop = document.querySelector(".settings-pop"); return [pop.scrollWidth, pop.clientWidth]; });
+  try {
+    await open(lp2, SCRIPT.replace("Melapress Black Friday", LONG).replace("SECOND PART", SCENE));
+    await settings(lp2);
+    await lp2.locator('.obs-mark label:has(input[value="on"])').click();
+    await until(lp2, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
+    await closeSettings(lp2);
+    await lp2.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
+    await until(lp2, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
+    const path = await record(lp2, obs7);
+    assert.equal(path, `D:\\Stream\\${LONG.toLowerCase()}\\02-${SCENE.toLowerCase()}\\scene-02-${SCENE.toLowerCase()}-take-01.mkv`, "both names keep their own words, no short mark");
+    await stop(lp2, obs7);
+    await settings(lp2);
+    await until(lp2, () => document.querySelector(".obs-mark-says").textContent.includes("Last renamed: 0-scene-02-"), undefined, 9000);
+    const [wide, room] = await sideways(lp2);
+    assert.ok(wide <= room, `Settings never scrolls sideways on a computer: ${wide} > ${room}`);
+    await closeSettings(lp2);
+    await lp2.setViewportSize({ width: 390, height: 844 });
+    await lp2.locator(".dock .settings-btn").click();
+    await lp2.locator("#settings:popover-open").waitFor();
+    await until(lp2, () => document.querySelector(".obs-mark-says").textContent.includes("Last renamed: 0-scene-02-"));
+    const [wideP, roomP] = await sideways(lp2);
+    assert.ok(wideP <= roomP, `nor on a phone: ${wideP} > ${roomP}`);
+    await lp2.locator(".obs-mark").screenshot({ path: join(out, "best-mark-long-names-phone.png") });
+    screenshots.push(join(out, "best-mark-long-names-phone.png"));
+    ok("40-character names with no space: Settings' folder and renamed file line wraps, never scrolls sideways, on a computer or a phone");
+  } finally {
+    await longCtx.close();
+    await obs7.stop();
+  }
+
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");
   return { checks, screenshots };
