@@ -20,7 +20,7 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **cue (Lex's word)** — a short speaking line, about five words, that reminds Lex what to say. *Not:* bullet, prompt, note. `code:` `say` lines; the `lex` preset limits them to `maxWords` 5. Careful: in the code and on screen, "cue" also means a camera cue or a Producer cue (below). Say which one.
 
-**main question** — the `QL:` line that opens a section in the `lex` preset. The `lex` preset requires it; Lex's newer cue drafts use the `default` preset, where it is optional, and leave it out (his playbook, 2026-11-03). *Not:* title, hook. `code:` `ql`, `requireQL`.
+**main question** — the `QL:` line that opens a section in the `lex` preset. The `lex` preset requires it; Lex's newer cue drafts use the `default` preset, where it is optional, and leave it out (playbook entry of 2026-11-03). *Not:* title, hook. `code:` `ql`, `requireQL`.
 
 **transition** — two lines at a section's end: `Next: …` then `Now: …`. `code:` `next` and `now`.
 
@@ -30,7 +30,7 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **camera cue** — a reminder that starts with Face and moves CamFrame's camera: `[Face full]`, `[Face small, bottom right]` or `[Face: Scene name]`. *Not:* camera direction, face note. `code:` `faceCue`, `FACE_SPOTS`.
 
-**link** — a page the script opens on the main screen. Three placements: a **top link**, a `- Label: url` line near the section's start (the first opens when the section starts, the others on keys 1 to 9); a **link line**, the same line placed among the spoken lines (opens when the reader reaches it); and a **link in a line**, `[words](https://…)` inside a spoken line (opens at that line). *Not:* URL, hyperlink. `code:` `link` (all three), `inline` (a link line among the spoken lines), `inText` and `spans` (a link in a line).
+**link** — a page the script opens on the main screen. Three placements: a **top link**, a `- Label: url` line near the section's start (the first opens when the section starts, the others on keys 1 to 9); a **link line**, the same line placed among the spoken lines (opens when the reader reaches it); and a **link in a line**, `[words](https://…)` inside a spoken line (opens at that line). *Not:* URL, hyperlink. `code:` `link` (all three), `inline` (both kinds that sit among the spoken lines), `inText` and `spans` (only a link in a line).
 
 **gap** — a blank line; it starts a new paragraph. `---` is only a divider and is skipped. `code:` `gap`, `skip`.
 
