@@ -192,11 +192,13 @@ export async function run({ browser, base, out }) {
     // A Connect the helper does not answer: the button still says Connect, nothing pops up, no window.
     await P.evaluate(() => {
       const real = window.postMessage;
-      window.postMessage = (m, target) => { if (m?.type !== "open-screen") real(m, target); };
+      window.__dropped = 0;
+      window.postMessage = (m, target) => { if (m?.type === "open-screen") window.__dropped++; else real(m, target); };
     });
     await (await dock(".settings-btn")).click();
     await P.locator("#settings .screen").click();
     await P.waitForTimeout(6000);
+    assert.equal(await P.evaluate(() => window.__dropped), 1, "the click asked the helper to open its window");
     assert.equal(await P.locator("#settings .screen").getAttribute("data-on"), "false", "still Connect main screen");
     assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
     assert.equal(screenTabs().length, 0, "no window");

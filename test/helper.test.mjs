@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import { HELPER_FILES, INLINED, build, zipStore } from "../scripts/build.mjs";
@@ -273,7 +273,21 @@ test("an ask the page has stopped waiting for is not carried out", async () => {
   assert.deepEqual(await slow, { ok: true, opened: true });
   assert.deepEqual(await late, { ok: false, error: "too late" });
   assert.equal(chrome.calls.filter(([c]) => c === "tabs.update").length, 0, "the earlier tab is not brought back late");
-  assert.deepEqual(await chrome.ask({ type: "wait" }), { ok: true }, "an ask with no time still works");
+  // The waiting page only ever hides a page, so it still comes when its turn is late.
+  const waitTab = [...chrome.session.values()][0].waitTabId;
+  assert.deepEqual(await chrome.ask({ type: "wait", until: now - 1 }), { ok: true });
+  assert.deepEqual(chrome.calls.at(-1), ["tabs.update", waitTab, { active: true }]);
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: false }, "an ask with no time still works");
+});
+
+test("a show that took too long getting the main screen ready does not switch the tab after all", async () => {
+  let now = 0;
+  const chrome = fakeChrome();
+  startHelper(chrome, () => now);
+  const create = chrome.windows.create;
+  chrome.windows.create = async (opts) => { now += 6000; return create(opts); };
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: 5000 }), { ok: false, error: "too late" });
+  assert.equal(chrome.calls.filter(([c]) => c === "tabs.create").length, 0, "its page did not open");
 });
 
 test("a reloaded Prompter tab gets its open main screen back", async () => {
@@ -319,10 +333,15 @@ test("the tab's part passes on only the ask, and answers no when the helper has 
 
 test("the built download holds every file of helper/, exactly", () => {
   assert.deepEqual([...HELPER_FILES].sort(), readdirSync(join(root, "helper")).sort(), "every helper file is zipped, and only those");
-  const { dir } = build(join(root, ".scratch/test-dist-helper"));
-  const entries = unzip(readFileSync(join(dir, HELPER_ZIP)));
-  assert.deepEqual(entries.map(([name]) => name), HELPER_FILES.map((f) => `prompter-helper/${f}`));
-  for (const [name, data] of entries) assert.ok(data.equals(readFileSync(join(root, "helper", name.slice("prompter-helper/".length)))), name);
+  const out = join(root, ".scratch/test-dist-helper");
+  try {
+    const { dir } = build(out);
+    const entries = unzip(readFileSync(join(dir, HELPER_ZIP)));
+    assert.deepEqual(entries.map(([name]) => name), HELPER_FILES.map((f) => `prompter-helper/${f}`));
+    for (const [name, data] of entries) assert.ok(data.equals(readFileSync(join(root, "helper", name.slice("prompter-helper/".length)))), name);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test("the download holds the extension's files in one folder, as the build zips them", () => {
