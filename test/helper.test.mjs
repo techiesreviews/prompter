@@ -82,13 +82,16 @@ test("an ask waits for its own answer, and gives up when none comes", async () =
   link.receive({ [HELPER_TAG]: "helper", type: "reply", id: sent[2].id, ok: true }); // too late: nothing happens
 });
 
-test("the helper is offered only where it can be installed: Chrome or Edge on a computer", () => {
+test("the helper is offered only where it can be installed: a Chromium browser on a computer", () => {
   const brands = (...names) => names.map((brand) => ({ brand, version: "142" }));
-  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome", "Not_A Brand"), mobile: false }), true, "Chrome");
-  assert.equal(helperInstallable({ brands: brands("Chromium", "Microsoft Edge"), mobile: false }), true, "Edge");
-  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: true }), false, "Chrome on a phone");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome", "Not_A Brand"), mobile: false, platform: "Windows" }), true, "Chrome");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Microsoft Edge"), mobile: false, platform: "Windows" }), true, "Edge");
+  // Opera, Brave and Vivaldi name Chromium too and load extensions the same way.
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Opera", "Not_A Brand"), mobile: false, platform: "macOS" }), true, "Opera");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: true, platform: "Android" }), false, "Chrome on a phone");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: false, platform: "Android" }), false, "Chrome on an Android tablet, or a phone asking for the desktop site");
   assert.equal(helperInstallable(undefined), false, "Firefox and Safari have no userAgentData");
-  assert.equal(helperInstallable({ brands: brands("Opera GX"), mobile: false }), false);
+  assert.equal(helperInstallable({ brands: brands("Not_A Brand"), mobile: false, platform: "Linux" }), false, "no Chromium brand");
   assert.equal(helperInstallable({ brands: "Chromium", mobile: false }), false);
 });
 
@@ -222,7 +225,7 @@ test("a page tab closed by hand opens again; a main screen closed by hand is for
   const chrome = fakeChrome();
   startHelper(chrome);
   await chrome.ask({ type: "show", url: "https://a.example/", click: true });
-  const tab =[...chrome.tabMap.values()].find((t) => t.url === "https://a.example/");
+  const tab = [...chrome.tabMap.values()].find((t) => t.url === "https://a.example/");
   chrome.tabMap.delete(tab.id);
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: true });
   const winId = [...chrome.wins.keys()][0];

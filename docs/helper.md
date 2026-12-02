@@ -40,7 +40,8 @@ If the browser later asks whether to keep developer mode extensions, choose to k
 - If you close the main screen window, the button says **Connect main screen** again. A page that
   comes up while you read then says **Missed**; it never opens a new window by itself. Before
   recording offers to open all the pages again.
-- The Helper row and its **Get it** button show only in Chrome or Edge on a computer.
+- The Helper row and its **Get it** button show only in Chrome, Edge or another Chromium browser on
+  a computer, not on a phone or tablet.
 
 ## Update or remove it
 

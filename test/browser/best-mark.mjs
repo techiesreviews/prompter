@@ -555,10 +555,10 @@ export async function run({ browser, base, out }) {
     await lp2.locator("#settings:popover-open").waitFor();
     await until(lp2, () => document.querySelector(".obs-mark-says").textContent.includes("Last renamed: 0-scene-02-"));
     const [wideP, roomP] = await sideways(lp2);
-    assert.ok(wideP <= roomP, `nor on a phone: ${wideP} > ${roomP}`);
+    assert.ok(wideP <= roomP, `nor in a phone-sized window: ${wideP} > ${roomP}`);
     await lp2.locator(".obs-mark").screenshot({ path: join(out, "best-mark-long-names-phone.png") });
     screenshots.push(join(out, "best-mark-long-names-phone.png"));
-    ok("40-character names with no space: Settings' folder and renamed file line wraps, never scrolls sideways, on a computer or a phone");
+    ok("40-character names with no space: Settings' folder and renamed file line wraps, never scrolls sideways, on a computer or in a phone-sized window");
   } finally {
     await longCtx.close();
     await obs7.stop();

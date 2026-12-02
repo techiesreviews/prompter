@@ -21,11 +21,12 @@ export const HELPER_ASK_MS = 5000;
 export const HELPER_ZIP = "/helper/prompter-helper.zip";
 
 /**
- * Whether this browser can take the helper, from `navigator.userAgentData`: Chrome or Edge (both name
- * Chromium) on a computer. Elsewhere (Firefox, Safari, a phone) the page does not offer it.
+ * Whether this browser can take the helper, from `navigator.userAgentData`: Chrome, Edge or another
+ * Chromium browser on a computer. Elsewhere (Firefox, Safari, a phone, an Android tablet, which says it
+ * is not mobile but cannot load extensions) the page does not offer it.
  */
 export function helperInstallable(uaData) {
-  return Boolean(uaData && uaData.mobile === false && Array.isArray(uaData.brands)
+  return Boolean(uaData && uaData.mobile === false && uaData.platform !== "Android" && Array.isArray(uaData.brands)
     && uaData.brands.some((b) => b && b.brand === "Chromium"));
 }
 

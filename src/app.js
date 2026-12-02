@@ -1727,7 +1727,7 @@ function helperConnect() {
 // A page through the helper: its tab comes to the front, opened there the first time. Failing (no
 // answer, the helper gone), the words keep scrolling, nothing pops up and the screen stays as it was:
 // Text only's strip says Missed, with Open.
-function helperShow(script, si, li, url, fromUser) {
+function helperShow(script, si, li, url, fromUser, opens) {
   const link = script.sections[si].links[li];
   const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
   if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
@@ -1738,8 +1738,8 @@ function helperShow(script, si, li, url, fromUser) {
   }
   if (!fromUser && url === script.shownUrl) return;
   const n = ++helperSeq;
-  // Only a click (a link button, a Before recording run) may open a new main screen in the helper.
-  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(fromUser) }).then((reply) => {
+  // Only a click (a link button, a key 1 to 9) may open a new main screen in the helper.
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
     if (!scripts.current(script)) return;
     // Before recording's row for the page: a page whose tab could not be made or found says so (also
     // when a newer page went meanwhile, as its run moves on every few seconds), and is ready once shown.
@@ -2008,14 +2008,16 @@ function screenUrl(url) {
   } catch { return url; }
 }
 
-function showLink(si, li, fromUser) {
+// `opens`: with the helper, whether this may open a new main screen; a Before recording run's steps
+// pass false, as their window is already open and one closed meanwhile must stay closed.
+function showLink(si, li, fromUser, opens = fromUser) {
   if (!fromUser && prepRun) return; // Before recording is putting its pages on the main screen; it puts the reading line's back after
   const script = scripts.now;
   const s = script.sections[si];
   if (!s || !s.links[li]) return;
   const link = s.links[li];
   const url = screenUrl(link.url);
-  if (helper.linked) { helperShow(script, si, li, url, fromUser); return; } // no cut-off sites there: its tabs keep no link to this page
+  if (helper.linked) { helperShow(script, si, li, url, fromUser, opens); return; } // no cut-off sites there: its tabs keep no link to this page
   // During the first Connect's placement wait, a link button is the newest choice: nothing held
   // before it goes over it when the wait ends.
   if (placing && fromUser) placingHeld = { script, done: true };
@@ -2224,7 +2226,7 @@ function stepPrep() {
   const page = pagesHere().find((p) => prepState(p) === "wait");
   if (!page) { endPrep(); setStatus("All pages opened."); return; }
   script.prepared.set(page.url, "opening");
-  showLink(page.s, page.l, true);
+  showLink(page.s, page.l, true, false);
   drawPrep();
   run.timer = setTimeout(stepPrep, PREOPEN_MS);
 }
@@ -2242,7 +2244,7 @@ function endPrep() {
   if (scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
-    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, true); // the helper's tabs cannot be cut off
+    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, true, false); // the helper's tabs cannot be cut off
     else screenWaits();
   }
   if (prep.open) drawPrep();

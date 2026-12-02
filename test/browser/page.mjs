@@ -2862,6 +2862,27 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.match(await PW.locator('.prep-checks a[href="/helper/prompter-helper.zip"]').getAttribute("aria-label"), /^Get it\b/);
   const zip = await PW.evaluate(() => fetch("/helper/prompter-helper.zip").then(async (r) => [r.status, (await r.arrayBuffer()).byteLength]));
   assert.ok(zip[0] === 200 && zip[1] > 1000, `the helper's zip is served: ${zip}`);
+  {
+    // A browser that cannot take the helper (Firefox and Safari have no userAgentData; a phone or an
+    // Android tablet says so in it): no Helper row and no download. A helper that does say hello there
+    // (a stand-in hello in this tab) still shows its row, linked.
+    const noHelpCtx = await browser.newContext(DESKTOP);
+    await noHelpCtx.addInitScript(NO_SPEECH);
+    await noHelpCtx.addInitScript(() => { Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined }); });
+    const NH = await noHelpCtx.newPage();
+    watch(NH, "no helper row");
+    await NH.goto(await makeLink(PREP_SCRIPT, "lex", base));
+    await NH.locator(".section").first().waitFor();
+    await (await dock(NH, ".prep-btn")).click();
+    await NH.locator(".prep[open]").waitFor();
+    const rowsHere = () => NH.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent]));
+    assert.deepEqual(await rowsHere(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"]], "no Helper row where it cannot be installed");
+    assert.equal(await NH.locator('.prep-checks a[href="/helper/prompter-helper.zip"]').count(), 0, "and no download");
+    await NH.evaluate(() => window.postMessage({ "techies-prompter-helper": "helper", type: "here", version: "1.0.0" }, location.origin));
+    await NH.waitForFunction(() => [...document.querySelectorAll(".prep-checks li b")].some((b) => b.textContent === "Helper"), null, { timeout: 3000 });
+    assert.deepEqual((await rowsHere()).at(-1), ["Helper", "linked"], "once linked, its row shows");
+    await noHelpCtx.close();
+  }
   assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");
   assert.equal(await PW.evaluate(() => document.activeElement.className), "btn primary prep-go", "the main button has the focus");
   const prepLook = await PW.locator(".prep").evaluate((d) => {
