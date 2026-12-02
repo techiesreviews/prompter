@@ -16,11 +16,11 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **INTRO** — the opening section after PREP. It needs no number and is scene 00 when recording.
 
-**line** — one short spoken line on its own row. Lex calls the short lines he says out loud *cues* (see the next entry and the open question below). `code:` `say`.
+**line** — one short spoken line of the script. Lex calls the short lines he says out loud *cues* (see the next entry). `code:` `say`.
 
 **cue (Lex's word)** — a short speaking line, about five words, that reminds Lex what to say. *Not:* bullet, prompt, note. `code:` `say` lines; the `lex` preset limits them to `maxWords` 5. Careful: in the code and on screen, "cue" also means a camera cue or a Producer cue (below). Say which one.
 
-**main question** — the `QL:` line that opens a section in the `lex` preset. New drafts leave it out (the `default` preset makes it optional). *Not:* title, hook. `code:` `ql`, `requireQL`.
+**main question** — the `QL:` line that opens a section in the `lex` preset. The `lex` preset requires it; Lex's newer cue drafts use the `default` preset, where it is optional, and leave it out (his playbook, 2026-11-03). *Not:* title, hook. `code:` `ql`, `requireQL`.
 
 **transition** — two lines at a section's end: `Next: …` then `Now: …`. `code:` `next` and `now`.
 
@@ -30,7 +30,7 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **camera cue** — a reminder that starts with Face and moves CamFrame's camera: `[Face full]`, `[Face small, bottom right]` or `[Face: Scene name]`. *Not:* camera direction, face note. `code:` `faceCue`, `FACE_SPOTS`.
 
-**link** — a page the script opens on the main screen. Two kinds: a **top link**, a `- Label: url` line near the section's start (the first opens when the section starts, the others on keys 1 to 9), and an **inline link**, `[words](https://…)` inside a spoken line (opens when the reader reaches that line). *Not:* URL, hyperlink. `code:` `link`, `inline`, `spans`.
+**link** — a page the script opens on the main screen. Three placements: a **top link**, a `- Label: url` line near the section's start (the first opens when the section starts, the others on keys 1 to 9); a **link line**, the same line placed among the spoken lines (opens when the reader reaches it); and a **link in a line**, `[words](https://…)` inside a spoken line (opens at that line). *Not:* URL, hyperlink. `code:` `link` (all three), `inline` (a link line among the spoken lines), `inText` and `spans` (a link in a line).
 
 **gap** — a blank line; it starts a new paragraph. `---` is only a divider and is skipped. `code:` `gap`, `skip`.
 
@@ -88,7 +88,7 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **agent** — the person's own AI that talks to the Prompter through MCP. *Not:* bot, assistant, model. `code:` `agent`.
 
-**MCP** — the connection by which the agent reaches the Prompter. Buttons: **Wait for MCP**, **Copy MCP**, **Disconnect MCP**. The server is called "Prompter". `code:` `/mcp`, `src/mcp.mjs`.
+**MCP** — the connection by which the agent reaches the Prompter. Buttons: **Wait for MCP**, **Copy MCP**, **Disconnect MCP**. The server's title is "Prompter" (`code:` name `techies-prompter`). `code:` `/mcp`, `src/mcp.mjs`.
 
 **agent tools** — `get_format`, `check_script`, `make_prompter_link`, `show_script`, `get_open_script`, `push_suggestions`, `clear_suggestions`, and the prompt `write_prompter_script`. Names stay as written.
 
