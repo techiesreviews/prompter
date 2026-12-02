@@ -5,8 +5,8 @@ your script opens gets a tab of its own on the main screen. The Prompter brings 
 front at its line, so pages never load again (the Playground keeps its state), and scrolling back
 brings the earlier page back. Without it, the Prompter works as before: one window that swaps pages.
 
-It only works on the Prompter's own site (and its test copy). It does not read your pages, send anything anywhere, or keep
-anything after you close the browser.
+It only works on the Prompter's own site, its test copy and this computer (for testing). It does not
+read your pages, send anything anywhere, or keep anything after you close the browser.
 
 ## Install (Windows, Chrome or Edge, about 2 minutes)
 

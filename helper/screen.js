@@ -42,6 +42,7 @@ export function startHelper(chrome, now = () => Date.now()) {
   const load = async (tabId) => (await store.get(keyOf(tabId)))[keyOf(tabId)] || null;
   const save = (tabId, screen) => store.set({ [keyOf(tabId)]: screen });
   const tried = async (call) => { try { return await call(); } catch { return null; } };
+  const late = (m) => typeof m.until === "number" && now() > m.until; // the Prompter stopped waiting
 
   // The Prompter tab's main screen window, opened when there is none (or it was closed).
   async function screenFor(from, area) {
@@ -74,6 +75,7 @@ export function startHelper(chrome, now = () => Date.now()) {
       const url = pageAddress(m.url);
       if (!url) return { ok: false, error: "not a web page" };
       const screen = await screenFor(from, m.area);
+      if (late(m)) return { ok: false, error: "too late" }; // a new main screen took that long
       const { tabId, opened } = await front(screen, screen.tabs[url], url);
       screen.tabs[url] = tabId;
       await save(from.tabId, screen);
@@ -88,16 +90,16 @@ export function startHelper(chrome, now = () => Date.now()) {
     },
   };
 
-  // One ask at a time, so two quick asks never open two windows or two tabs for one page. An ask whose
+  // One ask at a time, so two quick asks never open two windows or two tabs for one page. A page whose
   // turn comes after the Prompter stopped waiting for it (`until`, the same computer's clock) is not
-  // carried out: the Prompter has said Missed, and the screen stays where it was.
+  // shown: the Prompter has said Missed, and the screen stays where it was. The waiting page still
+  // comes, late or not, as it only ever hides a page.
   let queue = Promise.resolve();
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
     const origin = sender.origin || (sender.url ? new URL(sender.url).origin : "");
     if (!sender.tab || sender.frameId !== 0 || !prompterSite(origin) || !m || !Object.hasOwn(asks, m.type)) return false;
     const from = { tabId: sender.tab.id, windowId: sender.tab.windowId };
-    const late = () => typeof m.until === "number" && now() > m.until;
-    const run = () => (late() ? Promise.resolve({ ok: false, error: "too late" }) : asks[m.type](from, m))
+    const run = () => (m.type !== "wait" && late(m) ? Promise.resolve({ ok: false, error: "too late" }) : asks[m.type](from, m))
       .then(reply, () => reply({ ok: false, error: "could not switch" }));
     queue = queue.then(run, run);
     return true; // answers later

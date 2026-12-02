@@ -1,7 +1,7 @@
 // The Techies Prompter helper, in the Prompter's own tab (manifest.json limits it to the Prompter's
 // sites). It passes the page's asks to the helper's background (background.js) and its answers back,
-// through window.postMessage in this tab only. Only the ask's type, the page address, the screen area
-// and until when the page waits for the answer go on; nothing else the page holds. The tag matches HELPER_TAG in the Prompter's src/helper.mjs.
+// through window.postMessage in this tab only. Only the ask's type, the page address, the screen
+// area and until when the page waits for the answer go on; nothing else the page holds. The tag matches HELPER_TAG in the Prompter's src/helper.mjs.
 (() => {
   const TAG = "techies-prompter-helper";
   const say = (message) => window.postMessage({ ...message, [TAG]: "helper" }, location.origin);
