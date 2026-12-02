@@ -2,6 +2,8 @@
 
 Public teleprompter at https://prompter.techies.tools plus an open, stateless MCP endpoint at `/mcp`. Owner: Lex (non-technical; explain in plain words).
 
+What things are called: `docs/words.md`. Use those words in screens, docs and messages to Lex; in code keep the `code:` name the list gives where there is one, and use the list's word for new names. Add a word there when a step brings in a new thing a person sees.
+
 ## Rules
 
 - Agent Kit (the shared kit, `scripts/agents/kit`) for all coding: `kit doctor` first, `kit unit` on every change, `kit specs` (browser checks) and `kit size` for page changes. This project's notes on the kit (its commands, release steps): `docs/agents/kitchen-extras.md`. Delegated work must carry this requirement.
