@@ -105,6 +105,38 @@ test("make_prompter_link returns a #s= link that decodes to the script", async (
   assert.ok(warn.structuredContent.warnings >= 1);
 });
 
+test("TOOLS-499: make_prompter_link and show_script take the video's title, which names the takes' folder", async () => {
+  const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "  Black Friday hosting stack  " });
+  assert.equal(r.isError, undefined);
+  assert.equal(readHash(new URL(r.structuredContent.link).hash).name, "Black Friday hosting stack", "the link carries the title as its name (&n=)");
+  assert.equal(readHash(new URL((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "" })).structuredContent.link).hash).name, "", "an empty title: no name");
+  const long = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "x".repeat(200) });
+  assert.equal(readHash(new URL(long.structuredContent.link).hash).name.length, 80, "cut to the longest name a link carries");
+  for (const bad of [12, ["a"], { a: 1 }]) {
+    const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: bad });
+    assert.equal(refused.isError, true, JSON.stringify(bad));
+    assert.match(refused.content[0].text, /"title" must be the video's title/);
+  }
+  const { result } = await rpc("tools/list");
+  const tool = result.tools.find((t) => t.name === "make_prompter_link");
+  assert.equal(tool.inputSchema.properties.title.type, "string");
+  assert.match(tool.inputSchema.properties.title.description, /folder/);
+  assert.deepEqual(tool.inputSchema.required, ["markdown"], "title is optional");
+  const listed = await live("tools/list");
+  const show = listed.body.result.tools.find((t) => t.name === "show_script");
+  assert.equal(show.inputSchema.properties.title.type, "string", "show_script lists the optional title");
+  assert.match(show.description, /title/);
+  const relay = fakeRelay();
+  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: " Black Friday hosting stack " }, { relay });
+  assert.deepEqual(relay.ops.find((o) => o.op === "call").args, { markdown: EXAMPLE_SCRIPT, preset: "default", title: "Black Friday hosting stack" }, "the tab gets the title");
+  const plain = fakeRelay();
+  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: "  " }, { relay: plain });
+  assert.equal("title" in plain.ops.find((o) => o.op === "call").args, false, "no title given, none sent to the tab");
+  const refused = fakeRelay();
+  assert.equal((await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: 5 }, { relay: refused })).body.result.isError, true);
+  assert.equal(refused.ops.some((o) => o.op === "call"), false, "a bad title never reaches the tab");
+});
+
 test("make_prompter_link can put the script's save date in the link", async () => {
   const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: "lex", saved: "2026-11-10" });
   assert.equal(r.isError, undefined);

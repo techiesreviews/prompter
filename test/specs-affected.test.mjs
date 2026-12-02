@@ -13,11 +13,11 @@ const reached = (file) => suitesFor(suites, [file]).toSorted();
 
 test("each change runs the browser suites it can reach, and docs run none", () => {
   assert.deepEqual(reached("src/ui/range-field.css"), ["page", "range-field"], "the slider is on the page too");
-  assert.deepEqual(reached("src/page.html"), ["best-mark", "hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
-  assert.deepEqual(reached("src/app.js"), ["best-mark", "hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
-  assert.deepEqual(reached("src/core.mjs"), ["best-mark", "hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"], "take names come from the section titles core reads");
-  assert.deepEqual(reached("src/settings.mjs"), ["best-mark", "hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
-  assert.deepEqual(reached("src/reading-line.mjs"), ["hand-scroll", "page", "paragraphs", "record-light"], "the record light shows the scene at the reading line");
+  assert.deepEqual(reached("src/page.html"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
+  assert.deepEqual(reached("src/app.js"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
+  assert.deepEqual(reached("src/core.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"], "take names come from the section titles core reads");
+  assert.deepEqual(reached("src/settings.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
+  assert.deepEqual(reached("src/reading-line.mjs"), ["hand-scroll", "helper", "page", "paragraphs", "record-light"], "the record light shows the scene at the reading line");
   for (const file of ["src/next-up.mjs", "src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/worker.mjs", "src/mcp.mjs", "src/relay.mjs"]) {
     assert.ok(reached(file).includes("record-light"), `${file}: the record light suite checks Text only's card and the Producer's cue beside the light`);
   }
@@ -27,17 +27,20 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/best-mark.mjs"), ["best-mark"]);
   assert.deepEqual(reached("src/open-script.mjs"), ["page"]);
   assert.deepEqual(reached("fonts/inter-latin.woff2"), ["hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
-  assert.deepEqual(reached("scripts/build.mjs"), ["best-mark", "hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
+  assert.deepEqual(reached("scripts/build.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
   assert.deepEqual(reached("wrangler.jsonc"), ["page", "record-light"], "the record light suite runs the Worker for the cue box");
   assert.deepEqual(reached("test/browser/page.mjs"), ["hand-scroll", "page", "record-light"], "the record light and hand scroll suites take their speech stand-in from the page suite");
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("record-light"), `${file}: the record light suite checks R while Follow my voice is on`);
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("hand-scroll"), `${file}: the hand scroll suite checks Follow my voice after a scroll by hand`);
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);
+  assert.deepEqual(reached("test/browser/helper.mjs"), ["helper"]);
+  assert.deepEqual(reached("helper/screen.js"), ["helper", "page"], "the page suite downloads the helper's zip");
+  for (const file of ["src/helper.mjs", "src/main-screen.mjs", "src/next-up.mjs"]) assert.ok(reached(file).includes("helper"), `${file}: the helper suite switches tabs and checks Text only's Missed`);
   assert.deepEqual(reached("test/browser/paragraphs.mjs"), ["paragraphs"]);
   assert.deepEqual(reached("test/browser/range-field.mjs"), ["range-field"]);
   assert.deepEqual(reached("test/browser/reading-wrap.mjs"), ["reading-wrap"]);
-  assert.deepEqual(reached("scripts/agents/prompter-kit.mjs"), ["best-mark", "hand-scroll", "page", "paragraphs", "range-field", "reading-wrap", "record-light"], "the runner reaches every suite");
-  assert.deepEqual(reached("scripts/agents/specs-affected.mjs"), ["best-mark", "hand-scroll", "page", "paragraphs", "range-field", "reading-wrap", "record-light"]);
+  assert.deepEqual(reached("scripts/agents/prompter-kit.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "range-field", "reading-wrap", "record-light"], "the runner reaches every suite");
+  assert.deepEqual(reached("scripts/agents/specs-affected.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "range-field", "reading-wrap", "record-light"]);
   for (const doc of ["src/ui/README.md", "docs/agents/kitchen-extras.md", "README.md"]) assert.deepEqual(reached(doc), [], doc);
   assert.deepEqual(suitesFor(["new-suite"], ["src/app.js"]), ["new-suite"], "a suite not named is reached by src/");
 });

@@ -108,6 +108,21 @@ const scripts = openScripts({ clock: window });
 let notKept = null; // the title of the last script opened when it could not be kept on this device ("" if none), else null
 let preset = prefs.read("preset");
 let mainWin = null;
+// The browser helper (TOOLS-491 step 3, src/helper.mjs): when the small extension is installed in this
+// browser, it keeps the main screen window, with a real tab per page that the Prompter brings to the
+// front at its line, so a page opened once (the Playground) never loads again. Without it, nothing here
+// changes: one window that loads each page in turn (mainWin above). It says it is here at load.
+let helperScreen = false; // the helper's main screen window is open
+let helperOpening = false; // Connect waits for the placement answer and the helper's window
+let helperSeq = 0; // only the newest ask's answer changes what shows
+const helper = helperLink({
+  post: (m) => window.postMessage(m, "/"), // this tab only
+  clock: window,
+  onChange: () => { setConnected(connectBtn.dataset.on); if (prep.open) drawPrep(); }, // the button's title names the helper
+  onScreen: () => helperGone(),
+});
+window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
+helper.hello();
 let hintShown = false;
 let hintTimer = 0;
 let clockStart = 0;
@@ -156,13 +171,15 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   const fromStart = isEmpty() || scripts.now.pushOwed;
   // The same script opened again with no file name (the agent's fixed version, a paste, also from the start
   // screen or after another script): it keeps the name it had, so its takes' folder and its takes stay. Known
-  // from the script open now, the name kept with its takes, or the last script this browser kept.
+  // from the script open now, the name kept with its takes, or the last script this browser kept. A file name
+  // that names no video (prompter.md, videoName) counts as none, so it never replaces the title its agent gave.
   const video = videoKey(parsed.map((s) => s.title));
-  const lastText = name ? "" : store.get(LAST_KEY);
-  const known = name ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
+  const given = videoName(name);
+  const lastText = given ? "" : store.get(LAST_KEY);
+  const known = given ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: scriptName(name || known) });
+  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
@@ -171,7 +188,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     store.del(LAST_SAVED_KEY);
     store.del(STORED.lastName);
     const kept = store.set(LAST_KEY, text);
-    notKept = kept ? null : rememberedTitle(text);
+    notKept = kept ? null : firstPart(text); // named as Continue names a remembered script
     if (kept) {
       store.set(LAST_SAVED_KEY, script.saved || "");
       if (script.name) store.set(STORED.lastName, script.name); // the takes' folder stays the same on Continue
@@ -204,16 +221,12 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   return true;
 }
 
+// The demo's takes save in their own folder (TOOLS-499), never beside a real video's.
+const DEMO_NAME = "Prompter demo";
+
 function openDemo() {
   if (location.hash !== "#demo") history[isEmpty() ? "pushState" : "replaceState"](null, "", "#demo");
-  return openScript(DEMO_SCRIPT, { fromLink: true, remember: false });
-}
-
-// A remembered script is named by its first section after PREP and INTRO
-// (which most scripts start with), so the reader knows which one it is.
-function rememberedTitle(text) {
-  const parsed = text ? parse(text) : [];
-  return (parsed.find((s) => !/^(PREP|INTRO)$/i.test(s.title)) || parsed[0])?.title || "";
+  return openScript(DEMO_SCRIPT, { fromLink: true, remember: false, name: DEMO_NAME });
 }
 
 /** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
@@ -233,7 +246,7 @@ function showStart() {
   hideHint();
   setStatus("");
   if (location.hash) history.replaceState(null, "", plainAddress());
-  const title = rememberedTitle(store.get(LAST_KEY));
+  const title = firstPart(store.get(LAST_KEY)); // a remembered script is named by its first part
   const saved = savedDate(store.get(LAST_SAVED_KEY));
   continueBtn.hidden = !title;
   continueTitle.textContent = `Continue: ${title}`;
@@ -711,7 +724,8 @@ const liveLink = relayLink({
       if (!found) return { error: "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**" };
       preset = prefs.save("preset", args.preset);
       showAlert("");
-      await openScript(text, { label: `Opened from ${agentName(liveLink.info?.name)}`, saved: args.saved });
+      // The video's title (TOOLS-499) names its takes' folder, as a file's name would.
+      await openScript(text, { label: `Opened from ${agentName(liveLink.info?.name)}`, saved: args.saved, name: typeof args.title === "string" ? args.title : "" });
       return { result: { opened: true, sections: found } }; // this script's, even if another opened while it was packed
     },
     push_suggestions(args) {
@@ -1089,9 +1103,10 @@ function sceneHere() {
   return s ? sceneOf(s.title) : null;
 }
 const videoHere = () => videoKey(scripts.now.sections.map((s) => s.title));
-// The takes' top folder (TOOLS-499): the script's # Title, else the name of the file it came from, else
-// `scenes`. Take numbers, the picked take and the best one are kept per project and scene (folderKey).
-const projectHere = () => projectOf(scriptTitle(scripts.now.text) || scripts.now.name);
+// The takes' top folder (TOOLS-499): the script's # Title, else its name (the file it came from, or the
+// title its agent gave), else its first part (recordingName); `scenes` only with no script. Take numbers,
+// the picked take and the best one are kept per project and scene (folderKey).
+const projectHere = () => projectOf(recordingName(scripts.now.text, scripts.now.name));
 const folderHere = (scene) => folderKey(projectHere(), scene.base);
 
 function drawRecord() {
@@ -1111,6 +1126,8 @@ function drawRecord() {
   // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
   if (was !== state) {
+    if (state === "on") askObsDir();
+    if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
     if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
       obsTold = state;
@@ -1399,6 +1416,7 @@ const canMark = typeof window.showDirectoryPicker === "function" && typeof FileS
 let markHandle = null; // the folder picked (kept across visits)
 let markDir = null; // the same, once the browser lets this visit use it
 let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
+let markLast = null; // { file, project }: the file last given the 0- this visit, shown in Settings as the sign it worked
 let markQueue = Promise.resolve(); // one rename after another
 let markTimer = 0;
 const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
@@ -1420,21 +1438,38 @@ function markStore(mode, work) {
 const markSaved = () => markStore("readonly", (s) => s.get(MARK_KEY)).catch(() => null);
 const markKeep = (handle) => markStore("readwrite", (s) => (handle ? s.put(handle, MARK_KEY) : s.delete(MARK_KEY))).catch(() => null);
 
+// The folder OBS records to (GetRecordDirectory), asked each time the link connects and Settings opens;
+// null when not known (also once the link is off). Only the latest ask's answer counts.
+let obsDir = null;
+let obsDirAsk = 0;
+async function askObsDir() {
+  const ask = ++obsDirAsk;
+  const dir = await obs.recordDir();
+  if (ask !== obsDirAsk || obs.state !== "on" || dir === obsDir) return;
+  obsDir = dir;
+  drawMark();
+}
+
 function drawMark() {
   markRow.hidden = !obs.on;
   if (!obs.on) return;
   const project = projectHere();
-  const titled = project !== NO_PROJECT || isEmpty();
-  markFolderEl.innerHTML = `Takes save to <b>${esc(project)}/</b>${titled ? "" : " (add a # title line to name it)"}.`;
+  // Named after its first part (TOOLS-499) when it has no # title, no file name and no title from its agent.
+  const unnamed = !isEmpty() && !scriptTitle(scripts.now.text) && !videoName(scripts.now.name);
+  const place = obsDir ? takesPlace(obsDir, project) : `${project}/`;
+  markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>${unnamed ? " (named after its first part; add a # title line to rename it)" : ""}.`;
   const on = prefs.read("bestMark");
   markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); input.disabled = !canMark; });
+  // OBS's own folder, named so the right one is picked (TOOLS-500: picking the project's or a scene's folder finds no takes).
+  const obsFolder = obsDir ? ` (“${esc(obsDir)}”)` : "";
   let says = "";
   let fix = "";
   if (!canMark) says = "The 0- mark needs Chrome or Edge on a computer.";
   else if (on && markTrouble === "ask") { says = `<b>0- mark off:</b> allow “${esc(markHandle?.name || "")}” again.`; fix = "Allow folder"; }
-  else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to.`; fix = "Pick folder"; }
-  else if (on && markTrouble) { says = "<b>0- mark off:</b> no folder. Pick the folder OBS records to."; fix = "Pick folder"; }
-  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.`;
+  else if (on && markDir && wrongFolder(obsDir, markDir.name)) { says = `<b>Check the folder:</b> OBS records to “${esc(obsDir)}”, not “${esc(markDir.name)}”. Pick “${esc(dirName(obsDir))}”.`; fix = "Pick folder"; }
+  else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
+  else if (on && markTrouble) { says = `<b>0- mark off:</b> no folder. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
+  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.${markLast?.project === project ? ` Last renamed: <b>${esc(markLast.file)}</b>.` : ""}`;
   markSays.innerHTML = says;
   markFix.hidden = !fix;
   markFix.textContent = fix;
@@ -1482,7 +1517,13 @@ function markScene(project, scene) {
       if (!folder) { markAgain.delete(folderKey(project, scene)); return; } // no scene folder: nothing to mark
       for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
         if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
-        try { await (await folder.getFileHandle(move.from)).move(move.to); } catch (error) {
+        try {
+          await (await folder.getFileHandle(move.from)).move(move.to);
+          // Settings names the file just marked, and never one that has lost the mark since.
+          if (move.to.startsWith(BEST_MARK)) markLast = { file: move.to, project };
+          else if (markLast?.file === move.from && markLast.project === project) markLast = null;
+          drawMark();
+        } catch (error) {
           if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
           failed = true; // a file still open (a player, OBS): tried again later
         }
@@ -1543,6 +1584,7 @@ function markUsable(handle) {
   markHandle = handle;
   markDir = handle;
   markTrouble = "";
+  markLast = null;
   drawMark();
   markAll();
 }
@@ -1570,6 +1612,7 @@ function markOff() {
   prefs.save("bestMark", false);
   markHandle = markDir = null;
   markTrouble = "";
+  markLast = null;
   settling.clear();
   markAgain.clear();
   clearTimeout(markTimer);
@@ -1623,7 +1666,7 @@ function setObsPassword(value) {
   obs.turn(true, value);
 }
 
-function connected() { return mainWin && !mainWin.closed; }
+function connected() { return helper.linked ? helperScreen : mainWin && !mainWin.closed; }
 
 // The main screen's button in Settings: orange while connected, an orange dashed screen once its
 // window is gone (closed, or cut off by its page: "cut"); the Settings button shows a dot then.
@@ -1633,8 +1676,103 @@ function setConnected(on) {
   connectBtn.dataset.on = String(on);
   const name = SCREEN_SAYS[on];
   connectBtn.setAttribute("aria-label", name);
-  connectBtn.title = on === "cut" ? name + SCREEN_CUT_HELP : name;
+  connectBtn.title = on === "cut" ? name + SCREEN_CUT_HELP : helper.linked ? `${name}. Through the browser helper: each page gets a tab of its own there, brought to the front at its line.` : name;
   updateSettingsBtn();
+}
+
+// The helper's main screen window was closed by hand: the button says Connect again, and pages that
+// come by themselves say Missed until it is connected (nothing opens by itself, as before a first Connect).
+// Its tabs closed with it, so Before recording offers to open every page again.
+function helperGone() {
+  helperScreen = false;
+  helperSeq++;
+  scripts.now.shownUrl = "";
+  scripts.now.prepared.clear();
+  setConnected(false);
+  markShown();
+  drawNext();
+  if (prep.open) drawPrep();
+  setStatus("The main screen was closed.");
+}
+
+// Connect with the helper: the window placement ask comes first (from this click, as without the
+// helper), then the helper opens its window, on the other screen when allowed, and the page at the
+// reading line goes there.
+function helperConnect() {
+  if (helperOpening) return;
+  const asking = !screenArea() && !screensAnswered && Boolean(window.getScreenDetails);
+  const answer = asking ? askScreens() : null;
+  helperOpening = true;
+  setStatus("");
+  hideHint();
+  Promise.race([answer, new Promise((done) => setTimeout(done, asking ? SCREENS_WAIT_MS : 0))])
+    .then(() => helper.ask(HELPER_ASKS.open, { area: screenArea() }))
+    .then((reply) => {
+      helperOpening = false;
+      if (!reply.ok) {
+        helperScreen = false;
+        setConnected(false);
+        setStatus("The browser helper could not open the main screen. Reload the Prompter and try again.");
+        return;
+      }
+      helperScreen = true;
+      setConnected(true);
+      setStatus("Main screen connected.");
+      const at = scripts.now.anchor;
+      if (at && scripts.now.sections[at.s]?.links[at.l]) showLink(at.s, at.l, false);
+      drawNext();
+    });
+}
+
+// A page through the helper: its tab comes to the front, opened there the first time. Failing (no
+// answer, the helper gone), the words keep scrolling, nothing pops up and the screen stays as it was:
+// Text only's strip says Missed, with Open.
+function helperShow(script, si, li, url, fromUser, opens) {
+  const link = script.sections[si].links[li];
+  const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
+  if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
+  if (!fromUser && !helperScreen) {
+    if (connectBtn.dataset.on === "false") showHint(link.label);
+    missed();
+    return;
+  }
+  if (!fromUser && url === script.shownUrl) return;
+  const n = ++helperSeq;
+  // Only a click (a link button, a key 1 to 9, Missed's Open) may open a new main screen in the helper.
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
+    if (!scripts.current(script)) return;
+    // Before recording's row for the page: a page whose tab could not be made or found says so (also
+    // when a newer page went meanwhile, as its run moves on every few seconds), and is ready once shown.
+    const said = script.prepared.get(url);
+    const now = !reply.ok && (said === "opening" || said === "ready") ? "failed" : reply.ok && said === "failed" ? "ready" : said;
+    if (now !== said) { script.prepared.set(url, now); if (prep.open) drawPrep(); }
+    if (n !== helperSeq) return;
+    if (!reply.ok) {
+      // What the main screen shows is not known for sure now, so the next page is always sent, also
+      // the one it showed before (scrolled back to).
+      script.shownUrl = "";
+      markShown();
+      missed();
+      setStatus(`Not shown on the main screen: ${link.label}. Its link button tries again.`);
+      return;
+    }
+    if (!helperScreen) { helperScreen = true; setConnected(true); } // a link button opens the main screen too
+    script.shownUrl = url;
+    script.missedKey = "";
+    script.ownUrl = "";
+    markShown();
+    drawNext();
+    setStatus(`On main screen: ${link.label}`);
+  });
+}
+
+// No page above the reading line yet: the helper brings its own waiting page to the front.
+function helperWaits() {
+  helperSeq++;
+  scripts.now.shownUrl = "";
+  markShown();
+  drawNext();
+  helper.ask(HELPER_ASKS.wait, { area: screenArea() });
 }
 
 // A page can cut the main screen off as it loads (Cross-Origin-Opener-Policy: same-origin, as the
@@ -1777,6 +1915,7 @@ function updateSettingsBtn() {
 }
 
 function connect() {
+  if (helper.linked) { helperConnect(); return; }
   if (connectBtn.dataset.on === "true" && !connected()) screenGone(); // before the watch saw it
   const placed = Boolean(screenArea());
   // Only while the ask has no answer yet: answered with no second screen, or refused, a Connect opens
@@ -1869,13 +2008,16 @@ function screenUrl(url) {
   } catch { return url; }
 }
 
-function showLink(si, li, fromUser) {
+// `opens`: with the helper, whether this may open a new main screen; a Before recording run's steps
+// pass false, as their window is already open and one closed meanwhile must stay closed.
+function showLink(si, li, fromUser, opens = fromUser) {
   if (!fromUser && prepRun) return; // Before recording is putting its pages on the main screen; it puts the reading line's back after
   const script = scripts.now;
   const s = script.sections[si];
   if (!s || !s.links[li]) return;
   const link = s.links[li];
   const url = screenUrl(link.url);
+  if (helper.linked) { helperShow(script, si, li, url, fromUser, opens); return; } // no cut-off sites there: its tabs keep no link to this page
   // During the first Connect's placement wait, a link button is the newest choice: nothing held
   // before it goes over it when the wait ends.
   if (placing && fromUser) placingHeld = { script, done: true };
@@ -2000,12 +2142,13 @@ function dropPrep() {
 let prepBlocked = false; // the browser blocked the main screen this list asked for
 let prepWatch = 0;
 let prepDrawn = "";
-const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened" };
+const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened", failed: "didn’t open" };
+const PREP_LEFT = ["wait", "opening", "failed"]; // still to open: a page that didn’t open is tried again by the next run
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
   if (said === "ready" || said === "opened") return said;
-  if (cutsLink(scripts.now.sections[page.s].links[page.l])) return "own";
+  if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
 // The links checked beside the pages, in words: [their name, state ("on" when ready, green), words].
@@ -2015,15 +2158,22 @@ function prepChecked() {
     : [camframe.state, { looking: "looking", reconnecting: "reconnecting", lost: "not found" }[camframe.state] || camframe.state];
   const rec = !obs.on ? ["off", "off"] : obs.state === "on" ? ["on", "connected"]
     : [obs.state, { connecting: "connecting", reconnecting: "reconnecting", lost: "not found", password: "password needed", wrong: "password wrong" }[obs.state] || obs.state];
-  return [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
+  // The browser helper (TOOLS-491 step 3): "Helper linked" when it is installed in this browser; its
+  // row shows only where it can be installed (Chrome or Edge on a computer) or is already linked.
+  const help = helper.linked ? ["on", "linked"] : ["off", "not installed"];
+  const rows = [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
+  return helper.linked || helperInstallable(navigator.userAgentData) ? [...rows, ["Helper", ...help]] : rows;
 }
+// Without the helper, its row offers the download (the steps are in its title and in docs/helper.md).
+const HELPER_GET = `<a class="btn prep-get" href="${HELPER_ZIP}" download title="Download the browser helper. Unzip it, open chrome://extensions or edge://extensions, turn on Developer mode, choose Load unpacked and pick the prompter-helper folder, then reload the Prompter." aria-label="Get it: the browser helper">Get it</a>`;
 function drawPrep() {
   const pages = pagesHere();
   const states = pages.map(prepState);
   const rows = pages.map((p, i) => `<li data-state="${states[i]}"><span class="prep-what"><b>${esc(p.label)}</b><span class="prep-where">${esc(p.where)}${p.count > 1 ? ` · shown ${p.count} times` : ""}</span></span><span class="prep-st">${PREP_SAYS[states[i]]}</span>${
     states[i] === "own" ? `<button class="btn prep-open" type="button" data-i="${i}" aria-label="Open ${esc(p.label)} in its own window">Open</button>` : ""}</li>`).join("");
-  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span></li>`).join("");
-  const left = states.filter((st) => st === "wait" || st === "opening").length;
+  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span>${
+    name === "Helper" && !helper.linked && /^https?:$/.test(location.protocol) ? HELPER_GET : ""}</li>`).join("");
+  const left = states.filter((st) => PREP_LEFT.includes(st)).length;
   const pagesWord = left === 1 ? "the page" : `the ${left} pages`;
   const go = prepRun ? "Stop" : !left ? "Done" : connected() ? `Open ${pagesWord}` : `Connect main screen and open ${pagesWord}`;
   const html = rows + checks + go;
@@ -2051,13 +2201,15 @@ function openPrep() {
 }
 function pressPrepGo() {
   if (prepRun) { endPrep(); return; }
-  const left = pagesHere().filter((p) => ["wait", "opening"].includes(prepState(p)));
+  const left = pagesHere().filter((p) => PREP_LEFT.includes(prepState(p)));
   if (!left.length) { prep.close(); return; }
+  // A page that didn’t open is not open again, so this run tries it once more (and only once).
+  for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
   // Running before Connect, so the new main screen does not load the reading line's page first.
   prepRun = { script: scripts.now, timer: 0 };
   if (!connected()) {
     connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
-    prepBlocked = !connected();
+    prepBlocked = !connected() && !helperOpening; // the helper's window opens a moment later
     if (prepBlocked) { prepRun = null; drawPrep(); return; } // the row says so; the alert behind the list stays for after
   }
   stepPrep();
@@ -2067,14 +2219,14 @@ function stepPrep() {
   const run = prepRun;
   if (!run) return;
   if (!scripts.current(run.script)) { prepRun = null; return; }
-  if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
+  if (placing || helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move or open its window
   if (!connected()) { endPrep(); return; } // closed or cut off: what is left stays not open
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
   const page = pagesHere().find((p) => prepState(p) === "wait");
   if (!page) { endPrep(); setStatus("All pages opened."); return; }
   script.prepared.set(page.url, "opening");
-  showLink(page.s, page.l, true);
+  showLink(page.s, page.l, true, false);
   drawPrep();
   run.timer = setTimeout(stepPrep, PREOPEN_MS);
 }
@@ -2092,7 +2244,7 @@ function endPrep() {
   if (scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
-    if (link && !cutsLink(link)) showLink(at.s, at.l, true);
+    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, true, false); // the helper's tabs cannot be cut off
     else screenWaits();
   }
   if (prep.open) drawPrep();
@@ -2100,6 +2252,7 @@ function endPrep() {
 // No page above the reading line yet: the main screen shows its own waiting page again.
 const LOOK_MS = 100; // how often it looks whether the blank page has come, for up to 5 s
 function screenWaits() {
+  if (helper.linked) { helperWaits(); return; }
   const win = mainWin;
   try { win.location.href = "about:blank"; } catch { return; }
   scripts.now.shownUrl = "";
@@ -3071,6 +3224,7 @@ recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter"
 $("#settings").addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
+  if (obs.state === "on") askObsDir(); // OBS's folder may have changed in OBS meanwhile
   showWidth(); // a backstop: where a step sits may have changed while Settings was shut
 });
 main.addEventListener("click", (e) => {

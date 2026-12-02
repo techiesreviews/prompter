@@ -467,6 +467,35 @@ export function scriptTitle(md) {
 }
 
 /**
+ * The script's first part: its first section after PREP and INTRO (which most scripts start with), else
+ * its first ("" with none). The start screen's Continue names a script by it.
+ */
+export function firstPart(md) {
+  const parsed = md ? parse(md) : [];
+  return (parsed.find((s) => !/^(PREP|INTRO)$/i.test(s.title)) || parsed[0])?.title || "";
+}
+
+/**
+ * A script's name as a video's name: its name (scriptName), but "" for a file name that names no video, as
+ * Lex's script files are all called prompter.md (TOOLS-499), so their takes never share one folder.
+ */
+export function videoName(name) {
+  const named = scriptName(name);
+  return /^(prompter|script|untitled)$/i.test(named) ? "" : named;
+}
+
+/**
+ * What a script's takes' folder is named after (TOOLS-499): its `# Title` line, else its name (the file it
+ * was opened from, or the title the agent gave; videoName), else its first part, as the start screen names
+ * it, without the part's number ("Q1 · WHAT IT DOES" → "WHAT IT DOES", never "3.5 REASONS" → "5 REASONS").
+ * "" only with no script (the folder `scenes`).
+ */
+export function recordingName(md, name = "") {
+  const part = firstPart(md);
+  return scriptTitle(md) || videoName(name) || part.replace(/^\s*[a-z]?\d{1,3}\s*(?:[·:)–—-]|\.(?=\s))\s*(?=\S)/i, "") || part;
+}
+
+/**
  * Parse a script into sections. Each section has title, time, line, links,
  * items (everything but links, with gaps) and entries (all non-gap lines in
  * order, links included). Lines are 1-based in the original text.

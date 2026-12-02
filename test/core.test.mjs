@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, classify, scriptTitle, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
+import { check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
 
 // The parser from the original single-file prompter, kept to prove compatibility.
 function legacyParse(md) {
@@ -479,4 +479,37 @@ test("a script's title is its # line above the first section", () => {
   assert.equal(scriptTitle(""), "");
   assert.equal(scriptTitle(null), "");
   assert.equal(scriptTitle("# Old\n<!--SCRIPT-START-->\n# New\n### A"), "New", "the script between the markers");
+});
+
+test("a script's first part is its first section after PREP and INTRO, else its first", () => {
+  assert.equal(firstPart("### **PREP**\nMic.\n### **INTRO · 00:00**\nHi.\n### **WELCOME TO MY DESK · 00:30**\nHello."), "WELCOME TO MY DESK");
+  assert.equal(firstPart("### **PREP**\nMic.\n### **INTRO**\nHi."), "PREP", "only PREP and INTRO: the first");
+  assert.equal(firstPart(""), "");
+  assert.equal(firstPart(null), "");
+});
+
+test("TOOLS-499: a script's takes are named after its # title, else its name, else its first part", () => {
+  const untitled = "### **PREP**\nMic.\n### **WELCOME TO MY DESK · 00:00**\nHello.";
+  assert.equal(recordingName(`# Black Friday hosting stack\n\n${untitled}`, "prompter"), "Black Friday hosting stack", "the # title line first");
+  assert.equal(recordingName(untitled, "  Black Friday hosting stack  "), "Black Friday hosting stack", "then its name: the file it came from or the title the agent gave");
+  assert.equal(recordingName(untitled), "WELCOME TO MY DESK", "then the name the start screen's Continue shows, never `scenes` while a script is open");
+  assert.equal(recordingName(untitled, "   "), "WELCOME TO MY DESK");
+  assert.equal(recordingName("### **INTRO**\nHi.\n### **Q1 · WHAT DOES IT DO ALL DAY? · 00:45**\nIt runs."), "WHAT DOES IT DO ALL DAY?", "without the part's number");
+  assert.equal(recordingName("### **1 · FIRST PART**\nHi."), "FIRST PART");
+  assert.equal(recordingName("### **2026**\nHi."), "2026", "a part that is only a number keeps it");
+  assert.equal(recordingName("### **3.5 REASONS**\nHi."), "3.5 REASONS", "a decimal number is part of the title");
+  assert.equal(recordingName("### **1. FIRST PART**\nHi."), "FIRST PART");
+  // Lex's script files are all called prompter.md: that file name names no video, so it never shares a folder.
+  assert.equal(recordingName(untitled, "prompter"), "WELCOME TO MY DESK", "a file called prompter.md names no video");
+  assert.equal(recordingName(untitled, "Prompter"), "WELCOME TO MY DESK");
+  assert.equal(recordingName(untitled, "prompter-black-friday"), "prompter-black-friday", "a name that only starts with it does");
+  assert.equal(recordingName(""), "", "no script: no name (the folder `scenes`)");
+});
+
+test("TOOLS-499: a file name that names no video is no video's name", () => {
+  assert.equal(videoName("prompter"), "");
+  assert.equal(videoName(" Script "), "");
+  assert.equal(videoName("untitled"), "");
+  assert.equal(videoName("  Black Friday  "), "Black Friday");
+  assert.equal(videoName(""), "");
 });

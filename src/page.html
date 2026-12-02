@@ -688,7 +688,7 @@
   .prep-st { font: 500 13px/1.2 var(--font-mono); color: var(--muted); white-space: nowrap; }
   .prep-list li[data-state="opening"] .prep-st { color: var(--text); }
   .prep-list li:is([data-state="ready"], [data-state="opened"], [data-state="on"]) .prep-st { color: var(--ok); }
-  .prep-open { padding: 6px 12px; font-size: 14px; }
+  :is(.prep-open, .prep-get) { padding: 6px 12px; font-size: 14px; }
   .prep .dialog-actions { margin-block-start: 18px; }
   .obs-pass { display: grid; gap: 6px; margin-block-start: 16px; }
   .obs-pass[hidden] { display: none; }
@@ -697,7 +697,7 @@
   .obs-pass input::placeholder { color: var(--muted); opacity: 1; }
   /* The 0- mark (TOOLS-500): where the takes go, and whether the best take's files get 0- in front. */
   .obs-mark[hidden] { display: none; }
-  .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
+  .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .obs-mark-note b { color: var(--text); font-weight: 600; }
   .obs-mark-says:not(:empty)::before { content: " "; }
   .obs-mark-fix { margin-block-start: 8px; padding: 8px 14px; font-size: 14px; }

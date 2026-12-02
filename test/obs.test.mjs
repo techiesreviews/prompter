@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
-  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT,
+  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT, dirName, takesPlace, wrongFolder,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -2363,4 +2363,33 @@ test("the link reads OBS's auto remux setting for the 0- mark; null while OBS is
   obs.answer = null;
   l.turn(false);
   assert.equal(await l.remux(), null, "the link off: not known, and nothing sent");
+});
+
+test("TOOLS-500: the link reads the folder OBS records to; null while OBS is out of reach or will not say", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  assert.equal(await l.recordDir(), "D:\\Stream");
+  obs.answer = (type) => (type === "GetRecordDirectory" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.recordDir(), null, "refused: not known");
+  obs.answer = null;
+  l.turn(false);
+  assert.equal(await l.recordDir(), null, "the link off: not known");
+});
+
+test("TOOLS-500: the 0- mark's folder is checked against the one OBS records to, by name", () => {
+  assert.equal(dirName("D:\\Stream"), "Stream");
+  assert.equal(dirName("D:\\Stream\\"), "Stream");
+  assert.equal(dirName("/home/lex/Videos/"), "Videos");
+  assert.deepEqual([dirName("D:\\"), dirName("/"), dirName(""), dirName(null)], ["", "", "", ""], "a drive's root or nothing: no name to check");
+  assert.equal(takesPlace("D:\\Stream", "my-video"), "D:\\Stream\\my-video\\");
+  assert.equal(takesPlace("D:\\Stream\\", "scenes"), "D:\\Stream\\scenes\\");
+  assert.equal(takesPlace("/home/lex/Videos", "my-video"), "/home/lex/Videos/my-video/");
+  assert.equal(wrongFolder("D:\\Stream", "Stream"), false);
+  assert.equal(wrongFolder("D:\\Stream", "stream"), false, "Windows names ignore case");
+  assert.equal(wrongFolder("D:\\Stream", "scenes"), true, "the untitled takes' folder, not OBS's own (Lex's try)");
+  assert.equal(wrongFolder("D:\\Stream", "my-video"), true, "a project's folder, not OBS's own");
+  assert.equal(wrongFolder(null, "scenes"), false, "OBS's folder not known: nothing to say");
+  assert.equal(wrongFolder("D:\\", "Stream"), false, "a drive's root: its name cannot be checked");
 });

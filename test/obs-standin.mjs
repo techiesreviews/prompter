@@ -119,6 +119,7 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
         else if (requestData.parameterCategory === "Video" && requestData.parameterName === "AutoRemux") reply(true, { parameterValue: obs.record.remux, defaultParameterValue: "true" });
         else reply(true, { parameterValue: null, defaultParameterValue: null });
         break;
+      case "GetRecordDirectory": reply(true, { recordDirectory: obs.record.directory }); break;
       case "SetProfileParameter":
         if (requestData.parameterCategory === "Output" && requestData.parameterName === "FilenameFormatting") obs.record.format = String(requestData.parameterValue);
         reply(true);
