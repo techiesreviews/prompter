@@ -89,7 +89,7 @@ test("the helper is offered only where it can be installed: a Chromium browser o
   // Opera, Brave and Vivaldi name Chromium too and load extensions the same way.
   assert.equal(helperInstallable({ brands: brands("Chromium", "Opera", "Not_A Brand"), mobile: false, platform: "macOS" }), true, "Opera");
   assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: true, platform: "Android" }), false, "Chrome on a phone");
-  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: false, platform: "Android" }), false, "Chrome on an Android tablet, or a phone asking for the desktop site");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: false, platform: "Android" }), false, "Chrome on an Android tablet that says Android");
   assert.equal(helperInstallable(undefined), false, "Firefox and Safari have no userAgentData");
   assert.equal(helperInstallable({ brands: brands("Not_A Brand"), mobile: false, platform: "Linux" }), false, "no Chromium brand");
   assert.equal(helperInstallable({ brands: "Chromium", mobile: false }), false);

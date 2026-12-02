@@ -75,8 +75,16 @@ export async function run({ browser, base, out }) {
     ok("Before recording says Helper linked (no download offered)");
 
     // Its run opens the main screen (the helper's waiting page) and then each page in a tab of its own.
+    // Only Connect opens the window: the run's steps ask with click false (a window closed meanwhile stays closed).
+    await P.evaluate(() => {
+      const real = window.postMessage;
+      window.__runClicks = [];
+      window.postMessage = (m, target) => { if (m?.type === "show") window.__runClicks.push(m.click); real(m, target); };
+    });
     await P.locator(".prep-go").click();
     await P.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 20000 });
+    const runClicks = await P.evaluate(() => window.__runClicks);
+    assert.ok(runClicks.length >= 3 && runClicks.every((c) => c === false), `the run's pages never open a window: ${runClicks}`);
     assert.deepEqual(await prepStates(), ["ready", "ready", "ready"]);
     assert.deepEqual((await checkRows())[0].slice(0, 2), ["Main screen", "connected"]);
     const screenTabs = () => ctx.pages().filter((p) => p !== P);
