@@ -224,6 +224,19 @@ export async function run({ browser, base, out }) {
     assert.deepEqual(await prepOpen(), [["not open", "not open", "not open"], "Open the 3 pages"], "connected again: Before recording opens them again");
     ok("connected again with two screens: full screen on the other one, the Prompter keeps the keys, and Before recording opens the pages again");
 
+    // Closed by hand again: a page that comes by itself is Missed, and its Open button (a click, through
+    // the content script) opens the main screen again with that page.
+    await Promise.all(screenTabs().map((p) => p.close()));
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
+    await scrollTo(2);
+    await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
+    assert.equal(screenTabs().length, 0, "nothing opens by itself");
+    await P.locator(".next-up .redo").click();
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 8000 });
+    await shows("/plain", "the Open button after the window was closed"); // one main screen, that page in front
+    await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
+    ok("after the window was closed by hand, a click on Missed's Open button opens the main screen again with that page");
+
     // Closed by hand again, for the next check.
     await Promise.all(screenTabs().map((p) => p.close()));
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
