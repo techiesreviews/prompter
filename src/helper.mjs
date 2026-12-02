@@ -22,8 +22,9 @@ export const HELPER_ZIP = "/helper/prompter-helper.zip";
 
 /**
  * Whether this browser can take the helper, from `navigator.userAgentData`: Chrome, Edge or another
- * Chromium browser on a computer. Elsewhere (Firefox, Safari, a phone, an Android tablet, which says it
- * is not mobile but cannot load extensions) the page does not offer it.
+ * Chromium browser on a computer. Elsewhere (Firefox, Safari, a phone, an Android tablet that says it
+ * is not mobile but cannot load extensions) the page does not offer it. A tablet in desktop-site mode
+ * may not say Android; it then gets a download it cannot use, nothing worse.
  */
 export function helperInstallable(uaData) {
   return Boolean(uaData && uaData.mobile === false && uaData.platform !== "Android" && Array.isArray(uaData.brands)

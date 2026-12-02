@@ -1738,7 +1738,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
   }
   if (!fromUser && url === script.shownUrl) return;
   const n = ++helperSeq;
-  // Only a click (a link button, a key 1 to 9) may open a new main screen in the helper.
+  // Only a click (a link button, a key 1 to 9, Missed's Open) may open a new main screen in the helper.
   helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
     if (!scripts.current(script)) return;
     // Before recording's row for the page: a page whose tab could not be made or found says so (also
