@@ -20,6 +20,15 @@ export const HELPER_ASK_MS = 5000;
 /** Where the page offers the helper for download, a zip of helper/ (scripts/build.mjs makes it). */
 export const HELPER_ZIP = "/helper/prompter-helper.zip";
 
+/**
+ * Whether this browser can take the helper, from `navigator.userAgentData`: Chrome or Edge (both name
+ * Chromium) on a computer. Elsewhere (Firefox, Safari, a phone) the page does not offer it.
+ */
+export function helperInstallable(uaData) {
+  return Boolean(uaData && uaData.mobile === false && Array.isArray(uaData.brands)
+    && uaData.brands.some((b) => b && b.brand === "Chromium"));
+}
+
 /** The asks the page makes: open its window (Connect), show a page, show its waiting page. */
 export const HELPER_ASKS = { open: "open-screen", show: "show", wait: "wait" };
 

@@ -188,6 +188,45 @@ export async function run({ browser, base, out }) {
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
     assert.equal(screenTabs().length, 0, "nothing opens by itself");
     ok("the helper's window closed by hand: Connect main screen again, and pages say Missed until connected");
+    // Its tabs closed with it, so Before recording offers to open the pages again (not Done).
+    assert.deepEqual(await prepOpen(), [["not open", "not open", "not open"], "Connect main screen and open the 3 pages"], "closed by hand: the pages are not open any more");
+
+    // Connect again with two screens allowed: the helper's window fills the other screen, and the keys
+    // stay with the Prompter.
+    // The browser here has one display (headless), so the stand-in second screen lies inside it: a window
+    // placed off every display is refused. A headless browser neither keeps those bounds nor a window's
+    // full screen reliably, so the checks are the calls the helper made to the browser.
+    const second = { availLeft: 40, availTop: 30, availWidth: 1200, availHeight: 700, isPrimary: false };
+    await P.evaluate((other) => {
+      const here = { availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 900, isPrimary: true };
+      window.getScreenDetails = () => Promise.resolve({ screens: [here, other], currentScreen: here });
+    }, second);
+    await worker.evaluate(() => {
+      const { create, update } = chrome.windows;
+      self.__calls = [];
+      chrome.windows.create = (opts) => { self.__calls.push(["create", opts]); return create.call(chrome.windows, opts); };
+      chrome.windows.update = (id, opts) => { self.__calls.push(["update", id, opts]); return update.call(chrome.windows, id, opts); };
+    });
+    const prompterWindow = await worker.evaluate(async () => (await chrome.windows.getAll()).map((w) => w.id));
+    await (await dock(".settings-btn")).click();
+    await P.locator("#settings .screen").click();
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
+    await P.keyboard.press("Escape");
+    const [calls, screenWindow] = await worker.evaluate(async () => {
+      const [screen] = Object.values(await chrome.storage.session.get(null));
+      return [self.__calls, screen.windowId];
+    });
+    assert.equal(prompterWindow.length, 1, "only the Prompter's window before Connect");
+    const [[, asked], ...updates] = calls;
+    assert.deepEqual([asked.left, asked.top, asked.width, asked.height, asked.focused], [second.availLeft, second.availTop, second.availWidth, second.availHeight, false], "opened on the other screen, filling it, without taking the keys");
+    assert.deepEqual(updates, [["update", screenWindow, { state: "fullscreen" }], ["update", prompterWindow[0], { focused: true }]], "full screen there, then the keys go back to the Prompter's window");
+    assert.equal(await P.evaluate(() => document.hasFocus()), true, "the Prompter keeps the keys");
+    assert.deepEqual(await prepOpen(), [["not open", "not open", "not open"], "Open the 3 pages"], "connected again: Before recording opens them again");
+    ok("connected again with two screens: full screen on the other one, the Prompter keeps the keys, and Before recording opens the pages again");
+
+    // Closed by hand again, for the next check.
+    await Promise.all(screenTabs().map((p) => p.close()));
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
 
     // A Connect the helper does not answer: the button still says Connect, nothing pops up, no window.
     await P.evaluate(() => {

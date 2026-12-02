@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import { HELPER_FILES, INLINED, build, zipStore } from "../scripts/build.mjs";
-import { HELPER_ASK_MS, HELPER_ASKS, HELPER_TAG, HELPER_ZIP, helperLink } from "../src/helper.mjs";
+import { HELPER_ASK_MS, HELPER_ASKS, HELPER_TAG, HELPER_ZIP, helperInstallable, helperLink } from "../src/helper.mjs";
 import { PLAIN_WINDOW, pageAddress, prompterSite, screenArea, startHelper } from "../helper/screen.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -82,6 +82,16 @@ test("an ask waits for its own answer, and gives up when none comes", async () =
   link.receive({ [HELPER_TAG]: "helper", type: "reply", id: sent[2].id, ok: true }); // too late: nothing happens
 });
 
+test("the helper is offered only where it can be installed: Chrome or Edge on a computer", () => {
+  const brands = (...names) => names.map((brand) => ({ brand, version: "142" }));
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome", "Not_A Brand"), mobile: false }), true, "Chrome");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Microsoft Edge"), mobile: false }), true, "Edge");
+  assert.equal(helperInstallable({ brands: brands("Chromium", "Google Chrome"), mobile: true }), false, "Chrome on a phone");
+  assert.equal(helperInstallable(undefined), false, "Firefox and Safari have no userAgentData");
+  assert.equal(helperInstallable({ brands: brands("Opera GX"), mobile: false }), false);
+  assert.equal(helperInstallable({ brands: "Chromium", mobile: false }), false);
+});
+
 test("a main screen closed by hand is passed on", () => {
   const screens = [];
   const link = helperLink({ post() {}, clock: fakeClock(), onScreen: (open) => screens.push(open) });
@@ -107,7 +117,7 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   const content = read("helper/content.js");
   assert.ok(content.includes(`const TAG = "${HELPER_TAG}";`), "the tab's part uses the page's tag");
   assert.match(content, /e\.source !== window \|\| e\.origin !== location\.origin/, "and hears only its own page");
-  assert.match(content, /sendMessage\(\{ type: m\.type, url: m\.url, area: m\.area, until: m\.until \}\)/, "and passes on only the ask, the address, the area and until when the page waits");
+  assert.match(content, /sendMessage\(\{ type: m\.type, url: m\.url, area: m\.area, until: m\.until, click: m\.click === true \}\)/, "and passes on only the ask, the address, the area, until when the page waits and whether a click asked");
   assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
 });
 
@@ -203,7 +213,7 @@ test("the helper opens one main screen per Prompter tab, and a real tab per page
   assert.deepEqual(await chrome.ask({ type: "wait", area }), { ok: true });
   assert.deepEqual(chrome.calls.at(-1), ["tabs.update", 101, { active: true }], "the waiting page comes to the front again");
   // Another Prompter tab gets its own main screen.
-  await chrome.ask({ type: "show", url: "https://patchstack.com/" }, { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" });
+  await chrome.ask({ type: "show", url: "https://patchstack.com/", click: true }, { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" });
   assert.equal(chrome.wins.size, 2);
   assert.deepEqual(chrome.wins.get([...chrome.wins.keys()][1]).width, PLAIN_WINDOW.width, "with no screen known, a plain window");
 });
@@ -211,8 +221,8 @@ test("the helper opens one main screen per Prompter tab, and a real tab per page
 test("a page tab closed by hand opens again; a main screen closed by hand is forgotten and its Prompter tab told", async () => {
   const chrome = fakeChrome();
   startHelper(chrome);
-  await chrome.ask({ type: "show", url: "https://a.example/" });
-  const tab = [...chrome.tabMap.values()].find((t) => t.url === "https://a.example/");
+  await chrome.ask({ type: "show", url: "https://a.example/", click: true });
+  const tab =[...chrome.tabMap.values()].find((t) => t.url === "https://a.example/");
   chrome.tabMap.delete(tab.id);
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: true });
   const winId = [...chrome.wins.keys()][0];
@@ -220,11 +230,29 @@ test("a page tab closed by hand opens again; a main screen closed by hand is for
   await chrome.listeners.windowGone[0](winId);
   assert.deepEqual(chrome.sentToTabs, [[7, { type: "screen", open: false }]]);
   assert.equal(chrome.session.size, 0);
-  await chrome.ask({ type: "show", url: "https://a.example/" });
-  assert.equal(chrome.wins.size, 1, "the next ask opens a new main screen");
+  await chrome.ask({ type: "show", url: "https://a.example/", click: true });
+  assert.equal(chrome.wins.size, 1, "the next click opens a new main screen");
   chrome.listeners.tabGone[0](7);
   await flush();
   assert.equal(chrome.session.size, 0, "a closed Prompter tab's memory goes");
+});
+
+test("a page that comes by itself, or the waiting page, never opens a main screen: only Connect and a click do", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: false, error: "no main screen" });
+  assert.deepEqual(await chrome.ask({ type: "wait" }), { ok: false, error: "no main screen" });
+  assert.deepEqual(chrome.calls, [], "no window, no tab");
+  // Closed by hand a moment before the page settles at the reading line, before the page heard so.
+  await chrome.ask({ type: "open-screen" });
+  const winId = [...chrome.wins.keys()][0];
+  chrome.wins.delete(winId);
+  chrome.calls.length = 0;
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: false, error: "no main screen" });
+  assert.deepEqual(await chrome.ask({ type: "wait" }), { ok: false, error: "no main screen" });
+  assert.equal(chrome.calls.filter(([c]) => c === "windows.create").length, 0, "the closed window does not come back by itself");
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", click: true }), { ok: true, opened: true }, "a link button or a Before recording run opens it");
+  assert.equal(chrome.calls.filter(([c]) => c === "windows.create").length, 1);
 });
 
 test("the helper hears only the Prompter's own top page, and only its asks", async () => {
@@ -243,7 +271,7 @@ test("the helper hears only the Prompter's own top page, and only its asks", asy
 test("two quick asks never open two main screens", async () => {
   const chrome = fakeChrome();
   startHelper(chrome);
-  await Promise.all([chrome.ask({ type: "show", url: "https://a.example/" }), chrome.ask({ type: "show", url: "https://a.example/" }), chrome.ask({ type: "open-screen" })]);
+  await Promise.all([chrome.ask({ type: "show", url: "https://a.example/", click: true }), chrome.ask({ type: "show", url: "https://a.example/", click: true }), chrome.ask({ type: "open-screen" })]);
   assert.equal(chrome.wins.size, 1);
   assert.equal(chrome.calls.filter(([c]) => c === "tabs.create").length, 1);
 });
@@ -253,9 +281,9 @@ test("a failing browser call answers no, and the next ask still works", async ()
   startHelper(chrome);
   const create = chrome.windows.create;
   chrome.windows.create = async () => { throw new Error("blocked"); };
-  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: false, error: "could not switch" });
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", click: true }), { ok: false, error: "could not switch" });
   chrome.windows.create = create;
-  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: true });
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", click: true }), { ok: true, opened: true });
 });
 
 test("an ask the page has stopped waiting for is not carried out", async () => {
@@ -264,7 +292,7 @@ test("an ask the page has stopped waiting for is not carried out", async () => {
   startHelper(chrome, () => now);
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: now - 1 }), { ok: false, error: "too late" });
   assert.deepEqual(chrome.calls, [], "no window, no tab: the screen stays where it was");
-  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: now }), { ok: true, opened: true });
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: now, click: true }), { ok: true, opened: true });
   // Queued behind a slow ask, it is checked when its turn comes.
   const create = chrome.tabs.create;
   chrome.tabs.create = async (opts) => { now += 6000; return create(opts); };
@@ -286,7 +314,7 @@ test("a show that took too long getting the main screen ready does not switch th
   startHelper(chrome, () => now);
   const create = chrome.windows.create;
   chrome.windows.create = async (opts) => { now += 6000; return create(opts); };
-  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: 5000 }), { ok: false, error: "too late" });
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", until: 5000, click: true }), { ok: false, error: "too late" });
   assert.equal(chrome.calls.filter(([c]) => c === "tabs.create").length, 0, "its page did not open");
 });
 
@@ -321,10 +349,14 @@ test("the tab's part passes on only the ask, and answers no when the helper has 
   assert.deepEqual(tab.posted.shift(), [{ type: "here", version: "1.0.0", [HELPER_TAG]: "helper" }, "https://prompter.techies.tools"]);
   tab.page({ [HELPER_TAG]: "page", type: "show", id: 3, url: "https://a.example/", area: null, until: 9, script: "secret" });
   await flush();
-  assert.deepEqual(tab.heard, [{ type: "show", url: "https://a.example/", area: null, until: 9 }], "never the script or anything else");
+  assert.deepEqual(tab.heard, [{ type: "show", url: "https://a.example/", area: null, until: 9, click: false }], "never the script or anything else");
   assert.deepEqual(tab.posted.shift()[0], { ok: true, opened: true, extra: "kept", type: "reply", id: 3, [HELPER_TAG]: "helper" });
   tab.page({ [HELPER_TAG]: "page", type: "show", id: 4 }, {}); // another window's message
   assert.equal(tab.heard.length, 1);
+  tab.page({ [HELPER_TAG]: "page", type: "show", id: 6, url: "https://a.example/", click: "yes" });
+  tab.page({ [HELPER_TAG]: "page", type: "show", id: 7, url: "https://a.example/", click: true });
+  await flush();
+  assert.deepEqual(tab.heard.slice(1).map((m) => m.click), [false, true], "only true counts as a click");
   const gone = contentTab(() => { throw new Error("Extension context invalidated."); });
   gone.posted.length = 0;
   gone.page({ [HELPER_TAG]: "page", type: "show", id: 5, url: "https://a.example/" });

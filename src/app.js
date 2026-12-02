@@ -1682,13 +1682,16 @@ function setConnected(on) {
 
 // The helper's main screen window was closed by hand: the button says Connect again, and pages that
 // come by themselves say Missed until it is connected (nothing opens by itself, as before a first Connect).
+// Its tabs closed with it, so Before recording offers to open every page again.
 function helperGone() {
   helperScreen = false;
   helperSeq++;
   scripts.now.shownUrl = "";
+  scripts.now.prepared.clear();
   setConnected(false);
   markShown();
   drawNext();
+  if (prep.open) drawPrep();
   setStatus("The main screen was closed.");
 }
 
@@ -1735,7 +1738,8 @@ function helperShow(script, si, li, url, fromUser) {
   }
   if (!fromUser && url === script.shownUrl) return;
   const n = ++helperSeq;
-  helper.ask(HELPER_ASKS.show, { url, area: screenArea() }).then((reply) => {
+  // Only a click (a link button, a Before recording run) may open a new main screen in the helper.
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(fromUser) }).then((reply) => {
     if (!scripts.current(script)) return;
     // Before recording's row for the page: a page whose tab could not be made or found says so (also
     // when a newer page went meanwhile, as its run moves on every few seconds), and is ready once shown.
@@ -2152,12 +2156,14 @@ function prepChecked() {
     : [camframe.state, { looking: "looking", reconnecting: "reconnecting", lost: "not found" }[camframe.state] || camframe.state];
   const rec = !obs.on ? ["off", "off"] : obs.state === "on" ? ["on", "connected"]
     : [obs.state, { connecting: "connecting", reconnecting: "reconnecting", lost: "not found", password: "password needed", wrong: "password wrong" }[obs.state] || obs.state];
-  // The browser helper (TOOLS-491 step 3): "Helper linked" when it is installed in this browser.
+  // The browser helper (TOOLS-491 step 3): "Helper linked" when it is installed in this browser; its
+  // row shows only where it can be installed (Chrome or Edge on a computer) or is already linked.
   const help = helper.linked ? ["on", "linked"] : ["off", "not installed"];
-  return [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec], ["Helper", ...help]];
+  const rows = [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
+  return helper.linked || helperInstallable(navigator.userAgentData) ? [...rows, ["Helper", ...help]] : rows;
 }
 // Without the helper, its row offers the download (the steps are in its title and in docs/helper.md).
-const HELPER_GET = `<a class="btn prep-get" href="${HELPER_ZIP}" download title="Download the browser helper. Unzip it, open chrome://extensions or edge://extensions, turn on Developer mode, choose Load unpacked and pick the prompter-helper folder, then reload the Prompter." aria-label="Get the browser helper">Get it</a>`;
+const HELPER_GET = `<a class="btn prep-get" href="${HELPER_ZIP}" download title="Download the browser helper. Unzip it, open chrome://extensions or edge://extensions, turn on Developer mode, choose Load unpacked and pick the prompter-helper folder, then reload the Prompter." aria-label="Get it: the browser helper">Get it</a>`;
 function drawPrep() {
   const pages = pagesHere();
   const states = pages.map(prepState);

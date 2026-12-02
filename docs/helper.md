@@ -37,7 +37,10 @@ If the browser later asks whether to keep developer mode extensions, choose to k
   you had before.
 - If a switch does not work, your words keep scrolling, nothing pops up, the main screen stays where
   it was, and the "What happens next" strip says **Missed** with an **Open** button.
-- If you close the main screen window, the button says **Connect main screen** again.
+- If you close the main screen window, the button says **Connect main screen** again. A page that
+  comes up while you read then says **Missed**; it never opens a new window by itself. Before
+  recording offers to open all the pages again.
+- The Helper row and its **Get it** button show only in Chrome or Edge on a computer.
 
 ## Update or remove it
 
