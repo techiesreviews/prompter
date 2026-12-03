@@ -904,7 +904,7 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(await p.evaluate(() => document.querySelector('.rail-go[aria-current="true"]').textContent), sectionBefore, "the tap that opens it goes nowhere");
     const small = await p.evaluate(() => {
       document.querySelector(".rail-go").focus(); // keeps the rail open
-      return [".rec-light", ".rec-star", ".rail-go", ".rail-take"].map((sel) => {
+      return [".rec-light", ".rec-star", ".saves", ".rail-go", ".rail-take"].map((sel) => {
         const r = document.querySelector(sel).getBoundingClientRect();
         return [sel, Math.round(r.width), Math.round(r.height)];
       }).filter(([, w, h]) => w < 44 || h < 44);
@@ -916,6 +916,12 @@ export async function run({ browser, base, mode, out }) {
     await until(p, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 44);
     await p.waitForTimeout(350);
     assert.equal(await p.evaluate(() => document.querySelector(".rec-rail").getBoundingClientRect().width), 44, "the rail stays closed after a scene is picked");
+    // The saves line opens the files popover; its best-take stars are 44px targets too.
+    await p.locator(".saves").tap();
+    await p.locator("#files-pop:popover-open .star").first().waitFor(); // the list draws once the popover has opened
+    const stars = await p.evaluate(() => [...document.querySelectorAll("#files-pop .star")].map((el) => [el.offsetWidth, el.offsetHeight])); // layout size: the popover scales in while it opens
+    assert.ok(stars.length > 0 && stars.every(([w, h]) => w >= 44 && h >= 44), `the files popover's stars are 44px targets on a phone: ${JSON.stringify(stars)}`);
+    await p.evaluate(() => document.querySelector("#files-pop").hidePopover());
     // The closed 44px strip never lies over the script's words: they start to its right.
     const clear = await p.evaluate(() => {
       const rail = document.querySelector(".rec-rail").getBoundingClientRect();
@@ -955,7 +961,7 @@ export async function run({ browser, base, mode, out }) {
     await phone.close();
     await obs.stop();
   }
-  ok("phone: the light fits at the top, nothing scrolls sideways; with a browser that will not keep the take book, two takes still get their own names (take-01, take-02); the light, star, rail scenes and dots are 44px targets; the rail opens by a tap, never by hover, and closes back to its strip once a scene is picked; the strip never lies over the script's words");
+  ok("phone: the light fits at the top, nothing scrolls sideways; with a browser that will not keep the take book, two takes still get their own names (take-01, take-02); the light, star, saves line, rail scenes and dots, and the files popover's stars are 44px targets; the rail opens by a tap, never by hover, and closes back to its strip once a scene is picked; the strip never lies over the script's words");
 
   // The reading line dragged to the very top (8%) on a phone held sideways: the record light never
   // covers it; the line sits just under the light while OBS is on, and goes back up once it is off.

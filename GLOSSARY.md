@@ -132,7 +132,7 @@ The control bar's menu for opening a script (a file or a paste), copying the ope
 The dialog where a script is pasted, with the **Camera cues** list to insert one.
 
 **Pre-open**:
-On Connect main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page.
+On opening the main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page.
 _Avoid_: Before recording (the old dialog, now on the Producer)
 
 ### Following and the main screen
@@ -151,11 +151,12 @@ With Follow my voice on, the words of the line being read that the reader has al
 The second window that shows the script's pages to the viewers.
 _Avoid_: second screen, presentation window, secondary display
 
-**Connect main screen**:
-The button that opens the main screen. **Reconnect** and **Open a new main screen** do the same after it was closed or cut off.
+**Open the main screen**:
+The Main screen popover's **Open** button (**Open on <screen name>** when the browser names the other screen). Once open it says **Close**, or **Open again** with the helper. **Open a new main screen**, the cut-off note's button, does the same after it was cut off.
+_Avoid_: Connect main screen, Reconnect (the old buttons)
 
 **Main screen cut off**:
-The state when a page has cut the main screen off from the Prompter for good, so only a new main screen helps.
+The state when a page has cut the main screen off from the Prompter for good, so only a new main screen helps; the Main screen popover then says "Closed or cut off".
 
 **Helper**:
 The small Chrome and Edge add-on, installed once by hand, that gives every page on the main screen a tab of its own.

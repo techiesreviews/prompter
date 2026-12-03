@@ -155,8 +155,24 @@ export async function run({ browser, base, out }) {
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), "on", "remembered on this device");
     await page.locator(".obs-mark").screenshot({ path: join(out, "best-mark-settings.png") });
     screenshots.push(join(out, "best-mark-settings.png"));
+    // Focus is a fill, never a ring, in the files popover: the folder box, then the control Tab reaches next.
+    const focusLook = () => page.evaluate(() => {
+      const el = document.activeElement, cs = getComputedStyle(el);
+      const probe = document.createElement("i");
+      probe.style.background = "var(--strip-focus)";
+      document.body.append(probe);
+      const fill = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return [!!el.closest("#files-pop"), el.matches(":focus-visible"), cs.outlineStyle, cs.backgroundColor === fill];
+    });
+    await page.locator("#folder-name").focus();
+    await page.waitForTimeout(250);
+    assert.deepEqual(await focusLook(), [true, true, "none", true], "the focused folder box is filled, with no ring");
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(250);
+    assert.deepEqual(await focusLook(), [true, true, "none", true], "the next control in the files popover is filled, with no ring");
     await closeFiles(page);
-    ok("files popover: the 0- mark is off by default, says where the takes go, and turning it on asks for the recordings folder once");
+    ok("files popover: the 0- mark is off by default, says where the takes go, and turning it on asks for the recordings folder once; focus shows as a fill");
 
     await page.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
     await until(page, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
