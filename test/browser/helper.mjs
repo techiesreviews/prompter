@@ -631,7 +631,7 @@ async function spotPageChecks({ browser, ok }) {
         }
       };
       await check("at once");
-      await moving.waitForTimeout(400);
+      await moving.waitForTimeout(400); // fixed on purpose: proves nothing slid over the site's 300ms transition, so there is no change to wait for
       await check("after the site's transition");
     };
     assert.equal(await moving.evaluate(() => techiesSpot.spot("the first words", true)), true);
@@ -646,7 +646,7 @@ async function spotPageChecks({ browser, ok }) {
         assert.ok(["x", "y", "w", "h"].every((k) => Math.abs(back[i][k] - b[k]) < 1), `${b.id} is back where it was ${when}: ${JSON.stringify({ before: b, after: back[i] })}`);
         assert.equal(back[i].style, b.style, `${b.id} has its own style back`);
       }
-      await moving.waitForTimeout(400);
+      await moving.waitForTimeout(400); // fixed on purpose: proves nothing slid back over the site's 300ms transition, so there is no change to wait for
     }
     await moving.close();
     ok("pinned parts the site animates, or moves with a calc(), are moved once, never slide, and come back to their place");
