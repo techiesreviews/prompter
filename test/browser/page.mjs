@@ -1896,12 +1896,15 @@ export async function run({ browser, base, mode, dist, out }) {
   await v.evaluate(() => window.__speech.say("why one question per section"));
   await v.waitForTimeout(100);
   assert.equal(await curText(), "Hi, I'm Sam. Welcome.");
-  // Scrolling by hand: the line at the reading line becomes the current one, without a jump.
+  // Scrolling by hand: the line at the reading line becomes the current one, without a jump. Snap to the
+  // line: from the line before it, one wheel click glides it onto the reading line.
   await v.evaluate(() => {
-    const el = [...document.querySelectorAll("[data-k]")].find((p) => p.textContent === "One question keeps you focused.");
+    const lines = [...document.querySelectorAll("[data-k]")];
+    const el = lines[lines.findIndex((p) => p.textContent === "One question keeps you focused.") - 1];
     window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
   });
-  await v.mouse.wheel(0, 1);
+  await v.waitForTimeout(100);
+  await v.mouse.wheel(0, 100);
   await v.waitForFunction(() => document.querySelector(".cur")?.textContent === "One question keeps you focused.");
   await v.evaluate(() => window.__speech.say("one question keeps you focused you"));
   await v.waitForFunction(() => document.querySelector(".cur")?.textContent === "You answer, not recite.");
@@ -4039,7 +4042,9 @@ export async function run({ browser, base, mode, dist, out }) {
     const el = document.querySelector("[data-cue]");
     window.scrollBy(0, el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
   });
-  await V.mouse.wheel(0, 1);
+  // A sideways wheel turn (it scrolls nothing here): a scroll by hand, which a wheel turn up or down would
+  // snap to a line (a cue line is not one).
+  await V.mouse.wheel(1, 0);
   await V.waitForTimeout(500);
   const sentBeforeSpacing = cam.cues().length;
   const cueUnder = () => V.evaluate(() => {

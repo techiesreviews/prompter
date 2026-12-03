@@ -861,7 +861,7 @@ const LINE_STEPS = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }; // 
 const TAP_SLOP = 8; // px a finger or pen may drift and still tap
 const CLICK_SLOP = 2; // the same for a mouse, so it can still move the line a few px
 const LINE_KEYS = [...Object.keys(LINE_STEPS), "Home", "End"];
-const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End"]; // the browser's own scrolling (the page leaves them to it)
+const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End"]; // scrolling keys: up and down snap a line, Home and End the browser's own jump
 let lineFrac = LINE.fallback;
 // Scrolling asks for a look; the frame's one look moves the section, its link and the cues, and
 // Follow my voice when a wheel, touch or scroll end asked for it.
@@ -883,6 +883,53 @@ const reading = readingLine({
     return last ? last.top + last.height : el.getBoundingClientRect().bottom;
   },
 });
+// Snap to the line (src/snap.mjs): scrolling by hand stops with a line's letters on the reading line,
+// where reading.topFor puts them. The stops are the top of the page and each row of each spoken line
+// (headings are not read, so not stopped at). A glide that lands ends the reader's scroll by hand at
+// once, so Follow my voice goes on from the line it landed on.
+const snap = snapScroller({
+  view: window,
+  frame: requestAnimationFrame,
+  cancel: cancelAnimationFrame,
+  now: () => performance.now(),
+  reduced: () => reducedMotion.matches,
+  stops() {
+    const at = window.scrollY - reading.y + LINE_INSET;
+    return snapStops([...main.querySelectorAll("[data-k]")].flatMap((el) => rowBoxes(el).map((r) => r.letters + at)), snapMax());
+  },
+  max: snapMax,
+  onEnd() { if (!snapTouching) handEnd(); },
+});
+function snapMax() {
+  const view = document.scrollingElement;
+  return view.scrollHeight - view.clientHeight;
+}
+function snapLineH() {
+  const el = main.querySelector("[data-k]") || main;
+  return parseFloat(getComputedStyle(el).lineHeight) || curSize() * 1.65;
+}
+let snapWheelState = null; // the wheel's nudge so far (snapWheel)
+// A touch or the scrollbar scrolls as usual; once it is let go and the page stops, the nearest line settles.
+let snapArmed = false;
+let snapSettleTimer = 0;
+let snapTouching = false;
+let snapTouchMoved = false;
+function snapArm() {
+  snapArmed = true;
+  clearTimeout(snapSettleTimer);
+  snapSettleTimer = setTimeout(snapSettleNow, SNAP_SETTLE_MS);
+}
+function snapDisarm() {
+  snapArmed = false;
+  clearTimeout(snapSettleTimer);
+}
+function snapSettleNow() {
+  if (snapTouching || handHeld) return; // still held: the settle comes when it is let go
+  snapDisarm();
+  // The voice's own move, the reading line being dragged and auto-scroll place the page themselves.
+  if (voiceScrolling || lineDrag || autoFrame) return;
+  snap.settle();
+}
 let lineDrag = null; // { id, offset, from, start, slop, moved } while a pointer drags the handle
 let dragFrame = 0;
 let dragY = 0;
@@ -2421,7 +2468,8 @@ function startClock() {
 setInterval(updateClock, 1000);
 
 function tick(ts) {
-  if (lastFrame) window.scrollBy(0, (speed * (ts - lastFrame)) / 1000);
+  // A snap glide by hand moves the page meanwhile; auto-scroll goes on from where it lands.
+  if (lastFrame && !snap.gliding) window.scrollBy(0, (speed * (ts - lastFrame)) / 1000);
   lastFrame = ts;
   autoFrame = requestAnimationFrame(tick);
 }
@@ -2458,6 +2506,7 @@ function toggleAuto() {
     return;
   }
   setAuto(!autoOn);
+  if (!autoOn) snap.settle(); // paused: the nearest line settles onto the reading line
   // The Producer's cue box shows: the script waits for it, and Play (pressed or not, its icon and its tip)
   // shows what happens when it closes.
   if (askShowing) setStatus(autoOn ? "Auto-scroll goes on when the cue closes." : "Auto-scroll stays off when the cue closes.");
@@ -2621,6 +2670,8 @@ function goSection(delta) {
   const els = main.querySelectorAll(".section");
   const target = els[Math.min(els.length - 1, Math.max(0, scripts.now.active + delta))];
   if (!target) return;
+  snap.stop(); // the jump wins over a glide by hand
+  snapDisarm();
   reading.bring(target);
   followLine(); // at once, so quick repeated presses keep moving
 }
@@ -3058,6 +3109,34 @@ for (const type of ["wheel", "touchmove"]) {
     if (voiceOn) reading.ask({ voice: true });
   }, { passive: true });
 }
+// Snap to the line: the wheel never scrolls the script itself. Each nudge glides a line (a flick several,
+// snapWheel) onto the reading line. Pinch zoom (Ctrl), sideways scrolling, the boxes that scroll themselves,
+// a dialog, a popover under the pointer and the reading line being dragged keep the browser's own wheel.
+window.addEventListener("wheel", (e) => {
+  if (e.ctrlKey || e.shiftKey || isEmpty() || lineDrag || document.querySelector("dialog[open]")) return;
+  if (e.target.closest?.(".ask-text, .settings-pop, dialog, :popover-open")) return;
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  e.preventDefault();
+  const lineH = snapLineH();
+  const dy = e.deltaY * (e.deltaMode === 1 ? lineH : e.deltaMode === 2 ? window.innerHeight : 1);
+  snapDisarm();
+  const { g, n, dir } = snapWheel(snapWheelState, dy, performance.now(), lineH);
+  snapWheelState = g;
+  if (n) snap.step(dir, n);
+}, { passive: false });
+// A touch drops a glide where it is and scrolls as usual; let go, the page settles once it stops.
+document.addEventListener("touchstart", () => { snapTouching = true; snapTouchMoved = false; snapDisarm(); snap.stop(); }, { passive: true, capture: true });
+for (const type of ["touchend", "touchcancel"]) {
+  document.addEventListener(type, (e) => {
+    if (e.touches.length) return;
+    snapTouching = false;
+    if (snapTouchMoved) snapArm();
+  }, { passive: true, capture: true });
+}
+window.addEventListener("scroll", () => {
+  if (snapTouching) snapTouchMoved = true;
+  if (snapArmed && !snap.gliding) snapArm(); // still moving (a flick's momentum, Home or End): wait for the stop
+}, { passive: true });
 let scrollWas = window.scrollY;
 window.addEventListener("scroll", () => {
   const was = scrollWas;
@@ -3069,7 +3148,7 @@ window.addEventListener("scroll", () => {
 // The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go:
 // its release, the window losing focus, or any sign that no button is held any more (a press elsewhere,
 // the pointer moving with no button down), so a release the page never hears cannot keep it held.
-const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); };
+const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); snapArm(); };
 document.addEventListener("pointerdown", (e) => {
   const root = document.documentElement;
   if (e.target === root && e.clientX >= root.clientWidth) { handHeld = true; handScroll(); } else handLetGo();
@@ -3084,6 +3163,7 @@ window.addEventListener("pointermove", (e) => {
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
+  if (snap.gliding) return; // each frame of a snap glide is a scroll of its own: the glide's end says when it lands
   const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
   endVoiceMove();
   if (ours) { voiceCatchUp(); return; }
@@ -3227,7 +3307,15 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") { e.preventDefault(); toggleAuto(); }
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
-  else if (SCROLL_KEYS.includes(k)) handScroll(); // the browser scrolls: the reader takes over from the voice
+  // Up and down glide a line onto the reading line (snap to the line); in a box that scrolls itself they scroll it.
+  else if ((k === "ArrowDown" || k === "ArrowUp") && !e.target.closest(".ask-text, .settings-pop")) {
+    e.preventDefault();
+    handScroll();
+    snapDisarm();
+    snap.step(k === "ArrowDown" ? 1 : -1);
+  }
+  // Home and End: the browser jumps (the reader takes over from the voice) and the page settles on a line.
+  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!e.target.closest(".ask-text, .settings-pop")) snapArm(); }
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));

@@ -115,8 +115,10 @@ export async function run({ browser, base, mode, out }) {
     await page.mouse.wheel(0, 240);
     await page.waitForTimeout(300);
     const after = await page.evaluate(() => window.scrollY);
-    await page.mouse.wheel(0, -240);
+    // Back to where it was (a wheel click back would snap to the line before, in the section before).
     await page.waitForTimeout(300);
+    await page.evaluate((y) => window.scrollTo(0, y), before);
+    await page.waitForTimeout(100);
     return after > before;
   };
 
