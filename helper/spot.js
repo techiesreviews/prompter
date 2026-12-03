@@ -116,9 +116,11 @@ if (!globalThis.techiesSpot) {
   // transform on the page's root, and a transformed root takes such parts along as if pinned to the top of
   // the page: scrolled down, they would jump out of sight while the zoom is on. So each one moves back by
   // the distance it jumped (its own `translate` kept), and the zoom then takes it along like the rest of
-  // the screen, as a camera would. The cost: a pinned part sized to the screen in % grows to the page's
-  // height while the zoom is on (its top stays put), and a pinned part inside another one is not moved.
-  let pins = []; // [element, its own translate, its priority] while moved
+  // the screen, as a camera would. While moved, a part's own transitions are off, so it never slides in or
+  // out, and moving on to other words never reads a move of ours halfway back as the part's own. The cost:
+  // a pinned part sized to the screen (in %, or held by top and bottom) grows to the page's height while
+  // the zoom is on (its top stays put), and a pinned part inside another one is not moved.
+  let pins = []; // [element, its own inline translate, its priority, its own inline transition, its priority] while moved
   function pinnedParts() {
     const found = [];
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT, {
@@ -132,12 +134,26 @@ if (!globalThis.techiesSpot) {
     while (walker.nextNode());
     return found;
   }
+  const putBack = (el, prop, value, priority) => (value ? el.style.setProperty(prop, value, priority) : el.style.removeProperty(prop));
+  // Its own translate back first, taken in by the browser with the transitions still off, then its transitions.
   function unpin() {
-    for (const [el, value, priority] of pins) {
-      if (value) el.style.setProperty("translate", value, priority);
-      else el.style.removeProperty("translate");
-    }
+    for (const [el, value, priority] of pins) putBack(el, "translate", value, priority);
+    for (const [el] of pins) void getComputedStyle(el).translate;
+    for (const [el, , , transition, priority] of pins) putBack(el, "transition", transition, priority);
     pins = [];
+  }
+  // A computed translate's parts: split at the spaces outside brackets, so "calc(-50% + 8px) 0px" is two.
+  function translateParts(value) {
+    const parts = [""];
+    let depth = 0;
+    for (const ch of value) {
+      if (ch === " " && !depth) parts.push("");
+      else {
+        depth += ch === "(" ? 1 : ch === ")" ? -1 : 0;
+        parts[parts.length - 1] += ch;
+      }
+    }
+    return parts.filter(Boolean);
   }
   // Called with the root unzoomed and no transform on it, then sets `zoomless` (a transform that zooms
   // nothing) on the root and moves each pinned part back to where it was on the screen.
@@ -152,9 +168,11 @@ if (!globalThis.techiesSpot) {
     for (const [el, dx, dy] of moves) {
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
       const own = getComputedStyle(el).translate;
-      const [x = "0px", y = "0px", z] = own === "none" ? [] : own.split(" ");
-      pins.push([el, el.style.getPropertyValue("translate"), el.style.getPropertyPriority("translate")]);
-      set(el, "translate", `calc(${x} + ${dx}px) calc(${y} + ${dy}px)${z ? ` ${z}` : ""}`);
+      const [x = "0px", y = "0px", z] = own === "none" ? [] : translateParts(own);
+      pins.push([el, el.style.getPropertyValue("translate"), el.style.getPropertyPriority("translate"),
+        el.style.getPropertyValue("transition"), el.style.getPropertyPriority("transition")]);
+      set(el, "transition", "none");
+      set(el, "translate",`calc(${x} + ${dx}px) calc(${y} + ${dy}px)${z ? ` ${z}` : ""}`);
     }
   }
 

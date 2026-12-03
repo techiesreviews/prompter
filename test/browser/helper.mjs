@@ -603,6 +603,54 @@ async function spotPageChecks({ browser, ok }) {
     await pinned.close();
     ok("parts the page pins to the screen stay in place under the zoom, zoomed with the page, and get their own styles back");
 
+    // The same with parts the site animates (`transition` on `translate`, as Tailwind's `transition` class does) and
+    // one whose own `translate` is a calc(): moving on to other words while the spotlight is on never moves them
+    // twice, they never slide in or out, and off puts them back where they were.
+    const moving = await ctx.newPage();
+    moving.on("pageerror", (e) => errors.push(e.message));
+    await moving.emulateMedia({ reducedMotion: "reduce" });
+    await moving.setContent(`<!doctype html><html><body style="margin:0">
+      <header id="top" style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc;transition:translate 300ms linear">Site header</header>
+      <div id="chat" style="position:fixed;bottom:20px;left:50%;width:120px;height:40px;background:#eee;translate:calc(-50% + 8px) 0px;transition:all 300ms linear">Chat</div>
+      <div>${lines(60, "Filler line")}The first words are here.<br>${lines(40, "More filler")}The second words are here.<br>${lines(200, "Last filler")}</div></body></html>`);
+    await moving.addScriptTag({ path: join(HELPER_DIR, "spot.js") });
+    await moving.evaluate(() => window.scrollTo(0, 800));
+    const parts = () => moving.evaluate(() => ["top", "chat"].map((id) => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return { id, x: r.left, y: r.top, w: r.width, h: r.height, style: document.getElementById(id).style.cssText };
+    }));
+    const first = await parts();
+    const zoomed = async (what) => {
+      const [, tx, ty, z] = (await moving.evaluate(() => document.documentElement.style.transform))
+        .match(/translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([\d.e]+)\)/).map(Number);
+      const check = async (when) => {
+        for (const [i, b] of first.entries()) {
+          const d = (await parts())[i];
+          const want = { x: tx + z * b.x, y: ty + z * b.y, w: z * b.w, h: z * b.h };
+          assert.ok(["x", "y", "w", "h"].every((k) => Math.abs(d[k] - want[k]) < 1), `${b.id} stays where it was on the screen, zoomed, ${what} ${when}: ${JSON.stringify({ before: b, during: d, want })}`);
+        }
+      };
+      await check("at once");
+      await moving.waitForTimeout(400);
+      await check("after the site's transition");
+    };
+    assert.equal(await moving.evaluate(() => techiesSpot.spot("the first words", true)), true);
+    await zoomed("on the first words");
+    assert.equal(await moving.evaluate(() => techiesSpot.spot("the second words", true)), true);
+    await zoomed("after moving on to the second words");
+    await moving.evaluate(() => techiesSpot.spot("the second words", false));
+    await moving.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
+    for (const when of ["at once", "after the site's transition"]) {
+      const back = await parts();
+      for (const [i, b] of first.entries()) {
+        assert.ok(["x", "y", "w", "h"].every((k) => Math.abs(back[i][k] - b[k]) < 1), `${b.id} is back where it was ${when}: ${JSON.stringify({ before: b, after: back[i] })}`);
+        assert.equal(back[i].style, b.style, `${b.id} has its own style back`);
+      }
+      await moving.waitForTimeout(400);
+    }
+    await moving.close();
+    ok("pinned parts the site animates, or moves with a calc(), are moved once, never slide, and come back to their place");
+
     // A fresh page with `body`, the spotlight turned on `W`: true when it was shown, and whether its box sits on #real.
     const W = "Our pricing starts at nine dollars";
     const sr = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
