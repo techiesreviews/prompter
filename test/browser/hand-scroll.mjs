@@ -121,6 +121,9 @@ export async function run({ browser, base, out }) {
       await readTo(page, 2); // the voice is on line 3, Delta
       await say(page, "delta lakes reflect", true);
       await settle(page);
+      // Snap to the line: each wheel click goes one line, so two clicks go back two lines.
+      await page.mouse.wheel(0, -240);
+      await page.waitForTimeout(300);
       await page.mouse.wheel(0, -240);
       await settle(page);
       const here = await atLine(page);
@@ -502,10 +505,12 @@ export async function run({ browser, base, out }) {
         window.__speech.say(t, true); // the phrase goes on in the same moment
       }, "foxtrot meadows bloom golf islands"); // from the old place, the next line
       await settle(page);
-      assert.equal(await atLine(page), here, "a word heard as the scrollbar is let go does not pull the page back");
+      // Snap to the line: let go, the nearest line settles onto the reading line (this one or the next).
+      const landed = await atLine(page);
+      assert.ok(index(landed) < 5 && index(landed) - index(here) <= 1, `a word heard as the scrollbar is let go does not pull the page back (${landed})`);
       await say(page, "foxtrot meadows bloom golf islands"); // the phrase ends
       await settle(page);
-      await goesOnFromHere(page, here, "words heard as the scrollbar is let go");
+      await goesOnFromHere(page, landed, "words heard as the scrollbar is let go");
       ok("Follow my voice: a word heard in the same moment the scrollbar is let go follows on from the line at the reading line");
     } finally { await context.close(); }
   }

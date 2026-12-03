@@ -54,6 +54,8 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **auto-scroll** — the script moving by itself at the chosen speed; the play button, or Space. *Not:* play mode.
 
+**snap to the line** — how scrolling by hand moves: a wheel click, an arrow key or a small swipe glides one line onto the reading line; a flick moves several lines and lands on one; a touch or the scrollbar settles onto the nearest line when it stops. *Not:* snap mode, step scroll. `code:` `snapScroller` (src/snap.mjs).
+
 **show clock** — the timer in the control bar. *Not:* stopwatch. `code:` `clock`.
 
 **Settings** — the popover for text size, scroll speed, width, line height, paragraph spacing, layout, show, and the four big buttons.
