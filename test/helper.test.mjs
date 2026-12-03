@@ -254,7 +254,7 @@ test("a page that comes by itself, or the waiting page, never opens a main scree
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: false, error: "no main screen" });
   assert.deepEqual(await chrome.ask({ type: "wait" }), { ok: false, error: "no main screen" });
   assert.equal(chrome.calls.filter(([c]) => c === "windows.create").length, 0, "the closed window does not come back by itself");
-  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", click: true }), { ok: true, opened: true }, "a link button or a Before recording run opens it");
+  assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/", click: true }), { ok: true, opened: true }, "a link button or Connect's pre-open run opens it");
   assert.equal(chrome.calls.filter(([c]) => c === "windows.create").length, 1);
 });
 

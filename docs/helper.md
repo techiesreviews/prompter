@@ -10,9 +10,9 @@ read your pages, send anything anywhere, or keep anything after you close the br
 
 ## Install (Windows, Chrome or Edge, about 2 minutes)
 
-1. Open the Prompter at prompter.techies.tools with a script that opens pages, and click
-   **Before recording** (the button with two squares in the bar at the bottom).
-2. On the **Helper** row, click **Get it**. The file `prompter-helper.zip` downloads.
+1. In Chrome or Edge, go to prompter.techies.tools/helper/prompter-helper.zip (the Producer can
+   also offer it).
+2. The file `prompter-helper.zip` downloads.
 3. Open your **Downloads** folder, right-click `prompter-helper.zip` and choose **Extract All…**,
    then **Extract**. You now have a folder called `prompter-helper` (inside it is another folder with
    the same name: that inner one is the helper). Move it somewhere it can stay, for example
@@ -23,25 +23,27 @@ read your pages, send anything anywhere, or keep anything after you close the br
 6. Click **Load unpacked** and pick the inner `prompter-helper` folder (the one with `manifest.json`
    in it).
 7. "Techies Prompter helper" now shows in the list. Go back to the Prompter tab and reload it (F5).
-8. Open **Before recording** again. The Helper row now says **linked**.
+8. Open **Settings** and point at **Connect main screen**: its tip now says **Through the browser
+   helper**.
 
 If the browser later asks whether to keep developer mode extensions, choose to keep them.
 
 ## What you will see
 
-- **Connect main screen** (or the big button in Before recording) opens the main screen window. When
-  the browser asks whether the Prompter may place windows on your screens, allow it: the window then
-  opens full screen on your other screen. Otherwise drag it there and press F11.
-- Before recording opens each page once, each in its own tab on the main screen.
+- **Connect main screen** opens the main screen window. When the browser asks whether the Prompter
+  may place windows on your screens, allow it: the window then opens full screen on your other
+  screen. Otherwise drag it there and press F11.
+- Right after Connect, the Prompter opens each page once by itself, each in its own tab on the main
+  screen, then goes back to the page at your reading line.
 - While you read, the right tab comes to the front at its line. Scrolling back brings back the page
   you had before.
 - If a switch does not work, your words keep scrolling, nothing pops up, the main screen stays where
   it was, and the "What happens next" strip says **Missed** with an **Open** button.
 - If you close the main screen window, the button says **Connect main screen** again. A page that
-  comes up while you read then says **Missed**; it never opens a new window by itself. Before
-  recording offers to open all the pages again.
-- The Helper row and its **Get it** button show only in Chrome, Edge or another Chromium browser on
-  a computer, not on a phone or tablet.
+  comes up while you read then says **Missed**; it never opens a new window by itself. Connect again
+  and every page opens again.
+- The helper works only in Chrome, Edge or another Chromium browser on a computer, not on a phone or
+  tablet.
 
 ## Update or remove it
 
