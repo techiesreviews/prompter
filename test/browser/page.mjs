@@ -1227,6 +1227,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator("#edge-l").focus();
   await page.keyboard.press("ArrowLeft");
   assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowLeft on the left handle widens by 2");
+  // Screen readers hear the width on both handles, as sliders.
+  assert.deepEqual(await page.evaluate(() => ["#edge-l", "#edge-r"].map((s) => [document.querySelector(s).getAttribute("aria-valuenow"), document.querySelector(s).getAttribute("aria-valuetext")])),
+    [[String(widthAfter + 2), `${widthAfter + 2}%`], [String(widthAfter + 2), `${widthAfter + 2}%`]], "both handles say the width now");
   await page.keyboard.press("ArrowRight");
   assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowRight on the left handle narrows by 2");
   // Back to a new visitor's width for the checks below.
@@ -1906,8 +1909,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await v.locator("#voice-btn").getAttribute("data-state"), "off", "the button stays off until Turn on");
   await v.locator("#voice-yes").click();
   assert.equal(await v.evaluate(() => window.__speech.started), 1);
-  assert.deepEqual([await v.locator("#voice-btn").getAttribute("data-state"), await v.locator("#voice-btn").getAttribute("aria-label"), await v.locator("#voice-pop:popover-open").count()],
-    ["on", "Follow my voice: on", 0], "on, and the question goes away");
+  assert.deepEqual([await v.locator("#voice-btn").getAttribute("data-state"), await v.locator("#voice-btn").getAttribute("aria-pressed"), await v.locator("#voice-btn").getAttribute("aria-label"), await v.locator("#voice-pop:popover-open").count()],
+    ["on", "true", "Follow my voice", 0], "on (pressed, under one fixed name), and the question goes away");
   assert.equal(await v.locator(".auto").getAttribute("aria-pressed"), "false", "auto-scroll pauses");
   assert.deepEqual([await v.locator(".auto").getAttribute("aria-disabled"), await v.locator(".auto").getAttribute("data-tip"), await v.locator(".auto svg").first().evaluate((el) => getComputedStyle(el).opacity)], ["true", "Auto-scroll is off while Follow my voice is on", "0.5"], "play is greyed out and says why (no status pops up)");
   await v.evaluate(() => document.querySelector(".auto").click()); // aria-disabled: Playwright would wait for it to be enabled
@@ -2693,7 +2696,7 @@ export async function run({ browser, base, mode, dist, out }) {
   }), ["none", "none", false, true], "lifted by its shadow only: no border, ring or 1px highlight");
   await closeUp(CW, ".cut-note", "screen-cut-note-close-up");
   await openPop(CW, "#screen-pop");
-  assert.deepEqual([await CW.locator("#screen-s").textContent(), await CW.locator("#screen-toggle").getAttribute("class")], ["Not open", "btn primary screen"], "its popover offers to open it again");
+  assert.deepEqual([await CW.locator("#screen-s").textContent(), await CW.locator("#screen-toggle").getAttribute("class")], ["Closed or cut off", "btn primary screen"], "its popover says it was closed or cut off, and offers to open it again");
   await closeUp(CW, "#screen-pop", "screen-cut-close-up");
   await CW.evaluate(() => document.querySelector("#screen-pop").hidePopover());
   await CW.waitForTimeout(1200);

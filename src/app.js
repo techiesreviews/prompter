@@ -1490,7 +1490,7 @@ function drawFiles() {
   savesSrc.textContent = mine ? "· changed by you" : "· from your agent";
   savesSrc.classList.toggle("mine", mine);
   if (!filesPop.matches(":popover-open")) return;
-  const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? markDir.name : "";
+  const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? `${markDir.name}${sep}${project}` : ""; // the picked folder holds the project folder
   fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(folderHere(scene), scene.base, next))}` : ""}`;
   if (document.activeElement !== folderInput) folderInput.value = project;
   nameSrc.textContent = mine ? "Changed by you" : "Sent by your agent";
@@ -1510,7 +1510,7 @@ function drawFiles() {
       const st = renaming.has(key) ? "Renaming…" : takeBusy(project, s.scene.base, t) ? "OBS still writing…" : "";
       const file = esc(takeFile(s.folder, s.scene.base, t));
       out.push(`<div class="f${best ? " best" : ""}${st ? " busy" : ""}${flashed.has(key) ? " flash" : ""}${filesFresh === key ? " new" : ""}">`
-        + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${st ? " disabled" : ""} aria-label="${best ? "Best take" : `Make take ${t} the best take`}">${best ? "★" : "☆"}</button>`
+        + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${st ? " disabled" : ""} aria-label="${best ? `Take ${t} is the best of ${esc(sceneSay(s.scene))}` : `Make take ${t} the best of ${esc(sceneSay(s.scene))}`}">${best ? "★" : "☆"}</button>`
         + `<span class="nm">${best ? `<b>${BEST_MARK}</b>` : ""}${file}</span><span class="st">${st}</span></div>`);
     }
   }
@@ -2023,7 +2023,7 @@ function drawScreen() {
     : open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
   $("#screen-row").className = "row" + (on ? " ok" : opening ? " busy" : "");
-  $("#screen-s").textContent = on ? where : opening ? "Opening…" : "Not open";
+  $("#screen-s").textContent = on ? where : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
   connectBtn.textContent = on ? (helper.linked ? "Open again" : "Close") : where;
   connectBtn.className = on ? "btn screen" : "btn primary screen";
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
@@ -2033,6 +2033,7 @@ function drawScreen() {
     return `<div class="row${ok ? " ok" : busy ? " busy" : ""}"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s"><span class="mono">${esc(p.where)}</span> · ${says}</span></span><span></span></div>`;
   }).join("");
   if (rows !== rowsDrawn) $("#page-rows").innerHTML = rowsDrawn = rows;
+  $("#page-group").hidden = !pages.length; // a script with no pages has no list to head
 }
 let rowsDrawn = "";
 
@@ -2873,7 +2874,12 @@ function stepRoom() {
 function showWidth() {
   const screen = root.clientWidth;
   const room = stepRoom();
-  showWidthShare(widthPercent(width, screen, room));
+  const share = widthPercent(width, screen, room);
+  showWidthShare(share);
+  for (const edge of document.querySelectorAll(".edge")) { // the edges are sliders for screen readers
+    edge.setAttribute("aria-valuenow", String(share));
+    edge.setAttribute("aria-valuetext", `${share}%`);
+  }
   widthSteps.forEach((btn) => {
     const step = btn.dataset.widthStep;
     btn.setAttribute("aria-pressed", String(width === step || (typeof width === "number" && widthPercent(step, screen, room) === width)));
@@ -3160,7 +3166,7 @@ function aimVoice(top) {
 
 function setVoiceButton() {
   voiceBtn.dataset.state = voiceOn ? "on" : "off";
-  voiceBtn.setAttribute("aria-label", `Follow my voice: ${voiceOn ? "on" : "off"}`);
+  voiceBtn.setAttribute("aria-pressed", String(voiceOn)); // a toggle, like the play button
   setAutoTip();
 }
 

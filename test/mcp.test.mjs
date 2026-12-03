@@ -112,10 +112,15 @@ test("TOOLS-499: make_prompter_link and show_script take the video's title, whic
   assert.equal(readHash(new URL(r.structuredContent.link).hash).name, "Black Friday hosting stack", "the link carries the title as its name (&n=)");
   const long = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "x".repeat(200) });
   assert.equal(readHash(new URL(long.structuredContent.link).hash).name.length, 80, "cut to the longest name a link carries");
-  for (const bad of [12, ["a"], { a: 1 }, undefined, "", "   "]) {
+  for (const bad of [12, ["a"], { a: 1 }]) {
     const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: bad });
     assert.equal(refused.isError, true, JSON.stringify(bad));
-    assert.match(refused.content[0].text, /"title" must be the video's title/);
+    assert.match(refused.content[0].text, /"title" must be the video's title, as text/);
+  }
+  for (const blank of [undefined, "", "   "]) {
+    const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: blank });
+    assert.equal(refused.isError, true, JSON.stringify(blank));
+    assert.match(refused.content[0].text, /"title" is required: pass the video's title \(not empty\)/, "a missing or blank title says it is required");
   }
   assert.equal((await call("check_script", { markdown: EXAMPLE_SCRIPT })).isError, undefined, "check_script needs no title");
   const { result } = await rpc("tools/list");

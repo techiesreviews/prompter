@@ -159,6 +159,7 @@ function scriptArg(args, needsTitle) {
   if (args.preset !== undefined && !isPreset(args.preset)) return { error: `Unknown preset "${args.preset}". Use ${PRESET_NAMES.join(" or ")}.` };
   if (args.saved !== undefined && savedDate(args.saved) === null) return { error: "\"saved\" must be a date like 2026-11-10 (year-month-day), the day the script was saved." };
   const titleOk = typeof args.title === "string" && (!needsTitle || args.title.trim());
+  if (needsTitle && (args.title === undefined || (typeof args.title === "string" && !titleOk))) return { error: "\"title\" is required: pass the video's title (not empty)." };
   if ((needsTitle || args.title !== undefined) && !titleOk) return { error: "\"title\" must be the video's title, as text." };
   return { markdown: args.markdown, preset: args.preset || "default", saved: args.saved, title: scriptName(args.title) };
 }
