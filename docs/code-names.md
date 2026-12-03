@@ -14,6 +14,7 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | point | `bullet` |
 | reminder | `note` (the word is still open for Lex) |
 | camera cue | `faceCue`, `FACE_SPOTS` |
+| spotlight | `spotCue`, `spotRest`, `activeSpot`, `techiesSpot` |
 | link | `link` (all three); `inline` (both kinds among the spoken lines); `inText` and `spans` (only a link in a line) |
 | gap | `gap`; a divider is `skip` |
 | preset | `PRESETS`, `maxWords` |
@@ -39,6 +40,7 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | words already said | `--said` |
 | main screen | `main-screen` |
 | helper | `helper/`, `src/helper.mjs` |
+| site question | `spotSites`, `askSites`, `.ask` |
 | agent | `agent` |
 | MCP | `/mcp`, `src/mcp.mjs`; server name `techies-prompter` |
 | live relay | `relay` |

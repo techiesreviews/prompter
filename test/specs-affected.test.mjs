@@ -25,7 +25,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/obs-standin.mjs"), ["best-mark", "record-light"]);
   assert.deepEqual(reached("test/browser/record-light.mjs"), ["record-light"]);
   assert.deepEqual(reached("test/browser/best-mark.mjs"), ["best-mark"]);
-  assert.deepEqual(reached("src/open-script.mjs"), ["page"]);
+  assert.deepEqual(reached("src/open-script.mjs"), ["helper", "page"], "the spotlight's state lives in the open script");
   assert.deepEqual(reached("src/snap.mjs"), ["hand-scroll", "page", "paragraphs", "record-light"], "snap to the line moves the page for every scroll by hand, and the record light's rail keeps its own wheel");
   assert.deepEqual(reached("fonts/inter-latin.woff2"), ["hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
   assert.deepEqual(reached("scripts/build.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
@@ -36,6 +36,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);
   assert.deepEqual(reached("test/browser/helper.mjs"), ["helper"]);
   assert.deepEqual(reached("helper/screen.js"), ["helper", "page"], "the page suite downloads the helper's zip");
+  for (const file of ["src/spot.mjs", "src/open-script.mjs"]) assert.ok(reached(file).includes("helper"), `${file}: the helper suite lights a spotlight on the main screen`);
   for (const file of ["src/helper.mjs", "src/main-screen.mjs", "src/next-up.mjs"]) assert.ok(reached(file).includes("helper"), `${file}: the helper suite switches tabs and checks Text only's Missed`);
   assert.deepEqual(reached("test/browser/paragraphs.mjs"), ["paragraphs"]);
   assert.deepEqual(reached("test/browser/range-field.mjs"), ["range-field"]);

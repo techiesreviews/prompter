@@ -49,6 +49,10 @@ _Avoid_: note (on screen, until Lex decides)
 A reminder that starts with Face and moves the CamFrame camera, such as `[Face full]`, `[Face small, bottom right]` or `[Face: Scene name]`.
 _Avoid_: camera direction, face note
 
+**Spotlight**:
+A reminder that starts with Spotlight: and names words on the section's page, such as `[Spotlight: the pricing table]`. With the helper, the main screen zooms in on those words with room on every side and dims the rest while its lines are read, then goes back. It happens by itself, so Text only's strip does not list it as a **You** row. Its reminder says **Blocked** (the site was said no to) or **Missed** (the words were not on the page, the answer came too late, or the site question was not answered); Text only hides reminders, so there it shows neither, and the spotlight still runs.
+_Avoid_: highlight, zoom cue
+
 **Link**:
 A page the script opens on the main screen. It comes in three placements: a **top link** (a `- Label: url` line near a section's start), a **link line** (the same line among the spoken lines) and a **link in a line** (`[words](https://…)` inside a spoken line).
 _Avoid_: URL, hyperlink
@@ -160,6 +164,10 @@ The state when a page has cut the main screen off from the Prompter for good, so
 
 **Helper**:
 The small Chrome and Edge add-on, installed once by hand, that gives every page on the main screen a tab of its own.
+
+**Site question**:
+The helper's own question on the main screen's waiting page, one site at a time, before the browser's: **Techies helper wants to mark words on** a site, **Allow** or **Block**. Asked once per site, only for the sites the open script's spotlights use, when the main screen opens and when a script opens, never during a take; a take that starts takes it off the waiting page. Unanswered, the page goes on after a minute and the question waits until the main screen opens again or a script opens.
+_Avoid_: permission prompt (that is the browser's own question after Allow)
 
 ### The agent and the Producer
 

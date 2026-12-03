@@ -3,8 +3,9 @@
 // at the next spoken line, and a quiet strip beside the text lists them: the one that just happened
 // and the next few, each with a kind word (Camera, Page, You) and its words. A page that could not
 // go on the main screen says Missed there, with a button that opens it by hand.
-// scripts/build.mjs inlines this file into the page after src/camframe.mjs and drops the import line
-// below, so keep it free of any other import and use only `export function`/`export const` forms.
+// scripts/build.mjs inlines this file into the page after src/core.mjs and src/camframe.mjs and drops
+// the import lines below, so import only from those and use only `export function`/`export const` forms.
+import { spotRest } from "./core.mjs";
 import { cueRest, cueWords } from "./camframe.mjs";
 
 /** How many switches still to come the strip lists after the one that just happened. */
@@ -22,8 +23,10 @@ export const SWITCH_KINDS = { camera: "Camera", page: "Page", you: "You" };
 export function switchesOf(item, s, l = -1) {
   if (item.type === "link") return [{ kind: "page", text: item.label, s, l, key: `${s}:${l}` }];
   if (item.type !== "note") return [];
-  if (!item.cue) return [{ kind: "you", text: item.text }];
-  const rest = cueRest(item.text);
+  // A spotlight happens by itself on the main screen, so only the reminder's other words are for the reader.
+  const text = item.spot ? spotRest(item.text) : item.text;
+  if (!item.cue) return text ? [{ kind: "you", text }] : [];
+  const rest = cueRest(text);
   return [{ kind: "camera", text: cueWords(item.cue), cue: item.cue }, ...(rest ? [{ kind: "you", text: rest }] : [])];
 }
 

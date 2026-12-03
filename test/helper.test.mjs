@@ -5,7 +5,7 @@ import { inflateRawSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import { HELPER_FILES, INLINED, build, zipStore } from "../scripts/build.mjs";
 import { HELPER_ASK_MS, HELPER_ASKS, HELPER_TAG, HELPER_ZIP, helperInstallable, helperLink } from "../src/helper.mjs";
-import { PLAIN_WINDOW, pageAddress, prompterSite, screenArea, startHelper } from "../helper/screen.js";
+import { PLAIN_WINDOW, pageAddress, prompterSite, screenArea, siteOf, startHelper } from "../helper/screen.js";
 
 const root = resolve(import.meta.dirname, "..");
 const read = (file) => readFileSync(join(root, file), "utf8");
@@ -31,7 +31,7 @@ test("the page inlines the helper's link after the main screen's rules", () => {
   assert.ok(INLINED.includes("src/helper.mjs"));
   assert.ok(INLINED.indexOf("src/main-screen.mjs") < INLINED.indexOf("src/helper.mjs"));
   assert.equal(HELPER_ZIP, "/helper/prompter-helper.zip");
-  assert.deepEqual(HELPER_ASKS, { open: "open-screen", show: "show", wait: "wait" });
+  assert.deepEqual(HELPER_ASKS, { open: "open-screen", show: "show", wait: "wait", spot: "spot", sites: "sites" });
 });
 
 test("the page and the helper find each other: hello, then here", () => {
@@ -103,12 +103,21 @@ test("a main screen closed by hand is passed on", () => {
   assert.deepEqual(screens, [false]);
 });
 
+test("an answer on the main screen's site question is passed on", () => {
+  let sites = 0;
+  const link = helperLink({ post() {}, clock: fakeClock(), onSites: () => sites++ });
+  link.receive({ [HELPER_TAG]: "helper", type: "sites" });
+  link.receive({ [HELPER_TAG]: "page", type: "sites" });
+  assert.equal(sites, 1);
+});
+
 test("the extension asks for as little as it can, on the Prompter's sites only", () => {
   const manifest = JSON.parse(read("helper/manifest.json"));
   assert.equal(manifest.manifest_version, 3);
-  assert.deepEqual(manifest.permissions, ["storage"], "no tabs, no host or history access");
-  assert.equal(manifest.host_permissions, undefined);
+  assert.deepEqual(manifest.permissions, ["storage", "scripting"], "no tabs, no history access");
+  assert.equal(manifest.host_permissions, undefined, "no site's pages up front");
   assert.equal(manifest.optional_permissions, undefined);
+  assert.deepEqual(manifest.optional_host_permissions, ["https://*/*", "http://*/*"], "a site's pages only once the person allows that one site");
   assert.equal(manifest.externally_connectable, undefined);
   assert.equal(manifest.web_accessible_resources, undefined);
   assert.deepEqual(manifest.content_scripts, [{
@@ -120,8 +129,9 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   const content = read("helper/content.js");
   assert.ok(content.includes(`const TAG = "${HELPER_TAG}";`), "the tab's part uses the page's tag");
   assert.match(content, /e\.source !== window \|\| e\.origin !== location\.origin/, "and hears only its own page");
-  assert.match(content, /sendMessage\(\{ type: m\.type, url: m\.url, area: m\.area, until: m\.until, click: m\.click === true \}\)/, "and passes on only the ask, the address, the area, until when the page waits and whether a click asked");
-  assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
+  assert.match(content, /const ask = \{ type: m\.type, url: m\.url, area: m\.area, until: m\.until, click: m\.click === true \};/, "and passes on only the ask, the address, the area, until when the page waits and whether a click asked");
+  assert.match(content, /sendMessage\(ask\)/);
+  assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js") + read("helper/spot.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
 });
 
 test("only the Prompter's sites and web pages count", () => {
@@ -133,6 +143,9 @@ test("only the Prompter's sites and web pages count", () => {
   assert.deepEqual(screenArea({ left: 1920, top: 0, width: 1920, height: 1040, extra: 1 }), { left: 1920, top: 0, width: 1920, height: 1040 });
   assert.deepEqual(screenArea({ left: -1280, top: -20, width: 1280, height: 1000 }), { left: -1280, top: -20, width: 1280, height: 1000 });
   for (const no of [null, undefined, "x", { left: 0, top: 0, width: 10, height: 900 }, { left: 0.5, top: 0, width: 900, height: 900 }, { left: 0, top: 0, width: 900 }]) assert.equal(screenArea(no), null);
+  assert.equal(siteOf("https://a.example/x?y#z"), "https://a.example/*");
+  assert.equal(siteOf("http://b.example:8080/"), "http://b.example/*");
+  for (const no of ["javascript:alert(1)", "file:///c:/x", "chrome://settings", "not a url", undefined, "https://*.example/"]) assert.equal(siteOf(no), "", String(no));
 });
 
 // A browser that keeps windows and tabs in memory, enough for the helper's calls.
@@ -140,24 +153,38 @@ function fakeChrome() {
   const windows = new Map();
   const tabs = new Map();
   const session = new Map();
+  const local = new Map();
+  const granted = new Set();
   const calls = [];
   const listeners = { message: [], windowGone: [], tabGone: [] };
   let nextId = 100;
   const sentToTabs = [];
+  const area = (map) => ({
+    async get(key) {
+      if (key === null) return Object.fromEntries(map);
+      return map.has(key) ? { [key]: structuredClone(map.get(key)) } : {};
+    },
+    async set(items) { for (const [k, v] of Object.entries(items)) map.set(k, structuredClone(v)); },
+    async remove(key) { map.delete(key); },
+  });
   const chrome = {
-    calls, wins: windows, tabMap: tabs, session, sentToTabs, listeners,
+    calls, wins: windows, tabMap: tabs, session, local, granted, sentToTabs, listeners,
     runtime: {
       getURL: (path) => `chrome-extension://abc/${path}`,
       onMessage: { addListener: (fn) => listeners.message.push(fn) },
     },
-    storage: {
-      session: {
-        async get(key) {
-          if (key === null) return Object.fromEntries(session);
-          return session.has(key) ? { [key]: structuredClone(session.get(key)) } : {};
-        },
-        async set(items) { for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v)); },
-        async remove(key) { session.delete(key); },
+    storage: { session: area(session), local: area(local) },
+    permissions: {
+      async contains({ origins }) { return origins.every((o) => granted.has(o)); },
+    },
+    // What the page script answers (`result`), or a refusal (`fail`: the tab went to another site).
+    scripting: {
+      result: true,
+      fail: false,
+      async executeScript(opts) {
+        calls.push(["scripting", opts.target.tabId, opts.files || opts.args]);
+        if (chrome.scripting.fail) throw new Error("Cannot access contents of the page");
+        return [{ result: opts.files ? undefined : chrome.scripting.result }];
       },
     },
     windows: {
@@ -184,6 +211,14 @@ function fakeChrome() {
         if (!tabs.has(id)) throw new Error("no tab");
         calls.push(["tabs.update", id, opts]);
         return Object.assign(tabs.get(id), opts);
+      },
+      // As in the browser: a tab's address shows only for a site the helper may open (`landed`: where
+      // the link went on to).
+      async get(id) {
+        if (!tabs.has(id)) throw new Error("no tab");
+        const t = tabs.get(id);
+        const u = new URL(t.landed ?? t.url);
+        return { ...t, status: t.status ?? "complete", url: granted.has(`${u.protocol}//${u.hostname}/*`) ? u.href : undefined };
       },
       async sendMessage(id, m) { sentToTabs.push([id, m]); },
       onRemoved: { addListener: (fn) => listeners.tabGone.push(fn) },
@@ -331,21 +366,209 @@ test("a reloaded Prompter tab gets its open main screen back", async () => {
   assert.deepEqual(await chrome.ask({ type: "show", url: "https://a.example/" }), { ok: true, opened: false }, "and its page's tab comes back");
 });
 
+// The helper's own waiting page on the main screen (tab 101 of window 100).
+const OWN_PAGE = { tab: { id: 101, windowId: 100 }, frameId: 0, url: "chrome-extension://abc/waiting.html", origin: "chrome-extension://abc" };
+
+test("Connect asks on the main screen about each of the script's sites once, never one already answered", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  chrome.granted.add("https://ok.example/*");
+  chrome.local.set("blocked", ["https://no.example/*"]);
+  assert.deepEqual(await chrome.ask({ type: "sites", sites: ["https://a.example/*"] }), { ok: false, error: "no main screen" });
+  assert.equal(chrome.session.has("asking"), false);
+  await chrome.ask({ type: "open-screen" });
+  chrome.calls.length = 0;
+  const answer = await chrome.ask({ type: "sites", sites: ["https://ok.example/*", "https://no.example/*", "https://a.example/*", "https://a.example/*", "<all_urls>", "https://*.example/*", "https://b.example:8080/*", "https://b.example/x*", "javascript:x", 5] });
+  assert.deepEqual(answer, { ok: true, allowed: ["https://ok.example/*"], blocked: ["https://no.example/*"], asking: ["https://a.example/*"] }, "only plain sites; never every site or a wildcard");
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://a.example/*", tabIds: [7] }]);
+  assert.deepEqual(chrome.calls, [["tabs.update", 101, { active: true }]], "the waiting page comes forward with the question");
+  chrome.calls.length = 0;
+  assert.deepEqual(await chrome.ask({ type: "sites", sites: ["https://ok.example/*"] }), { ok: true, allowed: ["https://ok.example/*"], blocked: [], asking: [] });
+  assert.deepEqual(chrome.calls, [], "nothing to ask: the main screen stays as it is");
+  await chrome.ask({ type: "open-screen" }, { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] }, { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" });
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://a.example/*", tabIds: [7, 8] }], "one question, both Prompter tabs hear its answer");
+  const many = Array.from({ length: 80 }, (_, i) => `https://s${i}.example/*`);
+  assert.equal((await chrome.ask({ type: "sites", sites: many })).asking.length, 50, "at most 50");
+});
+
+test("only the main screen's own page answers: Allow lets the spotlight in, Block is remembered, the Prompter tab hears", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*", "https://b.example/*"] });
+  assert.equal(await chrome.ask({ type: "answer", site: "https://a.example/*" }), "ignored", "the Prompter page cannot answer for the person");
+  assert.equal(await chrome.ask({ type: "answer", site: "https://a.example/*" }, { tab: { id: 5, windowId: 1 }, frameId: 0, url: "https://a.example/", origin: "https://a.example" }), "ignored", "nor a web page");
+  chrome.granted.add("https://a.example/*"); // Allow, then the browser's own yes
+  assert.deepEqual(await chrome.ask({ type: "answer", site: "https://a.example/*" }, OWN_PAGE), { ok: true });
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://b.example/*", tabIds: [7] }]);
+  assert.deepEqual(chrome.sentToTabs.at(-1), [7, { type: "sites" }]);
+  assert.deepEqual(chrome.local.get("blocked"), undefined);
+  assert.deepEqual(await chrome.ask({ type: "answer", site: "https://b.example/*", block: true }, OWN_PAGE), { ok: true });
+  assert.deepEqual(chrome.local.get("blocked"), ["https://b.example/*"], "Block is kept for good");
+  assert.equal(chrome.session.has("asking"), false);
+  assert.deepEqual(await chrome.ask({ type: "answer", site: "https://c.example/*" }, OWN_PAGE), { ok: false, error: "not asked" });
+  assert.deepEqual(await chrome.ask({ type: "sites", sites: ["https://a.example/*", "https://b.example/*"] }), { ok: true, allowed: ["https://a.example/*"], blocked: ["https://b.example/*"], asking: [] }, "the next Connect asks nothing again");
+});
+
+test("an Allow the browser's own question refused is no Block: not asked again at once, but at the next Connect or script", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] });
+  assert.deepEqual(await chrome.ask({ type: "answer", site: "https://a.example/*", block: false }, OWN_PAGE), { ok: true }, "Allow, then the browser's question closed");
+  assert.equal(chrome.local.get("blocked"), undefined, "not kept as Block");
+  assert.equal(chrome.session.has("asking"), false);
+  assert.deepEqual(await chrome.ask({ type: "sites", sites: ["https://a.example/*"], again: true }), { ok: true, allowed: [], blocked: [], asking: [] }, "the Prompter's ask after the answer does not put it up again");
+  assert.equal(chrome.session.has("asking"), false);
+  assert.deepEqual(await chrome.ask({ type: "sites", sites: ["https://a.example/*"] }), { ok: true, allowed: [], blocked: [], asking: ["https://a.example/*"] }, "the next Connect or script asks again");
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://a.example/*", tabIds: [7] }]);
+  assert.equal(chrome.session.has("later"), false);
+});
+
+test("a closed Prompter tab's questions go with it", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] });
+  chrome.listeners.tabGone[0](7);
+  await flush();
+  await flush();
+  assert.equal(chrome.session.has("asking"), false);
+});
+
+test("a main screen closed by hand takes its Prompter tab's questions with it, never another tab's", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  const eight = { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" };
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] });
+  await chrome.ask({ type: "open-screen" }, eight);
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*", "https://b.example/*"] }, eight);
+  const winId = [...chrome.wins.keys()][0]; // tab 7's main screen
+  chrome.wins.delete(winId);
+  await chrome.listeners.windowGone[0](winId);
+  await flush();
+  await flush();
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://a.example/*", tabIds: [8] }, { site: "https://b.example/*", tabIds: [8] }], "tab 8's questions stay");
+  // The next Connect asks again, on a new main screen.
+  await chrome.ask({ type: "open-screen" });
+  assert.deepEqual((await chrome.ask({ type: "sites", sites: ["https://a.example/*"] })).asking, ["https://a.example/*"]);
+});
+
+test("a take takes only that Prompter tab's questions off the main screen", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  const eight = { tab: { id: 8, windowId: 1 }, frameId: 0, origin: "https://prompter.techies.tools" };
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] });
+  await chrome.ask({ type: "open-screen" }, eight);
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*", "https://b.example/*"] }, eight);
+  await chrome.ask({ type: "sites", sites: ["https://c.example/*"] });
+  chrome.calls.length = 0;
+  assert.deepEqual(await chrome.ask({ type: "sites", withdraw: true, sites: ["https://d.example/*"] }), { ok: true });
+  assert.deepEqual(chrome.session.get("asking"), [{ site: "https://a.example/*", tabIds: [8] }, { site: "https://b.example/*", tabIds: [8] }], "another tab's questions stay");
+  assert.deepEqual(chrome.calls, [], "nothing comes forward and nothing new is asked");
+  assert.deepEqual(await chrome.ask({ type: "sites", withdraw: true }, eight), { ok: true });
+  assert.equal(chrome.session.has("asking"), false);
+});
+
+test("a take's withdraw still takes the questions off when its turn comes late", async () => {
+  const chrome = fakeChrome();
+  const now = 1000;
+  startHelper(chrome, () => now);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "sites", sites: ["https://a.example/*"] });
+  assert.deepEqual(await chrome.ask({ type: "sites", withdraw: true, until: now - 1 }), { ok: true });
+  assert.equal(chrome.session.has("asking"), false);
+});
+
+test("a spotlight runs only in the main screen's tab for that page, on an allowed site", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  const spot = (fields) => chrome.ask({ type: "spot", url: "https://a.example/", words: "pricing", on: true, ...fields });
+  assert.deepEqual(await spot(), { ok: false, error: "no main screen" });
+  await chrome.ask({ type: "open-screen" });
+  assert.equal(chrome.wins.size, 1);
+  await chrome.ask({ type: "show", url: "https://a.example/" });
+  const tabId = [...chrome.tabMap.values()].find((t) => t.url === "https://a.example/").id;
+  assert.deepEqual(await spot({ url: "https://b.example/" }), { ok: false, error: "missed" }, "its page is not open");
+  assert.deepEqual(await spot(), { ok: false, error: "not asked" }, "a site never asked about is not Blocked: the Prompter asks first");
+  chrome.local.set("blocked", ["https://a.example/*"]);
+  assert.deepEqual(await spot(), { ok: false, error: "blocked" }, "only a site Lex blocked says Blocked");
+  chrome.local.delete("blocked");
+  assert.equal(chrome.calls.filter(([c]) => c === "scripting").length, 0, "nothing runs on a site not allowed");
+  chrome.granted.add("https://a.example/*");
+  assert.deepEqual(await spot(), { ok: true });
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting"), [["scripting", tabId, ["spot.js"]], ["scripting", tabId, ["pricing", true, null]]]);
+  const until = Date.now() + 60_000;
+  await spot({ until });
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", true, until]], "the page checks the deadline again before it zooms");
+  chrome.scripting.result = false;
+  assert.deepEqual(await spot({ words: "nowhere" }), { ok: false, error: "missed" }, "the words are not on the page");
+  chrome.scripting.fail = true;
+  assert.deepEqual(await spot(), { ok: false, error: "missed" }, "the tab went to another site while loading");
+  chrome.scripting.fail = false;
+  chrome.scripting.result = true;
+  const calls = chrome.calls.length;
+  const tab = chrome.tabMap.get(tabId);
+  tab.landed = "https://www.a.example/";
+  assert.deepEqual(await spot(), { ok: false, error: "other site" }, "a link that went on to another site says so, not a silent Missed");
+  assert.equal(chrome.calls.length, calls, "nothing runs on the other site");
+  tab.status = "loading";
+  chrome.scripting.fail = true; // the browser refuses a page on a site not allowed
+  assert.deepEqual(await spot(), { ok: false, error: "missed" }, "still loading: the Prompter tries again");
+  chrome.scripting.fail = false;
+  delete tab.status;
+  chrome.granted.add("https://www.a.example/*");
+  assert.deepEqual(await spot(), { ok: true }, "a site it went on to that was allowed too: the spotlight works there");
+  chrome.granted.delete("https://www.a.example/*");
+  delete tab.landed;
+  for (const words of [5, "x".repeat(201)]) assert.deepEqual(await spot({ words }), { ok: false, error: "bad words" });
+  assert.deepEqual(await spot({ until: 1 }), { ok: false, error: "too late" });
+  assert.deepEqual(await spot({ on: false, until: 1 }), { ok: true }, "turning it off is never too late");
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", false, 1]], "it turns off only the spotlight with those words");
+  assert.equal(chrome.wins.size, 1, "a spotlight never opens a window");
+});
+
 // helper/content.js in a stand-in tab: what the page posts, what goes to the background, what it hears back.
 function contentTab(sendMessage) {
   const heard = [];
   const posted = [];
   let onMessage;
+  let fromHelper;
   const window = {
     addEventListener: (type, fn) => { if (type === "message") onMessage = fn; },
     postMessage: (m, origin) => posted.push([m, origin]),
   };
-  const chrome = { runtime: { getManifest: () => ({ version: "1.0.0" }), sendMessage: (m) => { heard.push(m); return sendMessage(m); }, onMessage: { addListener() {} } } };
+  const chrome = { runtime: { getManifest: () => ({ version: "1.0.0" }), sendMessage: (m) => { heard.push(m); return sendMessage(m); }, onMessage: { addListener(fn) { fromHelper = fn; } } } };
   const location = { origin: "https://prompter.techies.tools" };
   new Function("window", "chrome", "location", read("helper/content.js"))(window, chrome, location);
   const page = (data, source = window) => onMessage({ source, origin: location.origin, data });
-  return { heard, posted, page, window };
+  const helper = (m) => fromHelper(m);
+  return { heard, posted, page, helper, window };
 }
+
+test("the tab's part passes on a spotlight's words and a script's sites, and tells the page when a question was answered", async () => {
+  const tab = contentTab(async () => ({ ok: true }));
+  tab.posted.length = 0;
+  tab.page({ [HELPER_TAG]: "page", type: "spot", id: 1, url: "https://a.example/", words: "pricing", on: true, script: "secret" });
+  tab.page({ [HELPER_TAG]: "page", type: "spot", id: 2, url: "https://a.example/", words: 5, on: "yes" });
+  tab.page({ [HELPER_TAG]: "page", type: "sites", id: 3, sites: ["https://a.example/*", 5, { x: 1 }], withdraw: "yes", again: "yes" });
+  tab.page({ [HELPER_TAG]: "page", type: "sites", id: 4, withdraw: true });
+  tab.page({ [HELPER_TAG]: "page", type: "sites", id: 5, sites: [], again: true });
+  await flush();
+  assert.deepEqual(tab.heard, [
+    { type: "spot", url: "https://a.example/", area: undefined, until: undefined, click: false, words: "pricing", on: true },
+    { type: "spot", url: "https://a.example/", area: undefined, until: undefined, click: false },
+    { type: "sites", url: undefined, area: undefined, until: undefined, click: false, sites: ["https://a.example/*"] },
+    { type: "sites", url: undefined, area: undefined, until: undefined, click: false, withdraw: true },
+    { type: "sites", url: undefined, area: undefined, until: undefined, click: false, sites: [], again: true },
+  ]);
+  tab.posted.length = 0;
+  tab.helper({ type: "sites" });
+  assert.deepEqual(tab.posted, [[{ type: "sites", [HELPER_TAG]: "helper" }, "https://prompter.techies.tools"]]);
+});
 
 test("the tab's part passes on only the ask, and answers no when the helper has gone", async () => {
   const tab = contentTab(async () => ({ ok: true, opened: true, extra: "kept" }));
@@ -380,7 +603,7 @@ test("the built download holds every file of helper/, exactly", () => {
 });
 
 test("the download holds the extension's files in one folder, as the build zips them", () => {
-  assert.deepEqual(HELPER_FILES, ["manifest.json", "background.js", "screen.js", "content.js", "waiting.html", "waiting.js"]);
+  assert.deepEqual(HELPER_FILES, ["manifest.json", "background.js", "screen.js", "content.js", "spot.js", "waiting.html", "waiting.js"]);
   const zip = zipStore([["a/one.txt", Buffer.from("hello")], ["a/two.txt", Buffer.from("")]]);
   const entries = unzip(zip);
   assert.deepEqual(entries.map(([n, d]) => [n, d.toString()]), [["a/one.txt", "hello"], ["a/two.txt", ""]]);

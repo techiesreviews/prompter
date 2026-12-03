@@ -11,7 +11,7 @@ export const REACHES = {
   page: either(/^(src\/(?!.*\.md$)|helper\/|fonts\/|scripts\/build\.mjs$|wrangler\.jsonc$|test\/browser\/page\.mjs$)/, RUNNER),
   // The browser helper (helper/, a Chrome extension) loaded in the browser: tabs on the main screen and
   // Text only's Missed when a switch fails.
-  helper: either(/^(helper\/|src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|next-up\.mjs|main-screen\.mjs|helper\.mjs)$|scripts\/build\.mjs$|test\/browser\/helper\.mjs$)/, RUNNER),
+  helper: either(/^(helper\/|src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|next-up\.mjs|main-screen\.mjs|helper\.mjs|spot\.mjs|open-script\.mjs)$|scripts\/build\.mjs$|test\/browser\/helper\.mjs$)/, RUNNER),
   "reading-wrap": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/reading-wrap\.mjs$)/, RUNNER),
   paragraphs: either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/paragraphs\.mjs$)/, RUNNER),
   // The record light, plus what it checks beside the light: Text only's card, the Producer's cue through
