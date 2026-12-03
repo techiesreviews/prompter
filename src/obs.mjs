@@ -115,6 +115,28 @@ export function isTakeName(format) {
 /** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
 export const BEST_MARK = "0-";
 
+/** A folder's name as words, first letter big: "Melapress black friday" for `melapress-black-friday`. */
+export function titleCase(slug) {
+  const words = String(slug).split("-").join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * best-takes.md in a project's folder (TOOLS-500): each scene in script order with its best take, and where
+ * that take's file is in the folder. `scenes` [{ number, words, base, best, count, file? }]: `file` is the
+ * favourite's file as it is on disk (with its 0-); without it, the name OBS records it under.
+ */
+export function bestTakesMd({ folder, updated, scenes }) {
+  const lines = [`# ${titleCase(folder)}: best takes`, `Updated ${updated}`, ""];
+  for (const s of scenes) {
+    const name = `${s.number ? `${pad2(s.number)} ` : ""}${s.words}`;
+    if (!s.best) { lines.push(`- ${name}: no takes yet`); continue; }
+    const file = s.file || `${BEST_MARK}scene-${s.base}-take-${pad2(s.best)}`;
+    lines.push(`- ${name}: take ${s.best} of ${s.count}`, `  ${s.base}/${file}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 /** A folder's own name from its path ("Stream" for "D:\\Stream\\"); "" for a drive's root or no path. */
 export function dirName(dir) {
   const last = String(dir || "").split(/[\\/]+/).filter(Boolean).at(-1) || "";
