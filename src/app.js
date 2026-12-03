@@ -2185,8 +2185,10 @@ function prepState(page) {
   return said || "wait";
 }
 // Connect (Settings' Main screen button, the cut-off note's button): the pages still to open go first.
-// While OBS records (or a take is starting) the main screen may be on the recording, so no page pre-opens.
-const takeRuns = () => obs.state === "on" && Boolean(obs.recording || obs.starting);
+// While OBS records, or may begin any moment, the main screen may be on the recording, so no page pre-opens:
+// a take on its way, one OBS has taken and not begun (pending), one whose start got no answer (maybe), and
+// a take still recording while the link reconnects.
+const takeRuns = () => obs.on && Boolean(obs.recording || obs.starting || obs.pending || obs.maybe);
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
   if (takeRuns()) { connect(); setStatus("Pages not opened while recording."); return; }
@@ -3103,11 +3105,20 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); sho
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
+// The cue box's text and Settings scroll themselves and keep the turn (overscroll-behavior: contain). The open
+// scene rail scrolls itself only while there is more of it that way (dir: 1 down, -1 up, 0 either); with
+// nothing left to scroll there the turn is the script's, so snap to the line moves it as anywhere else.
+const scrollsItself = (el, dir) => {
+  const box = el?.closest?.(".ask-text, .settings-pop, .rec-rail");
+  if (!box || !box.matches(".rec-rail")) return Boolean(box);
+  if (getComputedStyle(box).overflowY === "hidden" || box.scrollHeight <= box.clientHeight) return false;
+  return dir > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : dir < 0 ? box.scrollTop > 0 : true;
+};
 for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
     // They scroll themselves, never the script; a wheel turn with no button down there still lets go of
     // a scrollbar the page never heard released.
-    if (e.target.closest?.(".ask-text, .settings-pop, .rec-rail")) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
+    if (scrollsItself(e.target, type === "wheel" ? Math.sign(e.deltaY) : 0)) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
@@ -3118,7 +3129,7 @@ for (const type of ["wheel", "touchmove"]) {
 // a dialog, a popover under the pointer and the reading line being dragged keep the browser's own wheel.
 window.addEventListener("wheel", (e) => {
   if (e.ctrlKey || e.shiftKey || isEmpty() || lineDrag || document.querySelector("dialog[open]")) return;
-  if (e.target.closest?.(".ask-text, .settings-pop, .rec-rail, dialog, :popover-open")) return;
+  if (scrollsItself(e.target, Math.sign(e.deltaY)) || e.target.closest?.("dialog, :popover-open")) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
   const lineH = snapLineH();
@@ -3312,14 +3323,14 @@ document.addEventListener("keydown", (e) => {
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
   // Up and down glide a line onto the reading line (snap to the line); in a box that scrolls itself they scroll it.
-  else if ((k === "ArrowDown" || k === "ArrowUp") && !e.target.closest(".ask-text, .settings-pop, .rec-rail")) {
+  else if ((k === "ArrowDown" || k === "ArrowUp") && !scrollsItself(e.target, k === "ArrowDown" ? 1 : -1)) {
     e.preventDefault();
     handScroll();
     snapDisarm();
     snap.step(k === "ArrowDown" ? 1 : -1);
   }
   // Home and End: the browser jumps (the reader takes over from the voice) and the page settles on a line.
-  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!e.target.closest(".ask-text, .settings-pop, .rec-rail")) snapArm(); }
+  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!scrollsItself(e.target, k === "End" ? 1 : -1)) snapArm(); }
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));

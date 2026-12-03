@@ -139,11 +139,14 @@ test("with reduced motion every move is an instant jump by the same lines", () =
   p.snap.step(1);
   assert.equal(p.view.scrollY, 180);
   assert.equal(p.queue.length, 0, "no frames");
+  assert.equal(p.snap.gliding, false, "no glide is left running");
   p.snap.step(1, 6);
   assert.equal(p.view.scrollY, 420);
   p.view.scrollY = 430;
   p.snap.settle();
   assert.equal(p.view.scrollY, 420);
+  assert.equal(p.queue.length, 0, "a settle asks for no frames either");
+  assert.equal(p.snap.gliding, false);
 });
 
 test("settle: the nearest line eases onto the reading line, and nothing moves when it is there", () => {
