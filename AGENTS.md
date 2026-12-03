@@ -2,7 +2,7 @@
 
 Public teleprompter at https://prompter.techies.tools plus an open, stateless MCP endpoint at `/mcp`. Owner: Lex (non-technical; explain in plain words).
 
-What things are called: `docs/words.md`. Use those words in screens, docs and messages to Lex; in code keep the `code:` name the list gives where there is one, and use the list's word for new names. Add a word there when a step brings in a new thing a person sees.
+What things are called: `GLOSSARY.md` (use those words in screens, docs and messages to Lex; add a word when a step brings in a new thing a person sees); what the code calls them: `docs/code-names.md` (keep those names in code, and use the glossary's word for new names); why things are the way they are: `docs/adr/`.
 
 ## Rules
 
