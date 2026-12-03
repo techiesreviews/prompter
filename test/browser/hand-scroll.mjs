@@ -507,7 +507,7 @@ export async function run({ browser, base, out }) {
       await settle(page);
       // Snap to the line: let go, the nearest line settles onto the reading line (this one or the next).
       const landed = await atLine(page);
-      assert.ok(index(landed) < 5 && index(landed) - index(here) <= 1, `a word heard as the scrollbar is let go does not pull the page back (${landed})`);
+      assert.ok(index(landed) < 5 && Math.abs(index(landed) - index(here)) <= 1, `a word heard as the scrollbar is let go does not pull the page back (${landed})`);
       await say(page, "foxtrot meadows bloom golf islands"); // the phrase ends
       await settle(page);
       await goesOnFromHere(page, landed, "words heard as the scrollbar is let go");
@@ -851,6 +851,15 @@ export async function run({ browser, base, out }) {
       await page.keyboard.up("Shift");
       await page.waitForTimeout(500);
       assert.equal(await page.evaluate(() => scrollY), y, "a Shift wheel turn leaves the script where it is");
+      // Ctrl and the wheel (a pinch on a trackpad) is the browser's zoom: snap leaves it alone.
+      const pinch = await page.evaluate(() => {
+        const e = new WheelEvent("wheel", { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true, clientX: 683, clientY: 400 });
+        document.querySelector(".script").dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+      await page.waitForTimeout(500);
+      assert.equal(pinch, false, "a Ctrl wheel turn keeps the browser's own zoom");
+      assert.equal(await page.evaluate(() => scrollY), y, "a Ctrl wheel turn glides no line");
       // Over Settings the wheel scrolls Settings, never the script.
       await page.locator(".dock .settings-btn").click();
       await page.locator("#settings:popover-open").waitFor();
@@ -859,7 +868,7 @@ export async function run({ browser, base, out }) {
       await page.mouse.wheel(0, 100);
       await page.waitForTimeout(500);
       assert.equal(await page.evaluate(() => scrollY), y, "a wheel turn over Settings leaves the script where it is");
-      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift and a wheel over Settings leave the script alone");
+      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift, Ctrl and a wheel over Settings leave the script alone");
     } finally { await context.close(); }
   }
 
