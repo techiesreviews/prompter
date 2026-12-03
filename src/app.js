@@ -2191,7 +2191,8 @@ function prepState(page) {
 const takeRuns = () => obs.on && Boolean(obs.recording || obs.starting || obs.pending || obs.maybe);
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
-  if (takeRuns()) { connect(); setStatus("Pages not opened while recording."); return; }
+  // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
+  if (takeRuns()) { connect(); setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording."); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
   // A page that didn’t open is not marked opened, so this run tries it once more (and only once).
   for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);

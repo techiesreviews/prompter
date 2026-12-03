@@ -1353,11 +1353,18 @@ export async function run({ browser, base, mode, out }) {
     const starts = obs.requests("StartRecord").length;
     await pp.keyboard.press("r");
     await obsUntil(() => obs.requests("StartRecord").length > starts, "the start is on its way");
-    await pp.waitForTimeout(300); // OBS's answer is in
+    await pp.waitForTimeout(300); // the stand-in answers a start at once, so OBS's answer is in
+    await pp.evaluate(() => {
+      const status = document.querySelector(".status");
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+    });
     await connectNow();
     await pp.waitForTimeout(3600);
     const visits = await pp.evaluate(() => window.__screen.visits);
-    assert.ok(!visits.includes("https://example.com/b"), `no page pre-opens while OBS has taken a take's start and not begun it (${visits.join(", ")})`);
+    // A is the reading line's page, which Connect shows by itself; a run would show it again after B.
+    assert.ok(visits.filter((u) => u === "https://example.com/a").length <= 1 && !visits.includes("https://example.com/b"), `no page pre-opens while OBS has taken a take's start and not begun it (${visits.join(", ")})`);
+    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
   } finally {
     await prep.close();
     await obs.stop();
