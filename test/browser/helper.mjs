@@ -571,6 +571,38 @@ async function spotPageChecks({ browser, ok }) {
     assert.match(still.transform, /scale\((?!1\))/, "zoomed at once");
     ok("with reduced motion the zoom is there at once, without moving");
 
+    // Parts the page pins to the screen (a header at the top, a cookie bar at the bottom, one already moved with
+    // `translate`) stay where they were on the screen while the zoom is on, zoomed with the rest like a camera,
+    // instead of jumping to the top of the page and out of sight; off puts their own styles back.
+    const pinned = await ctx.newPage();
+    pinned.on("pageerror", (e) => errors.push(e.message));
+    await pinned.emulateMedia({ reducedMotion: "reduce" });
+    await pinned.setContent(`<!doctype html><html><body style="margin:0">
+      <header id="top" style="position:fixed;top:0;left:0;right:0;height:60px;background:#ccc">Site header</header>
+      <div id="bar" style="position:fixed;bottom:0;left:0;width:50%;height:40px;background:#eee;translate:10px -5px">We use cookies</div>
+      <div>${lines(60, "Filler line")}The pinned words are here.<br>${lines(200, "More filler")}</div></body></html>`);
+    await pinned.addScriptTag({ path: join(HELPER_DIR, "spot.js") });
+    await pinned.evaluate(() => window.scrollTo(0, 800));
+    const pins = () => pinned.evaluate(() => ["top", "bar"].map((id) => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return { id, x: r.left, y: r.top, w: r.width, h: r.height, style: document.getElementById(id).style.cssText };
+    }));
+    const before = await pins();
+    assert.equal(await pinned.evaluate(() => techiesSpot.spot("the pinned words", true)), true);
+    const zoom = await pinned.evaluate(() => document.documentElement.style.transform);
+    const [, tx, ty, z] = zoom.match(/translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([\d.e]+)\)/).map(Number);
+    const during = await pins();
+    for (const [i, b] of before.entries()) {
+      const d = during[i];
+      const want = { x: tx + z * b.x, y: ty + z * b.y, w: z * b.w, h: z * b.h };
+      assert.ok(["x", "y", "w", "h"].every((k) => Math.abs(d[k] - want[k]) < 1), `${b.id} stays where it was on the screen, zoomed: ${JSON.stringify({ before: b, during: d, want })}`);
+    }
+    await pinned.evaluate(() => techiesSpot.spot("the pinned words", false));
+    await pinned.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
+    assert.deepEqual((await pins()).map((p) => p.style), before.map((p) => p.style), "the pinned parts' own styles are back");
+    await pinned.close();
+    ok("parts the page pins to the screen stay in place under the zoom, zoomed with the page, and get their own styles back");
+
     // A fresh page with `body`, the spotlight turned on `W`: true when it was shown, and whether its box sits on #real.
     const W = "Our pricing starts at nine dollars";
     const sr = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";

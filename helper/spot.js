@@ -112,6 +112,52 @@ if (!globalThis.techiesSpot) {
     return later;
   }
 
+  // Parts the page pins to the screen (position: fixed: headers, cookie bars, chat bubbles). The zoom is a
+  // transform on the page's root, and a transformed root takes such parts along as if pinned to the top of
+  // the page: scrolled down, they would jump out of sight while the zoom is on. So each one moves back by
+  // the distance it jumped (its own `translate` kept), and the zoom then takes it along like the rest of
+  // the screen, as a camera would. The cost: a pinned part sized to the screen in % grows to the page's
+  // height while the zoom is on (its top stays put), and a pinned part inside another one is not moved.
+  let pins = []; // [element, its own translate, its priority] while moved
+  function pinnedParts() {
+    const found = [];
+    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (el) => {
+        if (el.matches(SKIP)) return NodeFilter.FILTER_REJECT;
+        if (getComputedStyle(el).position !== "fixed") return NodeFilter.FILTER_SKIP;
+        found.push(el);
+        return NodeFilter.FILTER_REJECT;
+      },
+    });
+    while (walker.nextNode());
+    return found;
+  }
+  function unpin() {
+    for (const [el, value, priority] of pins) {
+      if (value) el.style.setProperty("translate", value, priority);
+      else el.style.removeProperty("translate");
+    }
+    pins = [];
+  }
+  // Called with the root unzoomed and no transform on it, then sets `zoomless` (a transform that zooms
+  // nothing) on the root and moves each pinned part back to where it was on the screen.
+  function pin(root, zoomless) {
+    unpin();
+    const parts = pinnedParts().map((el) => [el, el.getBoundingClientRect()]);
+    set(root, "transform", zoomless);
+    const moves = parts.map(([el, was]) => {
+      const now = el.getBoundingClientRect();
+      return [el, was.left - now.left, was.top - now.top];
+    });
+    for (const [el, dx, dy] of moves) {
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      const own = getComputedStyle(el).translate;
+      const [x = "0px", y = "0px", z] = own === "none" ? [] : own.split(" ");
+      pins.push([el, el.style.getPropertyValue("translate"), el.style.getPropertyPriority("translate")]);
+      set(el, "translate", `calc(${x} + ${dx}px) calc(${y} + ${dy}px)${z ? ` ${z}` : ""}`);
+    }
+  }
+
   let saved = null; // the page's own transform, origin and transition on its root, while a spotlight is on or leaving
   let shown = false;
   let lit = null; // the words the spotlight is on
@@ -135,13 +181,14 @@ if (!globalThis.techiesSpot) {
     return box;
   }
 
-  // The page as it was: its own root styles back, the box gone.
+  // The page as it was: its own root styles back, its pinned parts too, the box gone.
   function restore(root) {
     for (const [prop, value, priority] of saved || []) {
       if (value) root.style.setProperty(prop, value, priority);
       else root.style.removeProperty(prop);
     }
     saved = null;
+    unpin();
     box?.remove();
     box = null;
   }
@@ -180,10 +227,12 @@ if (!globalThis.techiesSpot) {
     // Measure the page as it is, without the zoom (nothing is drawn in between).
     set(root, "transition", "none");
     set(root, "transform", "none");
+    unpin();
     // Not found, or not whole in view: the page goes back as it was.
     const miss = () => {
       if (now === "none") restore(root);
       else {
+        pin(root, NO_ZOOM);
         set(root, "transform", now);
         void root.offsetWidth;
         leave(root);
@@ -213,7 +262,8 @@ if (!globalThis.techiesSpot) {
     const moving = now !== "none" && !still;
     // Start from the screen as it is: the box jumps to the words first unless a spotlight moves on.
     set(root, "transform-origin", `${-base.left}px ${-base.top}px`);
-    set(root, "transform", now === "none" ? NO_ZOOM : now);
+    pin(root, NO_ZOOM);
+    if (now !== "none") set(root, "transform", now);
     set(el, "transition", `opacity ${FADE}`);
     if (!moving) place(el, f, base, root);
     void root.offsetWidth;
