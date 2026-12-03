@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
-import { SPEECH_STUB } from "./page.mjs";
+import { SCREEN_STUB, SPEECH_STUB } from "./page.mjs";
 
 const FILL = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of this part.`).join("\n");
 const SCRIPT = `### **INTRO · 00:00**
@@ -223,9 +223,17 @@ export async function run({ browser, base, mode, out }) {
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width === 10); // closed once the pointer left it (a click lets go of focus)
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+    // The open rail keeps the browser's own wheel: snap to the line stays off there. With nothing in the rail
+    // to scroll, the browser passes the turn on to the page as plain pixels, as before snap; a snap would
+    // glide to a line instead.
+    const railY = await page.evaluate(() => window.scrollY);
+    await page.mouse.move(30, 450);
+    await page.mouse.wheel(0, 100);
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => window.scrollY), railY + 100, "a wheel turn over the open rail keeps the browser's own scroll, no snap to a line");
     await page.locator(".rail-go", { hasText: "S1" }).click();
     await tagIs(page, "S1 · T1");
-    ok("a click records take 2; → stops it before moving on; the newest take carries the star; the rail opens at the left edge with each scene and a dot per take, the current scene marked; a dot picks a take, the star makes it the best (kept on this device), a scene button goes there");
+    ok("a click records take 2; → stops it before moving on; the newest take carries the star; the rail opens at the left edge with each scene and a dot per take, the current scene marked; a dot picks a take, the star makes it the best (kept on this device), a scene button goes there; a wheel turn over the open rail keeps the browser's own scroll (no snap)");
 
     // OBS quits: the light says so in plain words, and the page keeps scrolling.
     await page.mouse.move(683, 450);
@@ -1287,6 +1295,54 @@ export async function run({ browser, base, mode, out }) {
     await obs.stop();
   }
   ok("a password typed again while OBS has taken a take's start and not begun it: the take is read out as called off, never as OBS's failure, and the next take is take 2");
+
+  // Pages never pre-open on a screen that is being recorded: Connect during a take only connects, and a
+  // take started while the pages open stops the run.
+  {
+  obs = await startObsStandin({ port: 4455 });
+  const prep = await browser.newContext(DESKTOP);
+  await prep.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
+  await prep.addInitScript(SCREEN_STUB);
+  const pp = await prep.newPage();
+  watch(pp);
+  try {
+    const linked = SCRIPT.replace("### **1 · FIRST PART · 01:00**\n", "### **1 · FIRST PART · 01:00**\n\n- Page A: https://example.com/a\n").replace("### **3 · LAST PART · 03:00**\n", "### **3 · LAST PART · 03:00**\n\n- Page B: https://example.com/b\n");
+    await open(pp, linked);
+    await toSection(pp, 2);
+    await tagIs(pp, "S2 · T1");
+    const connectNow = async () => { await settings(pp); await pp.locator("#settings .screen").click(); await closeSettings(pp); };
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    // Every text the status line reads out: the main screen's own "On main screen: …" follows this one.
+    await pp.evaluate(() => {
+      const status = document.querySelector(".status");
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+    });
+    await connectNow();
+    await pp.waitForTimeout(3600);
+    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "no page pre-opens while OBS records");
+    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
+    await pp.reload();
+    await open(pp, linked);
+    await toSection(pp, 2);
+    await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
+    await connectNow();
+    await until(pp, () => window.__screen.visits.includes("https://example.com/a"));
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await pp.waitForTimeout(3600);
+    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "a take started while the pages open stops the run");
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
+  } finally {
+    await prep.close();
+    await obs.stop();
+  }
+  ok("pages never pre-open while OBS records: Connect during a take only connects (the status line says so), and a take started while the pages open stops the run");
+  }
 
   // Two tabs of this browser (one device, one take book) on the same scene both show take 1. The first
   // tab's start is answered late, so R in the second tab comes before take 1 is counted; that take waits

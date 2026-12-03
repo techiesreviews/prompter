@@ -76,7 +76,7 @@ export const SPEECH_STUB = () => {
 };
 // Replaces window.open with a fake main-screen window that records every
 // address it is sent to: window.__screen.visits.
-const SCREEN_STUB = () => {
+export const SCREEN_STUB = () => {
   const visits = [];
   let href = "about:blank";
   const fake = {
