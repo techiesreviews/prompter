@@ -1232,6 +1232,17 @@ export async function run({ browser, base, mode, dist, out }) {
     [[String(widthAfter + 2), `${widthAfter + 2}%`], [String(widthAfter + 2), `${widthAfter + 2}%`]], "both handles say the width now");
   await page.keyboard.press("ArrowRight");
   assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowRight on the left handle narrows by 2");
+  // As on any slider, Up is wider and Down narrower, Home and End go to the ends; the script never scrolls.
+  const scrollBefore = await page.evaluate(() => scrollY);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowUp on a handle widens by 2");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowDown on a handle narrows by 2");
+  assert.equal(await page.evaluate(() => scrollY), scrollBefore, "Up and Down on a handle never move the script");
+  await page.keyboard.press("End");
+  assert.equal(Number(await page.locator(".width").inputValue()), 100, "End on a handle goes to the widest");
+  await page.keyboard.press("Home");
+  assert.equal(Number(await page.locator(".width").inputValue()), 20, "Home on a handle goes to the narrowest");
   // Back to a new visitor's width for the checks below.
   await (await dock(page, "#look-btn")).click();
   await page.locator('#look-pop [data-width-step="medium"]').click();
@@ -2380,6 +2391,14 @@ export async function run({ browser, base, mode, dist, out }) {
   await passMark(L, lastMark, 2);
   await L.waitForFunction(() => window.__screen.visits.at(-1) === "https://docs.example.com", null, { timeout: 2000 });
   ok("a link on a section's last line opens once the reading line passes it");
+  // Without the helper, the popover's button says Close; pressing it closes the main screen.
+  await openPop(L, "#screen-pop");
+  assert.equal(await L.locator("#screen-toggle").textContent(), "Close");
+  await L.locator("#screen-toggle").click();
+  assert.deepEqual([await L.locator("#screen-s").textContent(), await L.locator("#screen-toggle").textContent(), await L.locator("#screen-toggle").getAttribute("data-on"), await L.locator("#screen-btn").getAttribute("data-state")],
+    ["Not open", "Open", "false", "off"], "Close: the popover says Not open and offers Open, the bar's button is off");
+  assert.match(await L.locator(".status").textContent(), /The main screen was closed\./);
+  ok("Close in the Main screen popover closes the main screen (no helper)");
   await linked.close();
 
   // The demo's inline link opens on the main screen when the reading line passes it.

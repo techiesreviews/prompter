@@ -2052,9 +2052,9 @@ function closeScreen() {
   setStatus("The main screen was closed.");
 }
 
-// The helper's main screen window was closed by hand: the button says Connect again, and pages that
-// come by themselves say Missed until it is connected (nothing opens by itself, as before a first Connect).
-// Its tabs closed with it, so the next Connect opens every page again.
+// The helper's main screen window was closed by hand: the button says Open again, and pages that
+// come by themselves say Missed until it is open (nothing opens by itself, as before a first Open).
+// Its tabs closed with it, so the next Open opens every page again.
 function helperGone() {
   helperScreen = false;
   helperSeq++;
@@ -2913,6 +2913,7 @@ function placeEdges() {
   edges[1].style.left = `${box.right - parseFloat(style.paddingRight)}px`;
 }
 const shareTo = (value) => { if (value !== width) setWidth(value); };
+const EDGE_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"];
 for (const edge of edges) {
   edge.addEventListener("pointerdown", (e) => {
     if (e.button) return;
@@ -2927,9 +2928,11 @@ for (const edge of edges) {
   });
   edge.addEventListener("lostpointercapture", () => edge.classList.remove("dragging"));
   edge.addEventListener("keydown", (e) => {
-    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!EDGE_KEYS.includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
-    const wider = (e.key === "ArrowRight") === (edge === edges[1]);
+    if (e.key === "Home" || e.key === "End") { shareTo(settingValue("width", edge.getAttribute(e.key === "Home" ? "aria-valuemin" : "aria-valuemax"))); return; } // narrowest, widest
+    // Left and Right follow the edge on screen; Up and Down are wider and narrower, as on any slider.
+    const wider = e.key === "ArrowUp" || (e.key !== "ArrowDown" && (e.key === "ArrowRight") === (edge === edges[1]));
     shareTo(settingValue("width", widthPercent(width, root.clientWidth, stepRoom()) + (wider ? 2 : -2)));
   });
 }
@@ -3705,7 +3708,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
   // The focused reading line keeps its keys (arrows, Page Up/Down, Home, End).
   if (e.target.closest(".line-handle") && LINE_KEYS.includes(k)) return;
-  if (e.target.closest(".edge") && (k === "ArrowLeft" || k === "ArrowRight")) return; // the edge's own width keys
+  if (e.target.closest(".edge") && EDGE_KEYS.includes(k)) return; // the edge's own width keys
   // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
