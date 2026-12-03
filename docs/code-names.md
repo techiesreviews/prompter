@@ -26,6 +26,10 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | control bar | `.dock` ("Prompter controls") |
 | snap to the line | `snapScroller` (`src/snap.mjs`) |
 | show clock | `clock` |
+| Look | `#look-pop` |
+| Main screen popover | `#screen-pop` |
+| OBS popover | `#obs-pop` |
+| Files popover | `#files-pop`, opened by `#saves-btn` |
 | layout | `layout` |
 | What happens next | `next-up`, `SWITCH_KINDS` |
 | Paste a script | `.paste-dialog` |

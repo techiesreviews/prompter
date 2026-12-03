@@ -1276,7 +1276,7 @@ test("a password typed again while OBS has not answered a start gives that take 
   const one = takeName(sceneOf("3 · Retyped"), 1);
   const started = l.start(one);
   await until(() => obs.requests("StartRecord").length === 1);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.equal(await started, false);
   await until(() => l.state === "on");
   await sleep(2 * FAST.wait);
@@ -1294,7 +1294,7 @@ test("a password typed again after OBS took a start and before it began the take
   const one = takeName(sceneOf("3 · Retyped late"), 1);
   assert.equal(await l.start(one), true);
   assert.equal(l.pending, one);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.equal(l.pending, "", "the take OBS had not begun is given up at once");
   assert.deepEqual([ended, recorded], [[one], [false]], "and told once as called off, so the page lets it go");
   obs.press(true); // OBS records after all (or someone pressed Start in OBS) while the link reconnects
@@ -1315,7 +1315,7 @@ test("a password typed again while a stop is held for a take OBS took and had no
   assert.equal(await l.start(one), true);
   const stopped = l.stop(); // held until OBS has begun the take
   assert.equal(l.stopping, true);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.deepEqual([ended, recorded], [[one], [false]], "the take is told once as called off");
   await until(() => l.state === "on" && !l.stopping);
   await stopped;
@@ -1335,7 +1335,7 @@ test("a password typed again while a stop is held for a take OBS had not begun, 
   const one = takeName(sceneOf("3 · Retyped begun"), 1);
   assert.equal(await l.start(one), true);
   const stopped = l.stop(); // held until OBS has begun the take
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   obs.press(true); // OBS begins it right after the stop was asked
   await until(() => l.state === "on");
   await stopped;

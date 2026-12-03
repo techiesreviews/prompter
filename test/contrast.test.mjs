@@ -69,11 +69,7 @@ const PAIRS = [
   ["text", "chip-hover", "hovered buttons"],
   ["on-accent", "accent", "orange buttons: 19px bold labels only (large text)", 3],
   ["on-accent", "accent-hover", "hovered orange buttons: 19px bold (large text)", 3],
-  // Not text (3:1): the orange border of the link on the main screen, the Settings toggles' icons.
-  ["accent-bright", "chip", "the icon of an on Settings toggle (graphic)", 3],
-  ["accent-bright", "chip-hover", "the same, hovered (graphic)", 3],
-  ["muted", "chip", "the icon of an off Settings toggle (graphic)", 3],
-  ["accent", "chip", "the ring of the CamFrame button when CamFrame is not found (graphic)", 3],
+  // Not text (3:1): the orange border of the link on the main screen.
   ["accent", "bg", "border of the link on the main screen (graphic)", 3],
   // The record light (OBS): its scene and take, its timer and OBS's messages, on the page or hovered.
   ["dim", "bg", "the record light's scene and take, idle"],
@@ -103,9 +99,9 @@ const PAIRS = [
   ["muted", "panel-2", "a hovered scene's name and take count on the Scenes page"],
   ["dim", "panel-2", "a hovered scene's dash on the Scenes page"],
   ["star", "panel-2", "a hovered scene's best take on the Scenes page"],
-  // The 0- mark in Settings (TOOLS-500): its note on the Settings popover, the folder's name in --text, a
-  // choice the browser cannot make in --dim.
-  ["muted", "panel", "the 0- mark's note under the OBS link in Settings"],
+  // The 0- mark (TOOLS-500): its note in the files popover, the folder's name in --text, a choice the
+  // browser cannot make in --dim.
+  ["muted", "panel", "the 0- mark's note in the files popover"],
   ["text", "panel", "the project folder and \"0- mark off\" in that note"],
   ["dim", "panel", "the 0- choices where the browser cannot rename files"],
   ["dim", "bg", "a take's dot on the Scenes page (graphic)", 3],

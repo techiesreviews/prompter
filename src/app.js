@@ -38,12 +38,13 @@ const main = $(".script");
 const statusEl = $(".status");
 const clockBtn = $(".clock");
 const clockTime = $(".clock-time");
-const connectBtn = $(".screen"); // in Settings
-const settingsBtn = $(".settings-btn");
+const connectBtn = $("#screen-toggle"); // in the main screen's popover
+const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, a page count while pages open
+const screenBadge = $("#screen-badge");
 const openBtn = $(".open-btn");
 const autoBtn = $(".auto");
-const voiceBtn = $(".voice"); // in Settings
-const voiceNotice = $(".voice-notice");
+const voiceBtn = $("#voice-btn"); // the bar's Follow my voice button
+const voicePop = $("#voice-pop"); // asked once, the first time it is turned on
 const alertEl = $(".note-row.alert");
 const hintEl = $(".screen-hint");
 const cutEl = $(".cut-note");
@@ -58,16 +59,28 @@ const layoutInputs = document.querySelectorAll('input[name="layout"]');
 const showInputs = document.querySelectorAll('input[name="show"]');
 const toastEl = $(".toast");
 const toastText = $(".toast-text");
-const camframeBtn = $(".big-toggle.camframe"); // in Settings
-const obsBtn = $(".big-toggle.obs"); // in Settings
-const obsPass = $(".obs-pass"); // the OBS password row in Settings
+const obsDot = $(".obs-dot"); // the link to OBS, beside the record light: opens OBS's popover
+const obsPop = $("#obs-pop");
+const camframeBtn = $("#obs-pop .camframe"); // in OBS's popover
+const obsBtn = $("#obs-pop .obs");
+const obsPass = $(".obs-pass"); // the OBS password row in OBS's popover
 const obsPassword = $(".obs-password");
-const markRow = $(".obs-mark"); // the 0- mark in Settings (TOOLS-500)
+const markRow = $(".obs-mark"); // the 0- mark's folder (TOOLS-500), in the files popover
+const filesPop = $("#files-pop"); // where the takes are saved: the folder, the takes per scene, best-takes.md (TOOLS-499)
+const filesList = $("#files");
+const mdEl = $("#md");
+const fpPath = $("#fp-path");
+const folderInput = $("#folder-name");
+const nameSrc = $("#name-src");
+const nameReset = $("#name-reset");
+const savesV = $("#saves-v"); // "Saves to" under the record light
+const savesSrc = $("#saves-src");
 const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
 const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
-const recWrap = $(".rec"); // the record light and the star, top centre
+const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off)
+const recOn = () => !recWrap.hasAttribute("data-off");
 const recLight = $(".rec-light");
 const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
@@ -111,7 +124,7 @@ let helperSeq = 0; // only the newest ask's answer changes what shows
 const helper = helperLink({
   post: (m) => window.postMessage(m, "/"), // this tab only
   clock: window,
-  onChange: () => setConnected(connectBtn.dataset.on), // the button's title names the helper
+  onChange: () => setConnected(connectBtn.dataset.on), // the button's words follow the helper
   onScreen: () => helperGone(),
 });
 window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
@@ -132,9 +145,9 @@ let resumeAuto = false;
 // the starting point and sends nothing. Only a page load resets it, so a script opened later
 // (by the agent, say, while auto-scroll runs) sends its cues as usual.
 let cueArmed = false;
-// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in Settings; the page only draws it.
+// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in OBS's popover; the page only draws it.
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
-// The OBS link (obsLink in src/obs.mjs): off unless turned on in Settings. The record light starts and
+// The OBS link (obsLink in src/obs.mjs): off unless turned on in its popover. The record light starts and
 // stops a take in OBS, named after the scene at the reading line. The password stays on this device.
 const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
@@ -173,6 +186,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
   const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
+  drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
     // the script and date it had; kept but its date not, Continue shows no date.
@@ -492,17 +506,43 @@ function render({ redraw = false } = {}) {
   drawRecord();
 }
 
-// Open and Settings are native popovers (light dismiss, Escape) anchored above
-// their bar buttons with CSS anchor positioning. Where the browser has none,
-// placeAbove() puts them there by hand.
+// The popovers (light dismiss, Escape) open beside the button that opened them: above a bar button,
+// below the record light. Open keeps CSS anchor positioning where the browser has it; place() puts
+// every other one there by hand, and again when the window changes size.
+// Follow my voice's question has no button of its own: openNear() names the one it shows by.
 const anchored = CSS.supports?.("position-anchor: --a") ?? false;
 const invokerOf = (pop) => document.querySelector(`[popovertarget="${pop.id}"]`);
+let invoker = null; // the last button that opened a popover
+document.addEventListener("click", (e) => { const b = e.target.closest?.("[popovertarget]"); if (b) invoker = b; }, true);
 
-function placeAbove(pop) {
-  const b = invokerOf(pop).getBoundingClientRect();
-  const w = pop.offsetWidth;
-  const x = Math.min(window.innerWidth - w - 8, Math.max(8, b.left + b.width / 2 - w / 2)) - 8; // minus its side margin
-  pop.style.inset = `auto auto ${Math.round(window.innerHeight - b.top)}px ${Math.round(x)}px`;
+function place(pop, at) {
+  if (!at) return;
+  const r = at.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, vw = innerWidth, vh = innerHeight;
+  let top = r.bottom + 8;
+  if (top + ph > vh - 12 && r.top - 8 - ph > 12) top = r.top - 8 - ph;
+  top = Math.max(12, Math.min(top, vh - ph - 12));
+  let left = r.right - pw;
+  if (at.closest(".dock, .rec")) left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(16, Math.min(left, vw - pw - 16));
+  pop.style.inset = "auto";
+  pop.style.top = `${Math.round(top)}px`;
+  pop.style.left = `${Math.round(left)}px`;
+  const ox = Math.max(0, Math.min(r.left + r.width / 2 - left, pw));
+  pop.style.transformOrigin = `${ox}px ${top >= r.bottom ? 0 : ph}px`; // it grows out of its button
+}
+
+// Which way it slides in, set before it shows: up out of the bar, down from the top.
+function popNudge(pop, at) {
+  if (!at) return;
+  const dock = Boolean(at.closest(".dock"));
+  pop.style.setProperty("--pop-dy", dock ? "4px" : "-4px");
+  pop.style.transformOrigin = dock ? "center bottom" : "";
+}
+
+function openNear(id, at) {
+  const pop = document.getElementById(id);
+  pop.anchorButton = at;
+  if (!pop.matches(":popover-open")) pop.showPopover();
 }
 
 function hidePopovers() {
@@ -510,19 +550,31 @@ function hidePopovers() {
 }
 
 for (const pop of document.querySelectorAll(".pop")) {
-  const button = invokerOf(pop);
+  const css = anchored && pop.classList.contains("open-pop"); // placed by the browser
   pop.addEventListener("beforetoggle", (e) => {
     const open = e.newState === "open";
-    button.setAttribute("aria-expanded", String(open));
-    // Placed in the frame it first shows in, once it has a size.
-    if (open && !anchored) requestAnimationFrame(() => placeAbove(pop));
+    const button = pop.anchorButton || (open ? invoker : pop.shownBy) || invokerOf(pop);
+    if (open) pop.shownBy = button;
+    button?.setAttribute("aria-expanded", String(open));
+    if (open && !css) popNudge(pop, button);
   });
-  // Closed with Escape, by an item or by a click outside: focus goes back to
-  // its bar button. That focus only holds the bar when it is keyboard focus.
   pop.addEventListener("toggle", (e) => {
-    if (e.newState === "closed" && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
+    if (e.newState === "open") {
+      pop.anchorButton = null;
+      if (pop === filesPop) { drawFiles(); readDisk(); }
+      if (!css) place(pop, pop.shownBy);
+      if (pop === filesPop) scrollFilesTo();
+      return;
+    }
+    // Closed with Escape, by an item or by a click outside: focus goes back to its button.
+    // That focus only holds the bar when it is keyboard focus.
+    const button = pop.shownBy;
+    if (button?.isConnected && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
   });
 }
+window.addEventListener("resize", () => {
+  for (const pop of document.querySelectorAll(".pop:popover-open")) if (!(anchored && pop.classList.contains("open-pop"))) place(pop, pop.shownBy);
+});
 
 function showDialog(dialog) {
   hidePopovers();
@@ -631,7 +683,7 @@ function drawAsk() {
 // corner, clear of the start card.
 function placePill() {
   const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  const top = recWrap.hidden ? 8 : recWrap.getBoundingClientRect().bottom + 8; // above the line, never under the record light
+  const top = recOn() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
     const room = document.documentElement.clientWidth - right;
@@ -949,7 +1001,7 @@ function setLine(frac, keepText = false) {
   lineFrac = settingValue("line", frac);
   // Never under the record light: dragged above it (a phone held sideways), the line waits just below it.
   // (--rec-room, the room the light takes at the top with a notch's safe area; read from the style, as the light is not laid out on the start screen)
-  const y = Math.max(Math.round(viewHeight() * lineFrac), recWrap.hidden ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
+  const y = Math.max(Math.round(viewHeight() * lineFrac), !recOn() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
   const delta = reading.place(y);
   root.style.setProperty("--line", `${y}px`);
   placePill(); // dragged high, the pill goes low (and Text only's card on a phone goes above the control bar)
@@ -1057,7 +1109,7 @@ function updateActive(look = reading.look()) {
 
 // A camera cue line that reaches the reading line goes to CamFrame once per
 // pass down (auto-scroll, scrolling by hand, Follow my voice and section jumps
-// all scroll the page). Failures only change the CamFrame button in Settings.
+// all scroll the page). Failures only change the CamFrame row in OBS's popover.
 function updateCues(look) {
   const script = scripts.now;
   if (!script.cues.length) return;
@@ -1073,10 +1125,9 @@ function setCamframeOn(on) {
   camframe.turn(prefs.save("camframe", on));
 }
 
-// The CamFrame button says how the link is doing in its name and hover title (no status
-// text on screen): blinking orange while looking or reconnecting, lit orange when connected,
-// a quiet crossed-out camera when not found. Connected (not after a reconnect) and not
-// found are read out once.
+// CamFrame's row in the OBS popover says how the link is doing: a status word, a dot that
+// blinks while looking or reconnecting and is green when connected, and the switch's name and
+// title. Connected (not after a reconnect) and not found are read out once.
 const CAMFRAME_SAYS = {
   off: "CamFrame link: off",
   looking: "CamFrame link: looking for CamFrame",
@@ -1084,7 +1135,16 @@ const CAMFRAME_SAYS = {
   on: "CamFrame link: connected",
   lost: "CamFrame link: not found",
 };
-const CAMFRAME_LOST_HELP = ". Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.";
+// The same in OBS's popover, in a word beside the switch.
+const CAMFRAME_STATUS = { off: "Off", looking: "Looking…", reconnecting: "Reconnecting…", on: "Connected", lost: "Not found" };
+// A link's row in OBS's popover: its dot green when connected, blinking while it looks.
+function drawLinkRow(btn, state, words) {
+  const row = btn.closest(".row");
+  row.classList.toggle("ok", state === "on");
+  row.classList.toggle("busy", state === "looking" || state === "connecting" || state === "reconnecting");
+  row.querySelector(".s").textContent = words;
+}
+const CAMFRAME_LOST_HELP =". Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.";
 function drawCamframe() {
   const was = camframeBtn.dataset.state;
   const name = CAMFRAME_SAYS[camframe.state];
@@ -1092,7 +1152,8 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-pressed", String(camframe.on));
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
-  updateSettingsBtn();
+  camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
+  drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
@@ -1122,7 +1183,12 @@ const OBS_LIGHT = {
 };
 const OBS_PROBLEM = { start: "OBS didn’t start recording", stop: "OBS didn’t stop recording" };
 const OBS_LOST_HELP = ". In OBS, open Tools, WebSocket Server Settings, and tick Enable WebSocket server (port 4455). Chrome may ask once to let this page reach apps on this device: allow it.";
-const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) in Settings.";
+const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) by the OBS dot.";
+// The words beside OBS's switch in its popover.
+const OBS_STATUS = {
+  off: "Off", connecting: "Connecting…", reconnecting: "Reconnecting…", on: "Connected",
+  lost: "Not found", password: "Needs its password", wrong: "Password wrong",
+};
 // The take book lives on this device. When the browser will not keep it, this session holds it, so two
 // takes never share a name (it is said once that the numbers will not last past a reload).
 let takesMemo = null;
@@ -1142,10 +1208,47 @@ function sceneHere() {
 }
 const videoHere = () => videoKey(scripts.now.sections.map((s) => s.title));
 // The takes' top folder (TOOLS-499): the script's # Title, else its name (the file it came from, or the
-// title its agent gave), else its first part (recordingName); `scenes` only with no script. Take numbers,
-// the picked take and the best one are kept per project and scene (folderKey).
-const projectHere = () => projectOf(recordingName(scripts.now.text, scripts.now.name));
+// title its agent gave), else its first part (recordingName); `scenes` only with no script. A name typed in
+// the files popover takes its place for this script (STORED.folderNames, by videoHere). Take numbers, the
+// picked take and the best one are kept per project and scene (folderKey).
+function folderNames() {
+  try {
+    const names = JSON.parse(store.get(STORED.folderNames) || "{}");
+    return names && typeof names === "object" && !Array.isArray(names) ? names : {};
+  } catch { return {}; }
+}
+const agentProject = () => projectOf(recordingName(scripts.now.text, scripts.now.name));
+const folderTyped = () => (isEmpty() ? "" : projectOf(String(folderNames()[videoHere()] || "")).replace(/^scenes$/, ""));
+const projectHere = () => folderTyped() || agentProject();
 const folderHere = (scene) => folderKey(projectHere(), scene.base);
+
+/** Keep the folder name typed for this script, cleaned of what a folder name cannot hold; empty or the agent's own goes back to the agent's. */
+function keepFolderName(value) {
+  const names = folderNames();
+  const clean = String(value).trim().replace(/[\\/:*?"<>|]/g, "-");
+  const typed = clean && projectOf(clean);
+  if (typed && typed !== NO_PROJECT && typed !== agentProject()) names[videoHere()] = clean;
+  else delete names[videoHere()];
+  if (Object.keys(names).length) store.set(STORED.folderNames, JSON.stringify(names));
+  else store.del(STORED.folderNames);
+}
+
+// The star also shows while the pointer is over the scene it is for (the one at the reading line).
+// Leaving the record light into that scene holds it back until the pointer moves to another scene or
+// leaves the script, so the star never outlives "Saves to"; a fresh visit to the scene shows it again.
+let hoverSec = -1;
+let heldSec = -1;
+function setNear() {
+  recWrap.classList.toggle("near", !recStar.hidden && hoverSec === Math.max(0, scripts.now.active) && heldSec !== hoverSec);
+}
+recWrap.addEventListener("pointerleave", () => { heldSec = Math.max(0, scripts.now.active); setNear(); });
+main.addEventListener("pointerover", (e) => {
+  const sec = e.target.closest(".section");
+  hoverSec = sec ? Number(sec.dataset.i) : -1;
+  if (sec && hoverSec !== heldSec) heldSec = -1;
+  setNear();
+});
+main.addEventListener("pointerleave", () => { hoverSec = -1; heldSec = -1; setNear(); });
 
 function drawRecord() {
   const state = obs.state;
@@ -1158,9 +1261,13 @@ function drawRecord() {
   obsBtn.setAttribute("aria-pressed", String(obs.on));
   obsBtn.setAttribute("aria-label", name);
   obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
+  obsBtn.textContent = obs.on ? "Turn off" : "Turn on";
   obsPass.hidden = !obs.on;
+  drawLinkRow(obsBtn, state, OBS_STATUS[state]);
+  // The dot beside the record light: grey when off, blinking while it connects, green once connected.
+  obsDot.dataset.state = state === "on" ? "on" : state === "connecting" || state === "reconnecting" ? "busy" : "off";
+  obsDot.setAttribute("aria-label", name);
   drawMark();
-  updateSettingsBtn();
   // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
   if (was !== state) {
@@ -1175,7 +1282,7 @@ function drawRecord() {
     }
   }
 
-  if (recWrap.hidden === obs.on) { recWrap.hidden = !obs.on; setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
+  if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
   const scene = sceneHere();
   if (recRail.hidden !== (!obs.on || !scene)) {
     // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
@@ -1183,6 +1290,7 @@ function drawRecord() {
     const set = () => { recRail.hidden = !obs.on || !scene; queueMicrotask(showWidth); };
     if (isEmpty()) set(); else { keepPlace(set); updateActive(); }
   }
+  drawFiles(); // "Saves to" under the light, and the files popover when it is open
   if (!obs.on) { clearInterval(recTimer); recTimer = 0; if (scenesPage.open) scenesPage.close(); return; }
   if (!scene && scenesPage.open) scenesPage.close();
   const video = scene && videoHere();
@@ -1215,7 +1323,7 @@ function drawRecord() {
   recLight.dataset.state = trouble ? "trouble" : stopping ? (recording ? "stopping" : "stopping-early") : recording ? "recording" : starting ? "starting" : "idle";
   recTag.textContent = shown || (stopping ? "Stopping…" : starting ? "Starting…" : scene ? `${scene.tag} · T${view.take}` : "");
   const label = (held ? `Stopping${heldTake ? ` ${heldTake.say}, take ${heldTake.take}` : ""} once OBS is back. ` : "")
-    + (state === "password" || state === "wrong" ? `${trouble}. Type it in Settings`
+    + (state === "password" || state === "wrong" ? `${trouble}. Type it by the OBS dot`
     : state === "connecting" || state === "reconnecting" ? trouble
     : trouble && unanswered ? `${trouble} yet. Call off take ${unanswered.take} of ${unanswered.say}`
     : trouble ? `${trouble}. Try again` // not found, or OBS refused the click
@@ -1240,6 +1348,7 @@ function drawRecord() {
     recStar.setAttribute("aria-label", starName);
     recStar.title = starName;
   }
+  setNear();
   drawRail(book, video);
   if (scenesPage.open) drawScenes(book, video);
 }
@@ -1324,8 +1433,187 @@ function closeScenes(keyed) {
   scenesPage.close();
 }
 
-/** Start a take of the scene at the reading line, or stop the one recording. */
-async function toggleTake() {
+// The files popover (TOOLS-499): the recordings folder as it fills, a folder per scene with its takes (the
+// best first, with its 0-), and the best-takes.md the page keeps beside them. The names are the real ones
+// once the recordings folder has been picked for the 0- mark (diskNames); before, the names OBS is given.
+let filesFresh = ""; // "folder:take" of a take just recorded by a click: its row comes in once
+const renaming = new Set(); // "folder:take" while the star's 0- moves
+let flashed = new Set(); // "folder:take" and "md:i", for a moment after the star moved
+let flashTimer = 0;
+const diskNames = new Map(); // scene folder key → the file names in it
+const mdWhen = new Map(); // project → when its best-takes.md was last written (or found)
+const mdWritten = new Map(); // project → what was written, without its Updated line
+let filesDrawn = "";
+let mdDrawn = "";
+
+const whenText = (ms) => {
+  const d = new Date(ms);
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+/** A take's file name in its scene folder, without the 0-: the real one when the folder was read (an .mp4 before OBS's .mkv). */
+function takeFile(folder, base, take) {
+  const stem = `scene-${base}-take-${String(take).padStart(2, "0")}`;
+  const names = (diskNames.get(folder) || []).map((n) => (n.startsWith(BEST_MARK) ? n.slice(BEST_MARK.length) : n)).filter((n) => n === stem || n.startsWith(`${stem}.`));
+  return names.find((n) => !n.endsWith(".mkv")) || names[0] || stem;
+}
+
+/** The open script's scenes with their takes in this project, in script order. */
+function filesScenes(project = projectHere(), book = takesBook(), video = videoHere()) {
+  return scripts.now.sections.map((s, i) => {
+    const scene = sceneOf(s.title);
+    const folder = folderKey(project, scene.base);
+    return { i, scene, folder, ...takesFor(book, video, folder) };
+  });
+}
+
+/** best-takes.md's text for a project, from the open script's scenes. */
+const mdText = (project, scenes, updated) => bestTakesMd({
+  folder: project,
+  updated,
+  scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length, file: s.best ? BEST_MARK + takeFile(s.folder, s.scene.base, s.best) : "" })),
+});
+
+// A take still being written: recording, or stopped and its files not done (settling).
+const takeBusy = (project, base, take) => [...takeOf.values(), ...settling.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
+
+function drawFiles() {
+  const project = projectHere();
+  const mine = Boolean(folderTyped());
+  const scene = sceneHere();
+  const book = takesBook();
+  const video = videoHere();
+  // "Saves to" under the record light, and the path of the next take at the top of the popover.
+  const next = scene ? nextTake(book, folderHere(scene)) : 1;
+  const sep = obsDir && obsDir.includes("/") && !obsDir.includes("\\") ? "/" : "\\";
+  savesV.textContent = scene ? `${project}${sep}${scene.base}` : project;
+  savesSrc.textContent = mine ? "· changed by you" : "· from your agent";
+  savesSrc.classList.toggle("mine", mine);
+  if (!filesPop.matches(":popover-open")) return;
+  const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? markDir.name : "";
+  fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(folderHere(scene), scene.base, next))}` : ""}`;
+  if (document.activeElement !== folderInput) folderInput.value = project;
+  nameSrc.textContent = mine ? "Changed by you" : "Sent by your agent";
+  nameSrc.classList.toggle("mine", mine);
+  nameReset.hidden = !mine;
+
+  const current = Math.max(0, scripts.now.active);
+  const scenes = filesScenes(project, book, video);
+  const out = [`<div class="dir">${esc(root ? `${root}${sep}` : `${project}${sep}`)}</div>`, `<div class="f md-file">best-takes.md</div>`];
+  for (const s of scenes) {
+    out.push(`<div class="dir${s.i === current ? " cur" : ""}" id="dir-${s.i}">&nbsp;&nbsp;${esc(s.scene.base)}${sep}</div>`);
+    if (!s.takes.length) { out.push(`<div class="f"><span></span><span class="nm">no takes yet</span><span></span></div>`); continue; }
+    const rows = [...s.takes].sort((a, b) => (b === s.best) - (a === s.best) || a - b);
+    for (const t of rows) {
+      const key = `${s.folder}:${t}`;
+      const best = t === s.best;
+      const st = renaming.has(key) ? "Renaming…" : takeBusy(project, s.scene.base, t) ? "OBS still writing…" : "";
+      const file = esc(takeFile(s.folder, s.scene.base, t));
+      out.push(`<div class="f${best ? " best" : ""}${st ? " busy" : ""}${flashed.has(key) ? " flash" : ""}${filesFresh === key ? " new" : ""}">`
+        + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${st ? " disabled" : ""} aria-label="${best ? "Best take" : `Make take ${t} the best take`}">${best ? "★" : "☆"}</button>`
+        + `<span class="nm">${best ? `<b>${BEST_MARK}</b>` : ""}${file}</span><span class="st">${st}</span></div>`);
+    }
+  }
+  const html = out.join("");
+  if (filesDrawn !== html) {
+    const focused = filesList.contains(document.activeElement) ? document.activeElement : null;
+    const key = focused?.dataset.s !== undefined ? `.star[data-s="${focused.dataset.s}"][data-t="${focused.dataset.t}"]` : "";
+    filesList.innerHTML = html;
+    filesDrawn = html;
+    if (key) filesList.querySelector(key)?.focus();
+  }
+  if (filesFresh && html.includes(" new\"")) filesFresh = ""; // comes in once
+
+  const when = mdWhen.get(project) || book.videos[video]?.at;
+  const md = mdText(project, scenes, when ? whenText(when) : "").split("\n");
+  // The lines as best-takes.md has them: the title, Updated, a blank line, then a scene per entry (one or two lines).
+  const lines = [`<span class="ln h">${esc(md[0])}</span>`, `<span class="ln">${esc(md[1])}</span>`, `<span class="ln"> </span>`];
+  let at = 3;
+  for (const s of scenes) {
+    const n = s.best ? 2 : 1;
+    lines.push(`<span class="ln${flashed.has(`md:${s.i}`) ? " flash" : ""}">${esc(md.slice(at, at + n).join("\n"))}</span>`);
+    at += n;
+  }
+  const mdHtml = lines.join("");
+  if (mdDrawn !== mdHtml) { mdEl.innerHTML = mdHtml; mdDrawn = mdHtml; }
+}
+
+/** The list opens at the scene at the reading line. */
+function scrollFilesTo() {
+  const d = $(`#dir-${Math.max(0, scripts.now.active)}`);
+  if (d) filesList.scrollTop = d.offsetTop - filesList.offsetTop - 8;
+}
+
+/** The names really in the recordings folder for this script's scenes, and when its best-takes.md was written. */
+async function readDisk() {
+  if (!markReady()) return;
+  const project = projectHere();
+  try {
+    for (const s of scripts.now.sections) {
+      const base = sceneOf(s.title).base;
+      const folder = await markFolderOf(project, base);
+      diskNames.set(folderKey(project, base), folder ? (await markFiles(folder)).map((f) => f.name) : []);
+    }
+    const md = await mdFile(project);
+    if (md && !mdWhen.has(project)) mdWhen.set(project, md.lastModified);
+  } catch (error) { markFail(error); }
+  drawFiles();
+}
+
+/** The project's best-takes.md on disk, or null while there is none (no take recorded or starred yet). */
+async function mdFile(project) {
+  try { return await (await (await markDir.getDirectoryHandle(project)).getFileHandle("best-takes.md")).getFile(); } catch (error) {
+    if (error?.name === "NotFoundError" || error?.name === "TypeMismatchError") return null;
+    throw error;
+  }
+}
+
+/** Write the project's best-takes.md beside its scene folders, when what it says changed. */
+async function writeMd(project) {
+  if (project !== projectHere() || isEmpty()) return; // only the open script knows its scenes and their order
+  const scenes = filesScenes(project);
+  const body = mdText(project, scenes, "");
+  if (mdWritten.get(project) === body) return;
+  let dir;
+  try { dir = await markDir.getDirectoryHandle(project); } catch (error) {
+    if (error?.name === "NotFoundError" || error?.name === "TypeMismatchError") return; // no take recorded yet: no folder
+    throw error;
+  }
+  const now = Date.now();
+  const file = await (await dir.getFileHandle("best-takes.md", { create: true })).createWritable();
+  await file.write(mdText(project, scenes, whenText(now)));
+  await file.close();
+  mdWritten.set(project, body);
+  mdWhen.set(project, now);
+}
+
+/** The star in the files list: that take becomes the scene's best, its files take the 0-, and the rows and best-takes.md flash once done. */
+async function starFile(i, take) {
+  const section = scripts.now.sections[i];
+  if (!section) return;
+  const scene = sceneOf(section.title);
+  const video = videoHere();
+  const project = projectHere();
+  const folder = folderKey(project, scene.base);
+  const book = takesBook();
+  const was = takesFor(book, video, folder).best;
+  if (was === take) return;
+  const keys = [`${folder}:${take}`, ...(was ? [`${folder}:${was}`] : [])];
+  keys.forEach((k) => renaming.add(k));
+  saveTakes(starTake(book, video, folder, take, Date.now()));
+  drawRecord();
+  drawFiles();
+  setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
+  await markScene(project, scene.base);
+  keys.forEach((k) => renaming.delete(k));
+  clearTimeout(flashTimer);
+  flashed = new Set([...keys, `md:${i}`]);
+  drawFiles();
+  flashTimer = setTimeout(() => { flashed = new Set(); drawFiles(); }, 1400);
+}
+
+/** Start a take of the scene at the reading line, or stop the one recording. `fresh`: started by a click, so its row in the files list comes in. */
+async function toggleTake(fresh = false) {
   const up = obs.state === "on";
   // The stop comes first, whatever the connection: a take of ours stops also while OBS is out of reach
   // (the link holds the stop until OBS is back). A take still starting stops once it has started. While
@@ -1358,7 +1646,7 @@ async function toggleTake() {
   const folder = folderKey(project, scene.base);
   let take = nextTake(takesBook(), folder); // above every take of this folder, also from an older version of the script
   let name = takeName(scene, take, project);
-  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, file: scripts.now.name, counted: false });
+  takeOf.set(name, { say: sceneSay(scene), take, video, base: folder, project, scene: scene.base, file: scripts.now.name, counted: false, fresh });
   // Picked again in OBS's naming turn: another tab's take of this folder may have been counted while this one waited.
   const again = () => {
     const fresh = nextTake(takesBook(), folder);
@@ -1403,6 +1691,7 @@ function countTake(name) {
   if (!t || t.counted) return;
   t.counted = true;
   delete picked[t.base];
+  if (t.fresh) filesFresh = `${t.base}:${t.take}`;
   saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take, t.file));
   drawRecord();
   markScene(t.project, t.scene); // the old favourite loses its 0- now; the new one gets it once its file is done
@@ -1454,7 +1743,7 @@ const canMark = typeof window.showDirectoryPicker === "function" && typeof FileS
 let markHandle = null; // the folder picked (kept across visits)
 let markDir = null; // the same, once the browser lets this visit use it
 let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
-let markLast = null; // { file, project }: the file last given the 0- this visit, shown in Settings as the sign it worked
+let markLast = null; // { file, project }: the file last given the 0- this visit, shown in the files popover as the sign it worked
 let markQueue = Promise.resolve(); // one rename after another
 let markTimer = 0;
 const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
@@ -1476,7 +1765,7 @@ function markStore(mode, work) {
 const markSaved = () => markStore("readonly", (s) => s.get(MARK_KEY)).catch(() => null);
 const markKeep = (handle) => markStore("readwrite", (s) => (handle ? s.put(handle, MARK_KEY) : s.delete(MARK_KEY))).catch(() => null);
 
-// The folder OBS records to (GetRecordDirectory), asked each time the link connects and Settings opens;
+// The folder OBS records to (GetRecordDirectory), asked each time the link connects and the OBS or files popover opens;
 // null when not known (also once the link is off). Only the latest ask's answer counts.
 let obsDir = null;
 let obsDirAsk = 0;
@@ -1486,16 +1775,15 @@ async function askObsDir() {
   if (ask !== obsDirAsk || obs.state !== "on" || dir === obsDir) return;
   obsDir = dir;
   drawMark();
+  drawFiles(); // the "Saves to" line follows OBS's slash style
 }
 
 function drawMark() {
   markRow.hidden = !obs.on;
   if (!obs.on) return;
   const project = projectHere();
-  // Named after its first part (TOOLS-499) when it has no # title, no file name and no title from its agent.
-  const unnamed = !isEmpty() && !scriptTitle(scripts.now.text) && !videoName(scripts.now.name);
   const place = obsDir ? takesPlace(obsDir, project) : `${project}/`;
-  markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>${unnamed ? " (named after its first part; add a # title line to rename it)" : ""}.`;
+  markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>.`;
   const on = prefs.read("bestMark");
   markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); input.disabled = !canMark; });
   // OBS's own folder, named so the right one is picked (TOOLS-500: picking the project's or a scene's folder finds no takes).
@@ -1541,10 +1829,11 @@ async function markFiles(folder) {
  * Give the scene folder's favourite take, and only it, the 0- mark, from the files really there. The folder is
  * shared by every script with that project and scene, so its favourite is the take starred or recorded last
  * under any of them (folderBest): opening another script never moves the mark. Takes not done yet are left alone.
+ * Then the project's best-takes.md says so, and the files popover shows the names now there. Done when it resolves.
  */
 function markScene(project, scene) {
-  if (!markReady()) return;
-  markQueue = markQueue.then(async () => {
+  if (!markReady()) return Promise.resolve();
+  return (markQueue = markQueue.then(async () => {
     if (!markReady()) return;
     const best = folderBest(takesBook(), folderKey(project, scene));
     if (!best) return; // no take known here: the marks on disk (another computer's) stay
@@ -1557,7 +1846,7 @@ function markScene(project, scene) {
         if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
         try {
           await (await folder.getFileHandle(move.from)).move(move.to);
-          // Settings names the file just marked, and never one that has lost the mark since.
+          // The files popover names the file just marked, and never one that has lost the mark since.
           if (move.to.startsWith(BEST_MARK)) markLast = { file: move.to, project };
           else if (markLast?.file === move.from && markLast.project === project) markLast = null;
           drawMark();
@@ -1566,11 +1855,14 @@ function markScene(project, scene) {
           failed = true; // a file still open (a player, OBS): tried again later
         }
       }
+      diskNames.set(folderKey(project, scene), (await markFiles(folder)).map((f) => f.name));
     } catch (error) { if (!markFail(error)) failed = true; }
     const key = folderKey(project, scene);
     if (failed) markAgain.set(key, [project, scene]); else markAgain.delete(key);
+    if (markReady()) try { await writeMd(project); } catch (error) { markFail(error); }
+    drawFiles();
     markLater();
-  }).catch(() => {}); // the queue goes on after any trouble
+  }).catch(() => {})); // the queue goes on after any trouble
 }
 
 // A take OBS stopped gets its 0- once its files are done: OBS's remux written, nothing still growing.
@@ -1683,8 +1975,7 @@ function goScene(i, take = 0) {
 const railPress = (button) => goScene(Number(button.dataset.i), Number(button.dataset.take || 0));
 
 function askObsPassword() {
-  const settings = $("#settings");
-  if (!settings.matches(":popover-open")) settingsBtn.click();
+  if (!obsPop.matches(":popover-open")) openNear("obs-pop", obsDot);
   obsPassword.focus();
 }
 
@@ -1706,16 +1997,58 @@ function setObsPassword(value) {
 
 function connected() { return helper.linked ? helperScreen : mainWin && !mainWin.closed; }
 
-// The main screen's button in Settings: orange while connected, an orange dashed screen once its
-// window is gone (closed, or cut off by its page: "cut"); the Settings button shows a dot then.
-const SCREEN_SAYS = { true: "Main screen connected, reconnect", false: "Connect main screen", cut: "Main screen cut off, reconnect" };
-const SCREEN_CUT_HELP = ". Its window was closed, or the page in it cut it off from the Prompter (some sites do, such as the Dutch Data Protection Authority). A window that was cut off still shows its page: close it when you are done. The next page tries to open a new main screen by itself (the browser may block that unless pop-ups are allowed); Reconnect opens one now.";
+// Whether a main screen is open: true, false, or "cut" once its window is gone (closed, or cut off by
+// its page); the bar's Main screen button and its popover follow.
 function setConnected(on) {
   connectBtn.dataset.on = String(on);
-  const name = SCREEN_SAYS[on];
-  connectBtn.setAttribute("aria-label", name);
-  connectBtn.title = on === "cut" ? name + SCREEN_CUT_HELP : helper.linked ? `${name}. Through the browser helper: each page gets a tab of its own there, brought to the front at its line.` : name;
-  updateSettingsBtn();
+  drawScreen();
+}
+
+// The bar's Main screen button and its popover (TOOLS-499, Lex's v10): off, opening, or on; while the
+// pages open by themselves, a count on the button and each page's row says where it is. The popover's
+// button opens the main screen on the screen the browser names, or closes it. The helper cannot close
+// its window: there the button opens it again, and the pages that did not open get one more try.
+function drawScreen() {
+  const on = Boolean(connected());
+  const opening = !on && helperOpening;
+  const pages = pagesHere().map((p) => ({ ...p, state: prepState(p) }));
+  const of = pages.filter((p) => p.state !== "own");
+  const open = of.filter((p) => p.state === "ready").length;
+  const running = on && Boolean(prepRun);
+  screenBtn.dataset.state = on ? "on" : opening ? "busy" : "off";
+  screenBadge.hidden = !running;
+  screenBadge.textContent = `${open}/${of.length}`;
+  screenBtn.setAttribute("aria-label", !on ? (opening ? "Main screen: opening" : "Main screen: off")
+    : running ? `Main screen: on, opening pages ${open} of ${of.length}`
+    : open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
+  const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
+  $("#screen-row").className = "row" + (on ? " ok" : opening ? " busy" : "");
+  $("#screen-s").textContent = on ? where : opening ? "Opening…" : "Not open";
+  connectBtn.textContent = on ? (helper.linked ? "Open again" : "Close") : where;
+  connectBtn.className = on ? "btn screen" : "btn primary screen";
+  connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
+  const rows = pages.map((p) => {
+    const ok = on && p.state === "ready", busy = on && p.state === "opening";
+    const says = ok ? "Open" : busy ? "Opening…" : on ? "Waiting" : "Opens with the main screen";
+    return `<div class="row${ok ? " ok" : busy ? " busy" : ""}"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s"><span class="mono">${esc(p.where)}</span> · ${says}</span></span><span></span></div>`;
+  }).join("");
+  if (rows !== rowsDrawn) $("#page-rows").innerHTML = rowsDrawn = rows;
+}
+let rowsDrawn = "";
+
+// The popover's Close: the main screen's window closes and nothing opens by itself until the next Open,
+// as before a first Open. Pages opened before stay opened (their sign-ins stay in the browser).
+function closeScreen() {
+  endPrep(false);
+  clearInterval(screenWatch);
+  try { mainWin?.close(); } catch { /* gone already */ }
+  mainWin = null;
+  scripts.now.shownUrl = "";
+  markShown();
+  hideCutNote();
+  setConnected(false);
+  drawNext();
+  setStatus("The main screen was closed.");
 }
 
 // The helper's main screen window was closed by hand: the button says Connect again, and pages that
@@ -1740,6 +2073,7 @@ function helperConnect() {
   const asking = !screenArea() && !screensAnswered && Boolean(window.getScreenDetails);
   const answer = asking ? askScreens() : null;
   helperOpening = true;
+  drawScreen();
   setStatus("");
   hideHint();
   Promise.race([answer, new Promise((done) => setTimeout(done, asking ? SCREENS_WAIT_MS : 0))])
@@ -1782,7 +2116,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
     // newer page went meanwhile, as the run moves on every few seconds), and is ready once shown.
     const said = script.prepared.get(url);
     const now = !reply.ok && (said === "opening" || said === "ready") ? "failed" : reply.ok && said === "failed" ? "ready" : said;
-    if (now !== said) script.prepared.set(url, now);
+    if (now !== said) { script.prepared.set(url, now); drawScreen(); }
     if (n !== helperSeq) return;
     if (!reply.ok) {
       // What the main screen shows is not known for sure now, so the next page is always sent, also
@@ -1934,22 +2268,12 @@ function drawFullLine(win) {
 }
 function askScreens() {
   if (!window.getScreenDetails) return Promise.resolve(null);
-  if (!screensAsk) screensAsk = window.getScreenDetails().then((d) => (screenDetails = d), () => null).finally(() => { screensAnswered = true; });
+  if (!screensAsk) screensAsk = window.getScreenDetails().then((d) => (screenDetails = d), () => null).finally(() => { screensAnswered = true; drawScreen(); }); // the screen's name
   return screensAsk;
 }
 navigator.permissions?.query({ name: "window-management" }).then((p) => { if (p.state === "granted") askScreens(); }, () => {});
 const screenArea = () => screenDetails && mainScreenArea(screenDetails.screens, screenDetails.currentScreen);
 function openScreen(url, name) { return window.open(url, name, mainScreenFeatures(screenArea())); }
-
-// A dot on the Settings button, and its name, while Follow my voice is on, a main screen is connected
-// or cut off, or CamFrame is connected.
-function updateSettingsBtn() {
-  const on = [voiceOn && "Follow my voice on", connectBtn.dataset.on === "true" && "main screen connected", connectBtn.dataset.on === "cut" && "main screen cut off", camframe.on && camframe.state === "on" && "CamFrame connected", obs.on && obs.state === "on" && (obs.recording ? "OBS recording" : "OBS connected")].filter(Boolean);
-  if (on.length) settingsBtn.dataset.dot = "on"; else delete settingsBtn.dataset.dot;
-  const label = ["Settings", ...on].join(" · ");
-  settingsBtn.setAttribute("aria-label", label);
-  settingsBtn.dataset.tip = label;
-}
 
 function connect() {
   if (helper.linked) { helperConnect(); return; }
@@ -2176,6 +2500,7 @@ function dropPrep() {
     clearTimeout(run.timer);
     if (connected() && !placing) screenWaits();
   }
+  drawScreen(); // the new script's pages
 }
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
@@ -2184,7 +2509,7 @@ function prepState(page) {
   if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
-// Connect (Settings' Main screen button, the cut-off note's button): the pages still to open go first.
+// Connect (the main screen popover's button, the cut-off note's button): the pages still to open go first.
 // While OBS records, or may begin any moment, the main screen may be on the recording, so no page pre-opens:
 // a take on its way, one OBS has taken and not begun (pending), one whose start got no answer (maybe), and
 // a take still recording while the link reconnects.
@@ -2208,7 +2533,7 @@ function connectAndPreopen() {
 function stepPrep() {
   const run = prepRun;
   if (!run) return;
-  if (!scripts.current(run.script)) { prepRun = null; return; }
+  if (!scripts.current(run.script)) { prepRun = null; drawScreen(); return; }
   if (helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the helper's window opens a moment later
   if (!connected()) { endPrep(); return; } // closed or cut off (also during the placement wait): what is left stays not open
   if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
@@ -2220,6 +2545,7 @@ function stepPrep() {
   showLink(page.s, page.l, true, false);
   run.done++;
   setStatus(`Opening pages · ${run.done} of ${run.of}: ${page.label}`);
+  drawScreen();
   run.timer = setTimeout(stepPrep, PREOPEN_MS);
 }
 // The run ends (all opened, stopped, the list closed, or the main screen gone): a page still loading is
@@ -2232,6 +2558,7 @@ function endPrep(back = true) {
   prepRun = null;
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.delete(url);
+  drawScreen();
   // During the first Connect's placement wait nothing was sent yet: the wait sends the reading line's page.
   if (back && scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
@@ -2443,13 +2770,11 @@ function showHint(label) {
   hintShown = true;
   $(".hint-text").textContent = `“${label}” would open on your main screen now. Connect a main screen and links open by themselves.`;
   hintEl.hidden = false;
-  settingsBtn.dataset.hint = "true";
   hintTimer = setTimeout(hideHint, 15000);
 }
 function hideHint() {
   clearTimeout(hintTimer);
   hintEl.hidden = true;
-  delete settingsBtn.dataset.hint;
 }
 
 function blocked() { showAlert("No window could open. Allow pop-ups for this page."); }
@@ -2519,7 +2844,7 @@ function toggleAuto() {
   if (askShowing) setStatus(autoOn ? "Auto-scroll goes on when the cue closes." : "Auto-scroll stays off when the cue closes.");
 }
 
-// The sliders in Settings: drag them, or type an exact value into their box,
+// The sliders in the look popover: drag them, or type an exact value into their box,
 // also past the slider's ends, within the setting's own min and max (the boxes in page.html carry the same).
 const showSpeed = rangeField($(".speed-field"), (v) => setSpeed(v));
 const showSize = rangeField($(".size-field"), (v) => setSize(v));
@@ -2540,11 +2865,14 @@ const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size")
 // saved step means what it always did on any screen. The slider shows where a step sits on this window, and
 // a step's button lights up when the width is that step or the slider sits on its value.
 let width = prefs.read("width");
+// A step's room each side, as the page keeps it now; a browser without @property gives "4vw" back, so the 4 % default then.
+function stepRoom() {
+  const raw = getComputedStyle(main).getPropertyValue("--step-room").trim();
+  return raw.endsWith("px") ? parseFloat(raw) : undefined;
+}
 function showWidth() {
   const screen = root.clientWidth;
-  // A step's room each side, as the page keeps it now; a browser without @property gives "4vw" back, so the 4 % default then.
-  const raw = getComputedStyle(main).getPropertyValue("--step-room").trim();
-  const room = raw.endsWith("px") ? parseFloat(raw) : undefined;
+  const room = stepRoom();
   showWidthShare(widthPercent(width, screen, room));
   widthSteps.forEach((btn) => {
     const step = btn.dataset.widthStep;
@@ -2562,10 +2890,47 @@ function setWidth(value, keep = true) {
       root.style.removeProperty("--share");
     }
     showWidth();
+    placeEdges();
   };
   if (keep) keepPlace(set); else set();
 }
 const showWidthShare = rangeField($(".width-field"), (v) => setWidth(v));
+
+// The column's width at its two edges (TOOLS-499 v10): on the text's own edges, dragged to a share of the
+// stage (as far from its middle as the pointer, on both sides), or 2 % at a time with the arrow keys on one.
+const stageEl = $(".stage");
+const edges = [$("#edge-l"), $("#edge-r")];
+function placeEdges() {
+  const box = main.getBoundingClientRect();
+  const style = getComputedStyle(main);
+  edges[0].style.left = `${box.left + parseFloat(style.paddingLeft)}px`;
+  edges[1].style.left = `${box.right - parseFloat(style.paddingRight)}px`;
+}
+const shareTo = (value) => { if (value !== width) setWidth(value); };
+for (const edge of edges) {
+  edge.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    e.preventDefault(); // no text selection while dragging
+    edge.setPointerCapture(e.pointerId);
+    edge.classList.add("dragging");
+  });
+  edge.addEventListener("pointermove", (e) => {
+    if (!edge.hasPointerCapture(e.pointerId)) return;
+    const stage = stageEl.getBoundingClientRect();
+    shareTo(settingValue("width", Math.abs(e.clientX - (stage.left + stage.width / 2)) * 2 / stage.width * 100));
+  });
+  edge.addEventListener("lostpointercapture", () => edge.classList.remove("dragging"));
+  edge.addEventListener("keydown", (e) => {
+    if ((e.key !== "ArrowLeft" && e.key !== "ArrowRight") || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const wider = (e.key === "ArrowRight") === (edge === edges[1]);
+    shareTo(settingValue("width", widthPercent(width, root.clientWidth, stepRoom()) + (wider ? 2 : -2)));
+  });
+}
+// The column moves when its padding, the text size or the window changes; the stage follows the window.
+const edgeWatch = new ResizeObserver(placeEdges);
+edgeWatch.observe(main, { box: "border-box" });
+edgeWatch.observe(stageEl);
 
 // The rows an element of the script sits on, top to bottom. A line inside a paragraph is an inline
 // span: its boxes are as tall as the letters, while its row is as tall as the line height (the
@@ -2794,17 +3159,17 @@ function aimVoice(top) {
 }
 
 function setVoiceButton() {
-  voiceBtn.setAttribute("aria-pressed", String(voiceOn));
-  updateSettingsBtn();
+  voiceBtn.dataset.state = voiceOn ? "on" : "off";
+  voiceBtn.setAttribute("aria-label", `Follow my voice: ${voiceOn ? "on" : "off"}`);
   setAutoTip();
 }
 
+// The first time, the bar's voice button asks above itself (Lex's v10); after a yes it just turns on and off.
 function toggleVoice() {
   if (voiceOn) { stopVoice(); setStatus("Follow my voice is off."); return; }
   if (!prefs.read("voiceOk")) {
-    hidePopovers(); // the notice shows above the bar, where Settings was
-    voiceNotice.hidden = false;
-    voiceNotice.querySelector('[data-action="voice-ok"]').focus();
+    if (voicePop.matches(":popover-open")) voicePop.hidePopover();
+    else { openNear("voice-pop", voiceBtn); $("#voice-yes").focus(); }
     return;
   }
   startVoice();
@@ -2830,7 +3195,6 @@ const voiceKeeper = Recognition && speechKeeper({
 });
 
 function startVoice() {
-  voiceNotice.hidden = true;
   showAlert("");
   voiceOn = true;
   voiceKeeper.start({ local: voiceLocal });
@@ -2942,7 +3306,7 @@ function showCueMenu() {
   off.hidden = live;
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on."
-    : "Camera cues show here when CamFrame is connected: turn on the camera button in Settings, and open CamFrame with its Prompter link on.";
+    : "Camera cues show here when CamFrame is connected: turn on CamFrame by the record light, and open CamFrame with its Prompter link on.";
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {
@@ -3106,11 +3470,11 @@ window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); sho
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
 // overlay scrollbars and Firefox's); only a scrollend where that move was going is the voice's.
-// The cue box's text and Settings scroll themselves and keep the turn (overscroll-behavior: contain). The open
+// The cue box's text and the popovers scroll themselves and keep the turn (overscroll-behavior: contain). The open
 // scene rail scrolls itself only while there is more of it that way (dir: 1 down, -1 up, 0 either); with
 // nothing left to scroll there the turn is the script's, so snap to the line moves it as anywhere else.
 const scrollsItself = (el, dir) => {
-  const box = el?.closest?.(".ask-text, .settings-pop, .rec-rail");
+  const box = el?.closest?.(".ask-text, .pop, .rec-rail");
   if (!box || !box.matches(".rec-rail")) return Boolean(box);
   if (getComputedStyle(box).overflowY === "hidden" || box.scrollHeight <= box.clientHeight) return false;
   return dir > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : dir < 0 ? box.scrollTop > 0 : true;
@@ -3188,8 +3552,27 @@ window.addEventListener("scrollend", () => {
 });
 clockBtn.addEventListener("click", startClock);
 autoBtn.addEventListener("click", toggleAuto);
-// The button shows whether it is on; the first turn-on waits for the notice's Turn on.
+// The button shows whether it is on; the first turn-on waits for the yes in its popover.
 voiceBtn.addEventListener("click", toggleVoice);
+$("#voice-yes").addEventListener("click", () => { prefs.save("voiceOk", true); voicePop.hidePopover(); startVoice(); });
+$("#voice-no").addEventListener("click", () => voicePop.hidePopover());
+// The files list: a star makes that take the scene's best; the folder's name is typed here, or goes back to the agent's.
+filesList.addEventListener("click", (e) => {
+  const star = e.target.closest(".star");
+  if (star && !star.disabled) starFile(Number(star.dataset.s), Number(star.dataset.t));
+});
+// The paths follow the typing; once it is done (Enter or leaving the field) the box shows the clean name and the best takes are marked under it.
+const folderNamed = (value) => {
+  keepFolderName(value);
+  folderInput.value = projectHere();
+  drawRecord();
+  drawFiles();
+  drawMark();
+  markAll();
+};
+folderInput.addEventListener("input", () => { keepFolderName(folderInput.value); drawRecord(); drawFiles(); });
+folderInput.addEventListener("change", () => folderNamed(folderInput.value));
+nameReset.addEventListener("click", () => { folderNamed(""); folderInput.focus(); });
 $(".prev").addEventListener("click", () => goSection(-1));
 $(".next").addEventListener("click", () => goSection(1));
 widthSteps.forEach((btn) => btn.addEventListener("click", () => setWidth(btn.dataset.widthStep)));
@@ -3235,17 +3618,19 @@ scenesPage.addEventListener("close", () => {
   const keyed = scenesKeyed;
   scenesKeyed = false;
   if (!recRail.contains(document.activeElement)) return;
-  if (keyed && !recWrap.hidden) recLight.focus();
+  if (keyed && recOn()) recLight.focus();
   else document.activeElement.blur();
 });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
-$("#settings").addEventListener("toggle", (e) => {
+obsPop.addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
   if (obs.state === "on") askObsDir(); // OBS's folder may have changed in OBS meanwhile
-  showWidth(); // a backstop: where a step sits may have changed while Settings was shut
 });
+filesPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.state === "on") askObsDir(); });
+// A backstop: where a step sits may have changed while the look popover was shut.
+$("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
   if (!b) return;
@@ -3273,14 +3658,12 @@ document.addEventListener("click", (e) => {
   else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
-  else if (action === "connect") connectAndPreopen();
+  else if (action === "connect") { if (button === connectBtn && connected() && !helper.linked) closeScreen(); else connectAndPreopen(); }
   else if (action === "hint-ok") hideHint();
-  else if (action === "voice-ok") { prefs.save("voiceOk", true); startVoice(); }
-  else if (action === "voice-cancel") { voiceNotice.hidden = true; }
   else if (action === "ask-use") askUse();
   else if (action === "ask-skip") askSkip();
   else if (action === "redo") showLink(Number(button.dataset.s), Number(button.dataset.l), true);
-  else if (action === "rec") toggleTake();
+  else if (action === "rec") toggleTake(e.detail > 0);
   else if (action === "rec-star") starShownTake();
   if (e.detail && button.closest(".rec")) button.blur(); // see letGo
 });
@@ -3316,6 +3699,7 @@ document.addEventListener("keydown", (e) => {
   if (e.target.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
   // The focused reading line keeps its keys (arrows, Page Up/Down, Home, End).
   if (e.target.closest(".line-handle") && LINE_KEYS.includes(k)) return;
+  if (e.target.closest(".edge") && (k === "ArrowLeft" || k === "ArrowRight")) return; // the edge's own width keys
   // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
@@ -3343,6 +3727,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 voiceBtn.hidden = !Recognition;
+setVoiceButton();
+drawScreen();
 setLine(prefs.read("line"));
 setSpeed(speed);
 setSize(prefs.read("size"));

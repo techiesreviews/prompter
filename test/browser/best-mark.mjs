@@ -1,5 +1,5 @@
 // The 0- mark (TOOLS-500): the best take's files start with 0- in the OBS recordings folder the person
-// picked in Settings. A stand-in OBS (test/obs-standin.mjs) records on OBS's own port; the "recordings
+// picked in the files popover. A stand-in OBS (test/obs-standin.mjs) records on OBS's own port; the "recordings
 // folder" is a folder in the browser's own private storage (OPFS), handed out by a stand-in folder
 // picker, and this test writes the take files there as OBS would. Never a real OBS or a real disk.
 import assert from "node:assert/strict";
@@ -74,14 +74,23 @@ export async function run({ browser, base, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").first().waitFor();
   };
+  // The files popover opens from the saves line under the record light, shown while the light is hovered.
+  const openFiles = async (page) => {
+    await page.locator(".rec-light").hover();
+    await page.locator("#saves-btn").click();
+    await page.locator("#files-pop:popover-open").waitFor();
+  };
   const settings = async (page) => {
-    await page.mouse.move(683, 870);
-    await page.locator(".dock .settings-btn").click();
-    await page.locator("#settings:popover-open").waitFor();
+    await openFiles(page);
     // The folder OBS records to comes from OBS once it connects (TOOLS-500).
     await until(page, () => document.querySelector(".obs-mark-folder").textContent.startsWith("Takes save to D:\\Stream\\"));
   };
-  const closeSettings = (page) => page.evaluate(() => { document.querySelector("#settings").hidePopover(); document.activeElement?.blur(); });
+  const closeFiles = (page) => page.evaluate(() => { document.querySelector("#files-pop").hidePopover(); document.activeElement?.blur(); });
+  // The OBS link's switch sits in the OBS popover, opened from the dot beside the record light.
+  const obsSwitch = async (page) => {
+    if (!(await page.locator("#obs-pop:popover-open").count())) await page.locator(".obs-dot").click();
+    await page.locator("#obs-pop .obs").click();
+  };
   const row = (page) => page.evaluate(() => ({
     shown: !document.querySelector(".obs-mark").hidden,
     on: document.querySelector('input[name="best-mark"][value="on"]').checked,
@@ -136,6 +145,9 @@ export async function run({ browser, base, out }) {
   try {
     await open(page);
     await settings(page);
+    assert.equal(await page.locator("#files-pop label[for=folder-name]").textContent(), "Video folder");
+    assert.equal(await page.locator("#folder-name").inputValue(), await page.locator("#saves-v").evaluate((el) => el.textContent.split("\\")[0]), "the box holds the folder the saves line names");
+    assert.deepEqual(await page.locator("#files-pop .cols h4").allTextContents(), ["Folder", "best-takes.md"]);
     assert.deepEqual(await row(page), { shown: true, on: false, note: "Takes save to D:\\Stream\\melapress-black-friday\\.", fix: null }, "off by default; where the takes go");
     await page.locator('.obs-mark label:has(input[value="on"])').click();
     await until(page, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
@@ -143,8 +155,8 @@ export async function run({ browser, base, out }) {
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), "on", "remembered on this device");
     await page.locator(".obs-mark").screenshot({ path: join(out, "best-mark-settings.png") });
     screenshots.push(join(out, "best-mark-settings.png"));
-    await closeSettings(page);
-    ok("Settings: the 0- mark is off by default, says where the takes go, and turning it on asks for the recordings folder once");
+    await closeFiles(page);
+    ok("files popover: the 0- mark is off by default, says where the takes go, and turning it on asks for the recordings folder once");
 
     await page.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
     await until(page, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
@@ -153,27 +165,28 @@ export async function run({ browser, base, out }) {
     assert.deepEqual(await files(page), [file(1)], "never while OBS still records the take");
     await stop(page, obs);
     await filesAre(page, [file(1, "0-")], "once OBS has stopped and the file is done, the best take gets 0-");
-    // TOOLS-500 (Lex: "Perhaps the demo doesn't work"): Settings names the file just renamed, the plain sign it worked.
+    // TOOLS-500 (Lex: "Perhaps the demo doesn't work"): the files popover names the file just renamed, the plain sign it worked.
     await settings(page);
     assert.deepEqual(await row(page), { shown: true, on: true, note: `Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”. Last renamed: ${file(1, "0-")}.`, fix: null });
-    await closeSettings(page);
-    ok("the best take's file gets 0- only after OBS has stopped it and its file is done; Settings then names the file renamed");
+    await closeFiles(page);
+    ok("the best take's file gets 0- only after OBS has stopped it and its file is done; the files popover then names the file renamed");
 
     await record(page, obs);
     await filesAre(page, [file(1), file(2)], "the new take carries the star: the old favourite loses its 0- at once; the new one waits for its file");
-    // Settings never names a file that has lost the mark: no file is named until the new one gets it.
+    // The files popover never names a file that has lost the mark: no file is named until the new one gets it.
     await settings(page);
     assert.deepEqual(await row(page), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "the old favourite's name gone");
-    await closeSettings(page);
+    await closeFiles(page);
     await stop(page, obs);
     await filesAre(page, [file(2, "0-"), file(1)], "the new take gets it once done");
     await settings(page);
-    assert.match((await row(page)).note, new RegExp(`Last renamed: ${file(2, "0-").replace(/\./g, "\\.")}\\.$`), "then Settings names the new one");
-    await closeSettings(page);
+    assert.match((await row(page)).note, new RegExp(`Last renamed: ${file(2, "0-").replace(/\./g, "\\.")}\\.$`), "then the files popover names the new one");
+    await closeFiles(page);
     // Take 1 starred again: the mark moves back.
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await page.locator('.rail-take[data-take="1"]').click();
+    await page.locator(".rec-light").hover(); // the star shows while the light is hovered
     await page.locator(".rec-star").click();
     await filesAre(page, [file(1, "0-"), file(2)], "starring take 1 moves the 0- to it");
     await page.mouse.move(683, 300);
@@ -214,14 +227,15 @@ export async function run({ browser, base, out }) {
     await until(page, () => document.querySelector(".obs-mark-fix").hidden);
     assert.equal(await page.evaluate(() => window.__picked || 0), 0, "allowed again without picking the folder again");
     await filesAre(page, [file(3, "0-"), file(3, "0-", "mp4"), file(1), file(2)].sort(), "allowed again: the files are put right, the stray 0- goes");
-    ok("on a later visit the folder is remembered; without access the names stay plain and Settings says the 0- mark is off, with one button to allow it again; then the files on disk are put right");
+    ok("on a later visit the folder is remembered; without access the names stay plain and the files popover says the 0- mark is off, with one button to allow it again; then the files on disk are put right");
 
-    // The recordings folder gone (deleted or its drive unplugged): Settings says so, with one button to pick it.
-    await closeSettings(page);
+    // The recordings folder gone (deleted or its drive unplugged): the files popover says so, with one button to pick it.
+    await closeFiles(page);
     await page.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry("Stream", { recursive: true }); });
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await page.locator('.rail-take[data-take="2"]').click();
+    await page.locator(".rec-light").hover(); // the star shows while the light is hovered
     await page.locator(".rec-star").click();
     await page.mouse.move(683, 300);
     await settings(page);
@@ -257,7 +271,7 @@ export async function run({ browser, base, out }) {
   }
 
   // TOOLS-500: the wrong folder picked (here the `scenes` folder where untitled takes used to land, not the
-  // one OBS records to): Settings says so at once, naming OBS's own folder, with one button to pick again.
+  // one OBS records to): the files popover says so at once, naming OBS's own folder, with one button to pick again.
   const wrong = await browser.newContext(DESKTOP);
   await wrong.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   await wrong.addInitScript(PICKER);
@@ -280,37 +294,42 @@ export async function run({ browser, base, out }) {
     await until(wp, () => document.querySelector(".obs-mark-fix").hidden);
     assert.deepEqual(await row(wp), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "the right folder picked");
     ok("a folder picked that is not the one OBS records to is flagged at once, naming OBS's folder, with Pick folder; the right one clears it");
-    // OBS's folder changed in OBS while Settings was shut: opening Settings asks OBS again.
-    await closeSettings(wp);
+    // OBS's folder changed in OBS while the files popover was shut: opening it asks OBS again.
+    await closeFiles(wp);
     obs6.record.directory = "E:\\Takes";
-    await wp.locator(".dock .settings-btn").click();
-    await wp.locator("#settings:popover-open").waitFor();
+    await openFiles(wp);
     await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to E:\\Takes\\melapress-black-friday\\.");
     assert.deepEqual(await row(wp), { shown: true, on: true, note: "Takes save to E:\\Takes\\melapress-black-friday\\. Check the folder: OBS records to “E:\\Takes”, not “Stream”. Pick “Takes”.", fix: "Pick folder" }, "OBS's new folder, asked again");
-    await closeSettings(wp);
+    await closeFiles(wp);
+    // A Mac or Linux OBS folder: the saves line under the light follows its slashes.
+    obs6.record.directory = "/Users/lex/Takes";
+    await openFiles(wp);
+    await until(wp, () => document.querySelector("#saves-v").textContent.startsWith("melapress-black-friday/"));
+    await closeFiles(wp);
     obs6.record.directory = "D:\\Stream";
     await settings(wp);
+    await until(wp, () => document.querySelector("#saves-v").textContent.startsWith("melapress-black-friday\\"));
     await until(wp, () => document.querySelector(".obs-mark-fix").hidden);
-    ok("opening Settings asks OBS for its folder again, so a folder changed in OBS meanwhile shows at once");
+    ok("opening the files popover asks OBS for its folder again, so a folder changed in OBS meanwhile shows at once");
     // OBS refusing to say its folder: the line names the project folder alone and judges nothing.
     obs6.answer = (type) => (type === "GetRecordDirectory" ? { ok: false, code: 600 } : null);
     const asked = obs6.requests("GetRecordDirectory").length;
-    await wp.locator(".big-toggle.obs").click();
-    await wp.locator(".big-toggle.obs").click();
+    await obsSwitch(wp);
+    await obsSwitch(wp);
     await obsUntil(() => obs6.requests("GetRecordDirectory").length > asked, "the link back on asks OBS for its folder", 6000);
     await until(wp, () => document.querySelector(".rec-light").dataset.state === "idle"); // connected, so the refusal has come
     await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
     assert.equal(await wp.evaluate(() => document.querySelector(".obs-mark-fix").hidden), true, "no Check the folder");
     assert.doesNotMatch((await row(wp)).note, /Check the folder|D:\\Stream/);
     obs6.answer = null;
-    ok("OBS refusing to say its folder: Settings names the project folder alone, with no folder check");
+    ok("OBS refusing to say its folder: the files popover names the project folder alone, with no folder check");
     // OBS's folder is forgotten when the link is turned off: back on with OBS gone, the line names no old folder.
-    await wp.locator(".big-toggle.obs").click();
+    await obsSwitch(wp);
     await obs6.stop();
-    await wp.locator(".big-toggle.obs").click();
+    await obsSwitch(wp);
     await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
     assert.doesNotMatch((await row(wp)).note, /Check the folder|D:\\Stream/, "nothing judged against the old folder");
-    ok("OBS's folder is forgotten when the link is turned off; back on without OBS, Settings names no old folder");
+    ok("OBS's folder is forgotten when the link is turned off; back on without OBS, the files popover names no old folder");
   } finally {
     await wrong.close();
     await obs6.stop();
@@ -339,7 +358,7 @@ export async function run({ browser, base, out }) {
     await settings(lp);
     await lp.locator('.obs-mark label:has(input[value="on"])').click();
     await until(lp, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
-    await closeSettings(lp);
+    await closeFiles(lp);
     await lp.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
     await until(lp, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
     await lp.evaluate(() => { window.__goneOnce = true; });
@@ -350,7 +369,7 @@ export async function run({ browser, base, out }) {
     assert.deepEqual(await files(lp), [file(1)], "the rename that found no file waits");
     await settings(lp);
     assert.deepEqual(await row(lp), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. 0- on the best take in “Stream”.", fix: null }, "a file gone meanwhile leaves the mark on");
-    await closeSettings(lp);
+    await closeFiles(lp);
     await lp.clock.fastForward(10_000);
     await filesAre(lp, [file(1, "0-")], "tried again 10 s later");
     ok("a file gone between the folder's listing and its rename leaves the 0- mark on and is tried again 10 s later");
@@ -364,10 +383,11 @@ export async function run({ browser, base, out }) {
     await settings(lp);
     await until(lp, () => document.querySelector(".obs-mark-fix").hidden === false);
     assert.deepEqual(await row(lp), { shown: true, on: true, note: "Takes save to D:\\Stream\\melapress-black-friday\\. Check the folder: a take’s files are not in “Stream”. Pick the folder OBS records to (“D:\\Stream”).", fix: "Pick folder" }, "a take's files not there");
-    await closeSettings(lp);
+    await closeFiles(lp);
     await lp.mouse.move(4, 450);
     await until(lp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await lp.locator('.rail-take[data-take="1"]').click();
+    await lp.locator(".rec-light").hover();
     await lp.locator(".rec-star").click();
     await lp.mouse.move(683, 300);
     await filesAre(lp, [file(1, "0-")], "starring take 1 still marks it");
@@ -395,6 +415,7 @@ export async function run({ browser, base, out }) {
     await sp.mouse.move(4, 450);
     await until(sp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await sp.locator(`.rail-take[data-take="${n}"]`).click();
+    await sp.locator(".rec-light").hover();
     await sp.locator(".rec-star").click();
     await sp.mouse.move(683, 300);
   };
@@ -408,7 +429,7 @@ export async function run({ browser, base, out }) {
     await settings(sp);
     await sp.locator('.obs-mark label:has(input[value="on"])').click();
     await until(sp, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
-    await closeSettings(sp);
+    await closeFiles(sp);
     await atS2(1);
     await record(sp, obs5);
     await stop(sp, obs5);
@@ -520,8 +541,8 @@ export async function run({ browser, base, out }) {
   }
 
   // Long names (/break-ui): the longest title and scene title that keep their own words (40 characters)
-  // with no space to break at. Settings' line names OBS's whole folder and the renamed file, and must
-  // still wrap inside Settings, on a computer and on a phone, never scroll sideways.
+  // with no space to break at. The files popover's line names OBS's whole folder and the renamed file, and must
+  // still wrap inside the popover, on a computer and on a phone, never scroll sideways.
   const LONG = "Supercalifragilisticexpialidociousvideos";
   const SCENE = "PNEUMONOULTRAMICROSCOPICSILICOVOLCANOXYZ";
   assert.equal(LONG.length, 40);
@@ -533,13 +554,13 @@ export async function run({ browser, base, out }) {
   watch(lp2);
   const obs7 = await startObsStandin({ port: 4455 });
   obs7.record.remux = "false";
-  const sideways = (page) => page.evaluate(() => { const pop = document.querySelector(".settings-pop"); return [pop.scrollWidth, pop.clientWidth]; });
+  const sideways = (page) => page.evaluate(() => { const pop = document.querySelector(".files-pop"); return [pop.scrollWidth, pop.clientWidth]; });
   try {
     await open(lp2, SCRIPT.replace("Melapress Black Friday", LONG).replace("SECOND PART", SCENE));
     await settings(lp2);
     await lp2.locator('.obs-mark label:has(input[value="on"])').click();
     await until(lp2, () => document.querySelector(".obs-mark-note").textContent.includes("“Stream”"));
-    await closeSettings(lp2);
+    await closeFiles(lp2);
     await lp2.evaluate(() => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2); });
     await until(lp2, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
     const path = await record(lp2, obs7);
@@ -548,17 +569,16 @@ export async function run({ browser, base, out }) {
     await settings(lp2);
     await until(lp2, () => document.querySelector(".obs-mark-says").textContent.includes("Last renamed: 0-scene-02-"), undefined, 9000);
     const [wide, room] = await sideways(lp2);
-    assert.ok(wide <= room, `Settings never scrolls sideways on a computer: ${wide} > ${room}`);
-    await closeSettings(lp2);
+    assert.ok(wide <= room, `the files popover never scrolls sideways on a computer: ${wide} > ${room}`);
+    await closeFiles(lp2);
     await lp2.setViewportSize({ width: 390, height: 844 });
-    await lp2.locator(".dock .settings-btn").click();
-    await lp2.locator("#settings:popover-open").waitFor();
+    await openFiles(lp2);
     await until(lp2, () => document.querySelector(".obs-mark-says").textContent.includes("Last renamed: 0-scene-02-"));
     const [wideP, roomP] = await sideways(lp2);
     assert.ok(wideP <= roomP, `nor in a phone-sized window: ${wideP} > ${roomP}`);
     await lp2.locator(".obs-mark").screenshot({ path: join(out, "best-mark-long-names-phone.png") });
     screenshots.push(join(out, "best-mark-long-names-phone.png"));
-    ok("40-character names with no space: Settings' folder and renamed file line wraps, never scrolls sideways, on a computer or in a phone-sized window");
+    ok("40-character names with no space: the files popover's folder and renamed file line wraps, never scrolls sideways, on a computer or in a phone-sized window");
   } finally {
     await longCtx.close();
     await obs7.stop();

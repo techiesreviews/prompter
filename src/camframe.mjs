@@ -1,7 +1,7 @@
 // CamFrame link: tells CamFrame (the camera window app on this computer) to
 // switch its view when a camera cue line ([Face full], [Face small, bottom
 // right], [Face: Demo]; parsed by faceCue in core.mjs) reaches the reading
-// line. Off until the user turns it on in Settings; then the page calls only
+// line. Off until the user turns it on by the record light; then the page calls only
 // CamFrame's own address on this computer, never a server, and sends only the
 // cue, never the script. Inlined into the page by scripts/build.mjs, so keep
 // it import-free and use only `export function`/`export const` forms.
@@ -179,14 +179,14 @@ export function layoutPlan(status) {
 
 /** A refused save (`{ ok: false, body }`) or a missed one (null) in plain words. */
 export function layoutProblem(answer) {
-  if (!answer) return "CamFrame did not answer while saving the layouts. Turn the camera button in Settings off and on to try again.";
+  if (!answer) return "CamFrame did not answer while saving the layouts. Turn CamFrame off and on by the record light to try again.";
   const code = answer.body?.code;
-  if (code === "scene-limit") return "CamFrame has no room for another Scene. Delete Scenes you do not use in CamFrame until one slot stays free, then turn the camera button in Settings off and on.";
+  if (code === "scene-limit") return "CamFrame has no room for another Scene. Delete Scenes you do not use in CamFrame until one slot stays free, then turn CamFrame off and on by the record light.";
   if (code === "scene-exists") return "CamFrame already has a Scene with this name.";
-  if (code === "not-ready") return "CamFrame's window was not open when the layouts were saved. Open it, then turn the camera button in Settings off and on.";
+  if (code === "not-ready") return "CamFrame's window was not open when the layouts were saved. Open it, then turn CamFrame off and on by the record light.";
   const said = typeof answer.body?.error === "string" ? answer.body.error.trim().slice(0, 200).replace(/[.!?\s]+$/, "") : "";
   const why = said || "no reason given";
-  return `CamFrame refused: ${why}. Turn the camera button in Settings off and on to try again.`;
+  return `CamFrame refused: ${why}. Turn CamFrame off and on by the record light to try again.`;
 }
 
 /** Not enough room for the missing layouts, in plain words ("" when there is room). */
@@ -194,7 +194,7 @@ export function layoutRoomWords(room) {
   if (room.ok) return "";
   const scenes = (n) => `${n} Scene${n === 1 ? "" : "s"}`;
   const over = room.has + room.need - room.limit + 1; // one slot stays free: saving never fills CamFrame
-  return `No room to save the layouts: CamFrame keeps at most ${scenes(room.limit)} and has ${room.has}, and ${room.need} more ${room.need === 1 ? "is" : "are"} needed, with one slot left free. Delete ${scenes(over)} you do not use in CamFrame, then turn the camera button in Settings off and on.`;
+  return `No room to save the layouts: CamFrame keeps at most ${scenes(room.limit)} and has ${room.has}, and ${room.need} more ${room.need === 1 ? "is" : "are"} needed, with one slot left free. Delete ${scenes(over)} you do not use in CamFrame, then turn CamFrame off and on by the record light.`;
 }
 
 /**
@@ -211,8 +211,8 @@ export function layoutsLine(plan, { saving = false, problem = "" } = {}) {
   const parts = [];
   if (missing.length && !problem) { // a refusal or lost answer already says what is missing and how to retry
     if (!plan.room.ok) parts.push(layoutRoomWords(plan.room));
-    else if (plan.tight) parts.push(`Not saved: ${missing.join(" and ")}. Saving would fill CamFrame (${plan.room.has + plan.room.need} of ${plan.room.limit} Scenes) and leave no spare slot, so the Prompter waits. Delete a Scene you do not use in CamFrame, then turn the camera button in Settings off and on.`);
-    else parts.push(`Not saved in CamFrame: ${missing.join(" and ")}. Turn the camera button in Settings off and on to save ${missing.length === 1 ? "it" : "them"}.`);
+    else if (plan.tight) parts.push(`Not saved: ${missing.join(" and ")}. Saving would fill CamFrame (${plan.room.has + plan.room.need} of ${plan.room.limit} Scenes) and leave no spare slot, so the Prompter waits. Delete a Scene you do not use in CamFrame, then turn CamFrame off and on by the record light.`);
+    else parts.push(`Not saved in CamFrame: ${missing.join(" and ")}. Turn CamFrame off and on by the record light to save ${missing.length === 1 ? "it" : "them"}.`);
   }
   if (problem) parts.unshift(problem);
   if (different.length) parts.push(`CamFrame already has ${different.length === 1 ? "a different Scene" : "different Scenes"} named ${different.join(" and ")}; the Prompter leaves ${different.length === 1 ? "it" : "them"} alone, so the cue uses what CamFrame holds.`);
