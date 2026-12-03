@@ -1,0 +1,231 @@
+// The Techies Prompter helper's spotlight (TOOLS-491 step 5; Lex, 2026-12-03: "spotlight en zoom seems
+// like the best way, make sure that the whole highlight is visible. So have some white space to the
+// top, bottom, left and right"). The helper runs this in the main screen's tab for a page, only on a
+// site the person allowed (screen.js), then calls techiesSpot.spot(words, on, until). It finds the words in
+// the page's text, dims the rest of the page and zooms in on them with room on every side, and goes
+// back when turned off. It reads nothing else, sends nothing anywhere and keeps nothing.
+// A plain script, run again on each spotlight: it sets itself up once.
+if (!globalThis.techiesSpot) {
+  const SPOT = 6; // the room around the words inside the bright box
+  const ZMAX = 2.5; // never zoom in more than this
+  const MATCHES_MAX = 50;
+  const MOVE = "900ms cubic-bezier(0.65, 0, 0.35, 1)";
+  const FADE = "260ms ease-out";
+  const MOVE_MS = 900;
+  const DIM = "0 0 0 300vmax oklch(12% 0.03 282 / 0.5)";
+  const SKIP = "script, style, noscript, template, techies-spot";
+  const HIDDEN = "[hidden]";
+  const SET_ASIDE = '[aria-hidden="true"], [inert]';
+  const TINY = 2; // a box this small (px) shows no words
+  const ROOT_PROPS = ["transform", "transform-origin", "transition"];
+  const NO_ZOOM = "translate(0px, 0px) scale(1)";
+
+  // The zoom (z), the shift (tx, ty) and the bright box (x, y, w, h) for words at box b of a W x H view:
+  // as close as fits with room P on every side, never past ZMAX, and never past the page's own edges
+  // unless the room needs it. `room` is the space left on each side once zoomed.
+  function frameFor(b, W, H) {
+    const P = Math.max(24, Math.round(Math.min(W, H) * 0.1));
+    const x = b.x - SPOT, y = b.y - SPOT, w = b.w + SPOT * 2, h = b.h + SPOT * 2;
+    const z = Math.max(1, Math.min(ZMAX, (W - 2 * P) / w, (H - 2 * P) / h));
+    const axis = (pos, size, view) => {
+      if (z === 1) return 0;
+      let t = view / 2 - (pos + size / 2) * z;
+      if (view - size * z < 2 * P) return t;
+      t = Math.min(0, Math.max(view - view * z, t));
+      const before = pos * z + t, after = view - (pos + size) * z - t;
+      if (before < P) t += P - before; else if (after < P) t -= P - after;
+      return t;
+    };
+    const tx = axis(x, w, W), ty = axis(y, h, H);
+    const room = { top: y * z + ty, right: W - (x + w) * z - tx, bottom: H - (y + h) * z - ty, left: x * z + tx };
+    return { z, tx, ty, x, y, w, h, room, P };
+  }
+
+  const QUOTES = { "‘": "'", "’": "'", "‚": "'", "‛": "'", "“": "\"", "”": "\"", "„": "\"", "‟": "\"" };
+  const fold = (c) => {
+    if (QUOTES[c]) return QUOTES[c];
+    const lower = c.toLowerCase();
+    return lower.length === 1 ? lower : c;
+  };
+
+  // Where `words` are in the page's text pieces, as [{ start: [piece, offset], end: [piece, offset] }]
+  // (end just past the last letter): any case, any spacing, curly or straight quotes, at most 50.
+  function matchText(pieces, words) {
+    const needle = String(words).trim().replace(/\s+/g, " ").split("").map(fold).join("");
+    if (!needle) return [];
+    let hay = "";
+    const at = [];
+    pieces.forEach((text, i) => {
+      for (let off = 0; off < text.length; off++) {
+        if (/\s/.test(text[off])) {
+          if (hay.endsWith(" ")) continue;
+          hay += " ";
+        } else hay += fold(text[off]);
+        at.push([i, off]);
+      }
+    });
+    const found = [];
+    for (let from = hay.indexOf(needle); from !== -1 && found.length < MATCHES_MAX; from = hay.indexOf(needle, from + needle.length)) {
+      const [i, off] = at[from + needle.length - 1];
+      found.push({ start: at[from], end: [i, off + 1] });
+    }
+    return found;
+  }
+
+  // Whether the text of `el` can show at all: not hidden, and not inside a box that clips it to (almost)
+  // nothing, as screen-reader only copies and collapsed panels do. With `now`, also not see-through, aria-hidden
+  // or inert: such a copy counts only when no other copy shows. A copy that fades in once scrolled to, or the
+  // page behind an open dialog, is then still found; a closed menu pushed off screen never wins over the words
+  // on screen. The cost: words only in a see-through tooltip that never fades in get a spotlight on empty space.
+  function seen(el, now) {
+    if (!el || el.closest(HIDDEN)) return false;
+    if (now && el.closest(SET_ASIDE)) return false;
+    if (el.checkVisibility && !el.checkVisibility({ opacityProperty: now, visibilityProperty: true })) return false;
+    for (let a = el; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX === "visible" && s.overflowY === "visible") continue;
+      const b = a.getBoundingClientRect();
+      if (b.width < TINY || b.height < TINY) return false;
+    }
+    return true;
+  }
+
+  // The first place on the page where the words show to a reader (a Range), or null. A copy that shows now
+  // comes first; else the first copy that can show (see seen()).
+  function find(words) {
+    const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    });
+    const nodes = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
+    let later = null;
+    for (const m of matchText(nodes.map((n) => n.data), words)) {
+      const range = document.createRange();
+      range.setStart(nodes[m.start[0]], m.start[1]);
+      range.setEnd(nodes[m.end[0]], m.end[1]);
+      const r = range.getBoundingClientRect();
+      if (r.width < TINY || r.height < TINY) continue;
+      const shows = (now) => seen(range.startContainer.parentElement, now) && seen(range.endContainer.parentElement, now);
+      if (shows(true)) return range;
+      if (!later && shows(false)) later = range;
+    }
+    return later;
+  }
+
+  let saved = null; // the page's own transform, origin and transition on its root, while a spotlight is on or leaving
+  let shown = false;
+  let lit = null; // the words the spotlight is on
+  let timer = 0;
+  let box = null; // the bright box; its shadow dims the rest of the page
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const set = (el, prop, value) => el.style.setProperty(prop, value, "important");
+
+  function overlay() {
+    if (box?.isConnected) return box;
+    box = document.createElement("techies-spot");
+    box.setAttribute("aria-hidden", "true");
+    const looks = {
+      display: "block", position: "absolute", left: "0", top: "0", width: "0", height: "0", margin: "0", padding: "0",
+      border: "0", background: "transparent", "box-sizing": "border-box", "min-width": "0", "min-height": "0",
+      "max-width": "none", "max-height": "none", transform: "none", "pointer-events": "none",
+      "z-index": "2147483647", "box-shadow": DIM, opacity: "0",
+    };
+    for (const [prop, value] of Object.entries(looks)) set(box, prop, value);
+    document.documentElement.append(box);
+    return box;
+  }
+
+  // The page as it was: its own root styles back, the box gone.
+  function restore(root) {
+    for (const [prop, value, priority] of saved || []) {
+      if (value) root.style.setProperty(prop, value, priority);
+      else root.style.removeProperty(prop);
+    }
+    saved = null;
+    box?.remove();
+    box = null;
+  }
+
+  // Back to the page: the dim fades, the zoom goes back, then the page's own styles return.
+  function leave(root) {
+    if (box) set(box, "opacity", "0");
+    set(root, "transition", reduced() ? "none" : `transform ${MOVE}`);
+    set(root, "transform", NO_ZOOM);
+    shown = false;
+    timer = setTimeout(() => restore(root), reduced() ? 0 : MOVE_MS);
+  }
+
+  function place(el, f, base, root) {
+    set(el, "left", `${f.x - base.left - root.clientLeft}px`);
+    set(el, "top", `${f.y - base.top - root.clientTop}px`);
+    set(el, "width", `${f.w}px`);
+    set(el, "height", `${f.h}px`);
+    set(el, "border-radius", `${SPOT / f.z}px`);
+  }
+
+  // Turn the spotlight on the words (true when they were found and shown whole), or off (always true).
+  // An off for other words than those lit leaves the spotlight on: it came late, after a newer one.
+  // An on that arrives after its deadline `until` (ms since 1970) does nothing to the page.
+  function spot(words, on, until) {
+    if (on && typeof until === "number" && Date.now() > until) return false;
+    const root = document.documentElement;
+    if (!on) {
+      if (shown && words === lit) leave(root);
+      return true;
+    }
+    // Where the screen is now (a zoom on screen or on its way back), so a new spotlight moves on from there.
+    const now = saved ? getComputedStyle(root).transform : "none";
+    if (!saved) saved = ROOT_PROPS.map((prop) => [prop, root.style.getPropertyValue(prop), root.style.getPropertyPriority(prop)]);
+    clearTimeout(timer);
+    // Measure the page as it is, without the zoom (nothing is drawn in between).
+    set(root, "transition", "none");
+    set(root, "transform", "none");
+    // Not found, or not whole in view: the page goes back as it was.
+    const miss = () => {
+      if (now === "none") restore(root);
+      else {
+        set(root, "transform", now);
+        void root.offsetWidth;
+        leave(root);
+      }
+      return false;
+    };
+    const range = find(words);
+    if (!range) return miss();
+    const W = root.clientWidth || innerWidth;
+    const H = Math.min(root.clientHeight || innerHeight, innerHeight);
+    const out = (b) => b.top < 0 || b.left < 0 || b.bottom > H || b.right > W;
+    let r = range.getBoundingClientRect();
+    if (out(r)) {
+      range.startContainer.parentElement?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      r = range.getBoundingClientRect();
+    }
+    // Words deep inside one tall block: centring the block is not enough, so the words themselves are centred.
+    if (out(r)) {
+      scrollBy({ top: r.top + r.height / 2 - H / 2, left: r.right > W || r.left < 0 ? r.left + r.width / 2 - W / 2 : 0, behavior: "instant" });
+      r = range.getBoundingClientRect();
+    }
+    if (out(r)) return miss();
+    const f = frameFor({ x: r.left, y: r.top, w: r.width, h: r.height }, W, H);
+    const base = root.getBoundingClientRect();
+    const still = reduced();
+    const el = overlay();
+    const moving = now !== "none" && !still;
+    // Start from the screen as it is: the box jumps to the words first unless a spotlight moves on.
+    set(root, "transform-origin", `${-base.left}px ${-base.top}px`);
+    set(root, "transform", now === "none" ? NO_ZOOM : now);
+    set(el, "transition", `opacity ${FADE}`);
+    if (!moving) place(el, f, base, root);
+    void root.offsetWidth;
+    set(root, "transition", still ? "none" : `transform ${MOVE}`);
+    set(el, "transition", still ? `opacity ${FADE}` : `opacity ${FADE}, left ${MOVE}, top ${MOVE}, width ${MOVE}, height ${MOVE}, border-radius ${MOVE}`);
+    place(el, f, base, root);
+    set(root, "transform", `translate(${f.tx}px, ${f.ty}px) scale(${f.z})`);
+    set(el, "opacity", "1");
+    shown = true;
+    lit = words;
+    return true;
+  }
+
+  globalThis.techiesSpot = { find, frameFor, matchText, spot };
+}

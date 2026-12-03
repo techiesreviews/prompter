@@ -44,6 +44,9 @@ function dirty(s) {
   s.missedKey = "0:0";
   s.anchorDue = 120;
   s.prepared.set("https://a.test/", "ready");
+  s.spots.push({ start: 1, end: 2, words: "x" });
+  s.spotOn = 0;
+  s.spotLit = { url: "https://a.test/", words: "x" };
 }
 
 function assertClean(s) {
@@ -65,6 +68,10 @@ function assertClean(s) {
   assert.equal(s.passed, 0, "none of them reached the reading line");
   assert.equal(s.missedKey, "", "no page missed the main screen");
   assert.equal(s.anchorDue, null, "no page owed to the main screen by a Text only switch");
+  assert.deepEqual(s.spots, [], "no spotlights yet");
+  assert.equal(s.spotOn, -1, "no spotlight at the reading line");
+  assert.equal(s.spotLit, null, "no spotlight on the main screen");
+  assert.equal(s.spotTimer, 0, "no spotlight waiting to go on");
 }
 
 test("a fresh state holds the script and nothing else", () => {

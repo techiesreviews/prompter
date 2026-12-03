@@ -6,7 +6,12 @@ front at its line, so pages never load again (the Playground keeps its state), a
 brings the earlier page back. Without it, the Prompter works as before: one window that swaps pages.
 
 It only works on the Prompter's own site, its test copy and this computer (for testing). It does not
-read your pages, send anything anywhere, or keep anything after you close the browser.
+send anything anywhere, or keep anything after you close the browser, except the sites you said
+Block to.
+
+It can also put a spotlight on words on a page: `[Spotlight: the pricing table]` in your script
+zooms the main screen in on those words. For that it needs your yes, once per site, and only for the
+sites your script's spotlights use. It then looks only for those words on that page, and nothing else.
 
 ## Install (Windows, Chrome or Edge, about 2 minutes)
 
@@ -42,6 +47,21 @@ If the browser later asks whether to keep developer mode extensions, choose to k
 - If you close the main screen window, the button says **Open** again. A page that comes up while
   you read then says **Missed**; it never opens a new window by itself. Open it again and every page
   opens again.
+- When your script has spotlights, the main screen shows a small question at the top left, one site
+  at a time: **Techies helper wants to mark words on** that site. Click **Allow**, then allow it
+  again in the browser's own question. Click **Block** and that site's spotlights say **Blocked** on
+  their reminder; to change your mind, allow the site in the browser's site settings, or remove and add
+  the helper again. Click **Allow** but then close or refuse the browser's own question, and that
+  site's spotlights say **Missed**; the question comes back the next time the main screen or a script
+  opens. Not answered within a minute, the pages go on, its spotlights say **Missed**, and
+  the question comes back the next time the main screen opens or a script opens. It is never asked
+  while OBS records, and a take that starts takes it off the main screen.
+- At the spotlight's line the page zooms in on the words, with room on every side, and dims the
+  rest; when that part is over it goes back. Words the page does not show say **Missed** on their
+  reminder. The question asks only about the page on the main screen while a spotlight is on. If
+  that page moves on to another address by itself (example.com to www.example.com, or a sign-in
+  page), its spotlight says **Missed**: put the address the page ends on in your script. In Text only, reminders are hidden, so Blocked and Missed do not show there; the
+  spotlight still works.
 - The helper works only in Chrome, Edge or another Chromium browser on a computer, not on a phone or
   tablet.
 

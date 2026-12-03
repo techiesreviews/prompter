@@ -242,6 +242,38 @@ test("every colour a shared component sets is known, and its text is AA in the p
   }
 });
 
+// The helper's site question on the main screen (helper/waiting.html, TOOLS-491 step 5) is a light card
+// with colours of its own: each text colour on each fill it sits on must be AA too.
+test("the helper's site question card keeps its text AA on each of its fills", () => {
+  const page = readFileSync(new URL("../helper/waiting.html", import.meta.url), "utf8");
+  const rule = (selector) => page.match(new RegExp(`${selector.replace(/[.[\]"=:-]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? assert.fail(`${selector} is missing`);
+  const colour = (selector, prop) => {
+    const m = rule(selector).match(new RegExp(`(?:^|[;\\s])${prop}:\\s*(oklch\\([^)]*\\)|#fff)`));
+    assert.ok(m, `${selector} sets no ${prop}`);
+    return m[1] === "#fff" ? [1, 0, 0] : m[1].match(/oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)/).slice(1).map((v, i) => (i ? Number(v) : Number(v) / 100));
+  };
+  const card = colour(".ask", "background");
+  const blue = colour(".ask button", "color");
+  const pairs = [
+    [colour(".ask", "color"), card, "the question"],
+    [colour(".ask .what", "color"), card, "the line under it"],
+    [blue, colour(".ask button", "background"), "Block"],
+    [colour(".ask button:focus-visible", "color"), colour(".ask button:focus-visible", "background"), "Block with the keyboard on it"],
+    [colour('.ask button[data-a="allow"]', "color"), colour('.ask button[data-a="allow"]', "background"), "Allow"],
+    [colour('.ask button[data-a="allow"]:focus-visible', "color"), colour('.ask button[data-a="allow"]:focus-visible', "background"), "Allow with the keyboard on it"],
+  ];
+  for (const [fg, bg, where] of pairs) {
+    const ratio = contrast(fg, bg);
+    assert.ok(ratio >= 4.5, `${where}: ${ratio.toFixed(2)}:1, needs 4.5:1`);
+  }
+  // The keyboard's place shows by the fill alone (no ring or shadow), clearly darker than the resting fill.
+  for (const [rest, focus, where] of [[".ask button", ".ask button:focus-visible", "Block"], ['.ask button[data-a="allow"]', '.ask button[data-a="allow"]:focus-visible', "Allow"]]) {
+    assert.doesNotMatch(rule(focus), /box-shadow/, `${where} with the keyboard on it: fill only, no ring`);
+    const drop = colour(rest, "background")[0] - colour(focus, "background")[0];
+    assert.ok(drop >= 0.08, `${where} with the keyboard on it is only ${drop.toFixed(2)} darker than at rest`);
+  }
+});
+
 test("read text above the reading line is deliberately faded below AA (the first exception)", () => {
   assert.ok(veil, "--read-veil (oklch with an alpha) is missing from :root: read text would no longer fade");
   const [L, C, h, alpha] = veil.slice(1).map(Number);

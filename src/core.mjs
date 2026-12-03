@@ -17,6 +17,7 @@ export const FORMAT = [
   { syntax: "Next: … / Now: …", meaning: "A transition: where you are going, then what you do now." },
   { syntax: "[text]", meaning: "A private reminder, shown small." },
   { syntax: "[Face full] · [Face small, bottom right] · [Face: Scene name]", meaning: "A camera cue inside a reminder, as its own sentence starting with Face. With the CamFrame link on, the prompter tells CamFrame (the camera window on this computer) when the cue reaches the reading line: Face full fills the screen, Face small goes back to the small view (optionally at top left, top right, bottom left, bottom right, left, right or center), Face: Name applies that saved CamFrame Scene. It counts towards the line's words, so keep it short, like [Share screen. Face small.]." },
+  { syntax: "[Spotlight: words]", meaning: "A spotlight inside a reminder, as its own sentence starting with Spotlight:. With the helper connected, the page on the main screen zooms in on those words (as they are written on that page, at most 80 characters) and dims the rest when the next spoken line reaches the reading line, and goes back when that part is over. The page is the one on the main screen at that line (the section's link, or the one before it). It counts towards the line's words, so keep it short, like [Spotlight: the pricing table]." },
   { syntax: "- text", meaning: "A bullet point." },
   { syntax: "---", meaning: "A divider. Ignored, so use it freely." },
 ];
@@ -339,6 +340,34 @@ export function faceCue(note) {
   return { cue: { size: "small", position: place } };
 }
 
+// ---------- Spotlight cues ----------
+
+// A reminder's sentences: a stop ends one only before a space, so "Node.js 2.5" stays whole.
+const sentencesOf = (note) => String(note ?? "").split(/(?<=[.;!?])\s+/).map((t) => t.trim()).filter(Boolean);
+const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
+
+/**
+ * The spotlight in a [reminder]'s text: a sentence that starts with "Spotlight:" and names the words
+ * to zoom in on, on the main screen's page. Returns null (no spotlight), { spot: { words } } or
+ * { problem } for a sentence that starts with Spotlight but is no cue.
+ */
+export function spotCue(note) {
+  const said = sentencesOf(note).map((t) => t.replace(/[.;!?]+$/, "")).filter(isSpot);
+  if (!said.length) return null;
+  if (said.length > 1) return { problem: `"${said.join(". ")}": one spotlight per line.` };
+  const m = said[0].match(/^spotlight\s*:\s*(.*)$/i);
+  if (!m) return { problem: `"${said[0]}" is not a spotlight: write "Spotlight:" and the words to mark, like "Spotlight: the pricing table".` };
+  const words = m[1].replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
+  if (!words) return { problem: `"${said[0]}": name the words to mark after "Spotlight:", like "Spotlight: the pricing table".` };
+  if (words.length > 80) return { problem: `"${said[0]}": a spotlight's words have at most 80 characters.` };
+  return { spot: { words } };
+}
+
+/** A reminder's text without its spotlight sentence (what is left for the camera cue). */
+export function spotRest(note) {
+  return sentencesOf(note).filter((t) => !isSpot(t)).join(" ");
+}
+
 /**
  * The camera cues the "Camera cues" list offers, each `{ label, text }` with `text` the whole cue line in
  * the existing syntax ("[Face full]", "[Face small, bottom right]", "[Face: Scene name]"). `layouts` are the
@@ -438,8 +467,9 @@ export function classify(line) {
   // A [reminder] line; one that starts with a [words](https://…) link is spoken.
   if (/^\[.*\]$/.test(line) && !/^\[[^[\]]*\]\(https?:\/\//i.test(line)) {
     const note = { type: "note", text: line.slice(1, -1) };
-    const face = faceCue(note.text);
-    return face ? { ...note, ...face } : note;
+    const face = faceCue(spotRest(note.text));
+    const spot = spotCue(note.text);
+    return { ...note, ...face, ...(spot?.spot ? { spot: spot.spot } : spot ? { spotProblem: spot.problem } : {}) };
   }
   let entry;
   if (/^(Next week|Next):/i.test(line)) entry = { type: "next", text: line };
@@ -660,6 +690,7 @@ export function check(md, presetName) {
       for (const span of e.spans || []) if (!hostOf(span.url)) add("error", "bad-link", s, i, e.line, `${where}: "${span.url}" is not a valid web address.`);
       if (e.type === "bullet" && bareAddressRe.test(e.text)) add("warning", "link-no-url", s, i, e.line, `${where}: "${e.text}" looks like a link but never opens; write the full address, like "- Label: https://example.com".`);
       if (e.problem) add("warning", "camera-cue", s, i, e.line, `${where}: ${e.problem}`);
+      if (e.spotProblem) add("warning", "spotlight", s, i, e.line, `${where}: ${e.spotProblem}`);
     }
     if (s.links.length > 9) add("warning", "too-many-links", s, i, s.links[9].line, `${where} has ${s.links.length} links; only the first 9 have number keys.`);
 

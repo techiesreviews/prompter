@@ -9,11 +9,30 @@
   body { margin: 0; box-sizing: border-box; display: grid; place-content: center; gap: 1em; min-height: 100vh; padding: 0 5vw; background: #000; color: #f4f1ea; font: 600 32px system-ui, sans-serif; text-align: center; overflow-wrap: anywhere; }
   p { margin: 0; }
   .full { font-size: clamp(32px, 8vw, 72px); font-weight: 700; color: #fff; }
+  /* The helper's site question (spotlight, TOOLS-491 step 5), top left: it names the helper as the asker,
+     so it is never taken for the browser's own question, which follows Allow. */
+  .ask { position: fixed; top: 12px; left: 12px; box-sizing: border-box; width: 270px; max-width: calc(100vw - 24px); padding: 12px 12px 10px; color: oklch(27% 0.03 282); background: oklch(98% 0.004 282); border-radius: 8px; box-shadow: 0 2px 4px oklch(10% 0.03 282 / 0.3), 0 10px 24px oklch(10% 0.03 282 / 0.4); font: 400 14px/1.4 system-ui, sans-serif; text-align: left; }
+  .ask[hidden] { display: none; }
+  .ask b { font-weight: 600; }
+  .ask .what { color: oklch(50% 0.02 282); margin: 0 0 10px; }
+  .ask-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  .ask button { min-height: 30px; padding: 0 16px; font: 600 14px system-ui, sans-serif; color: oklch(52% 0.15 255); background: oklch(94% 0.01 282); border: 0; border-radius: 999px; cursor: pointer; }
+  .ask button[data-a="allow"] { color: #fff; background: oklch(52% 0.15 255); }
+  .ask button:focus-visible { outline: none; color: oklch(38% 0.15 255); background: oklch(84% 0.06 255); } /* focus shows as a darker fill, never a ring */
+  .ask button[data-a="allow"]:focus-visible { color: #fff; background: oklch(40% 0.14 255); }
 </style>
 </head>
 <body>
 <p class="full" hidden>Press F11 for full screen</p>
 <p>Main screen. Pages open here, each in a tab of its own.</p>
+<div class="ask" role="dialog" aria-label="Techies helper question" hidden>
+  <p>Techies helper wants to mark words on <b class="host"></b></p>
+  <p class="what">For spotlights in your script. After Allow, the browser asks too.</p>
+  <div class="ask-actions">
+    <button type="button" data-a="block">Block</button>
+    <button type="button" data-a="allow">Allow</button>
+  </div>
+</div>
 <script src="waiting.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Techies Prompter helper",
   "version": "1.0.0",
-  "description": "Lets the Techies Prompter switch real tabs on your main screen while you record. Works only on the Prompter's own site, its test copy and this computer (for testing).",
+  "description": "Lets the Techies Prompter switch real tabs on your main screen while you record, and spotlight words on them. Works only on the Prompter's own site, its test copy and this computer (for testing); marks words only on sites you allow.",
   "minimum_chrome_version": "116",
   "background": { "service_worker": "background.js", "type": "module" },
   "content_scripts": [
@@ -17,5 +17,6 @@
       "run_at": "document_start"
     }
   ],
-  "permissions": ["storage"]
+  "permissions": ["storage", "scripting"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"]
 }

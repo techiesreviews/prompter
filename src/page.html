@@ -204,6 +204,11 @@
   .cue { font-size: 0.56em; }
   .cue-icon { margin-inline-end: 0.35em; vertical-align: -0.12em; }
   .cue-what { font-weight: 700; }
+  /* A spotlight line (TOOLS-491 step 5) reads like a cue: a zoom mark, "Spotlight:" in bold and the words.
+     When the main screen could not spotlight them it says so on the line itself, like Text only's Missed. */
+  .spot { font-size: 0.56em; }
+  .spot-state { font-weight: 700; color: var(--accent); }
+  .spot-state:empty { display: none; }
   /* Paragraphs. In the Lines layout each row of a paragraph (it ends after a
      comma or a full stop) has its own row, a quarter of the text size apart;
      in the Paragraphs layout the rows flow together. Blocks in a section are

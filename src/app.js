@@ -126,7 +126,15 @@ const helper = helperLink({
   clock: window,
   onChange: () => setConnected(connectBtn.dataset.on), // the button's words follow the helper
   onScreen: () => helperGone(),
+  onSites: () => askSites(),
 });
+// The spotlight's site question is up on the main screen (TOOLS-491 step 5): its page waits until it is answered.
+let spotAsking = false;
+const SITES_WAIT_MS = 60_000; // how long the script waits for its answer (askSites)
+let sitesHeld = false; // a page came while the question was up
+let sitesTimer = 0;
+let sitesRelease = null; // ends the question that is up (askSites' release)
+let sitesOff = false; // this take already took the question off the main screen (takeSites)
 window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
 helper.hello();
 let hintShown = false;
@@ -149,7 +157,7 @@ let cueArmed = false;
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
 // The OBS link (obsLink in src/obs.mjs): off unless turned on in its popover. The record light starts and
 // stops a take in OBS, named after the scene at the reading line. The password stays on this device.
-const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
@@ -185,6 +193,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   const known = given ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
+  dropSpot();
   const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -211,6 +220,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   setStatus(label);
   markAll();
   drawAsk(); // a cue that showed by itself over the start screen waits behind the pill now
+  if (helperScreen) askSites(true); // a script opened while connected: the main screen asks about its new sites too
   if (!fromLink) {
     script.pushOwed = fromStart;
     let url;
@@ -243,6 +253,7 @@ function showStart() {
   setAuto(false);
   hidePopovers();
   dropPrep();
+  dropSpot();
   // A drag of the reading line ends here; the line goes back to where it was.
   if (lineDrag && handle.hasPointerCapture(lineDrag.id)) handle.releasePointerCapture(lineDrag.id);
   scripts.close();
@@ -335,8 +346,17 @@ function lineHtml(it, i) {
 // what the camera will do, then the line's other words ("Share screen.").
 const CAMERA_ICON = `<svg class="cue-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></svg>`;
 function cueHtml(it, space) {
-  const rest = cueRest(it.text);
+  const rest = cueRest(spotRest(it.text));
   return `<p class="note cue blk${space}" data-cue="${scripts.now.cues.push(it.cue) - 1}">${CAMERA_ICON}<span class="cue-what">Camera: ${esc(cueWords(it.cue))}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""}</p>`;
+}
+
+// A spotlight line (TOOLS-491 step 5): a zoom mark and "Spotlight:" with the words the main screen's
+// page zooms in on, then the line's other words; on a line with a camera cue, under the cue (its other
+// words are there). Its state (Blocked, Missed) shows at its end, on the line itself.
+const ZOOM_ICON = `<svg class="cue-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>`;
+function spotHtml(it, space, n) {
+  const rest = it.cue ? "" : spotRest(it.text);
+  return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(it.spot.words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span></p>`;
 }
 
 // The script reads in paragraphs: lines that follow each other are one. In the Lines layout a
@@ -457,8 +477,19 @@ function markSaid(el, word) {
  * looks at the reading line only once the place is back (keepPlace).
  */
 function render({ redraw = false } = {}) {
-  const { sections, voiceLines, voiceSections } = scripts.now;
+  const { sections, voiceLines, voiceSections, spots } = scripts.now;
   const hide = textOnly();
+  // A spotlight is on while the reading line is in the spoken block right after its line (a paragraph or
+  // a run of points; see activeSpot), also in Text only, where its line is hidden. One with no spoken
+  // block after it in its section never goes on.
+  let waiting = [];
+  const spotOf = (it) => {
+    if (!it.spot) return -1;
+    const n = spots.push({ start: voiceLines.length, end: voiceLines.length - 1, words: it.spot.words }) - 1;
+    waiting.push(n);
+    return n;
+  };
+  const spotsEnd = () => { for (const n of waiting) spots[n].end = voiceLines.length - 1; waiting = []; };
   saidMark?.clear(); // its words are drawn again
   main.innerHTML = sections.map((s, i) => {
     // Text only: no top link row; the first top link still goes on the main screen at the section start.
@@ -488,14 +519,23 @@ function render({ redraw = false } = {}) {
       });
       return `<span class="row">${marks}${html.join("")}</span>`;
     };
+    waiting = [];
     const items = blocksOf(rest, hide).map(({ kind, items: its, space, lead, hidden }) => {
       const it = its[0];
+      hidden.forEach(spotOf);
       const marks = hidden.length ? hiddenMarks(hidden, i) : ""; // before the block's spoken lines, so numbered first
       if (kind === "end") return `<div class="sw-end">${marks}</div>`;
       if (kind === "mark") return mark(it.l, i, it.j, space);
-      if (kind === "note") return it.cue ? cueHtml(it, space) : `<p class="note blk${space}">${esc(it.text)}</p>`;
-      if (kind === "points") return `<div class="points blk${space}">${its.map((b, n) => `<p class="bullet">${n ? "" : marks}${unit(b, "point")}</p>`).join("")}</div>`;
-      return `<p class="para blk${space}">${rows(its, lead, marks)}</p>`;
+      if (kind === "note") {
+        const n = spotOf(it);
+        const spot = n >= 0 ? spotHtml(it, space, n) : "";
+        return it.cue ? cueHtml(it, space) + spot : spot || `<p class="note blk${space}">${esc(it.text)}</p>`;
+      }
+      const html = kind === "points"
+        ? `<div class="points blk${space}">${its.map((b, n) => `<p class="bullet">${n ? "" : marks}${unit(b, "point")}</p>`).join("")}</div>`
+        : `<p class="para blk${space}">${rows(its, lead, marks)}</p>`;
+      spotsEnd();
+      return html;
     }).join("");
     return `<section class="section" data-i="${i}"${top}><h2 class="title"><span>${esc(s.title)}</span><span class="time">${esc(s.time)}</span></h2>${links}${qls}${items}</section>`;
   }).join("");
@@ -1104,7 +1144,84 @@ function updateActive(look = reading.look()) {
     script.anchorDue = null;
     scripts.settle(() => showLink(at.s, at.l, false), SETTLE_MS);
   }
+  updateSpot(look);
   drawNext();
+}
+
+// A spotlight (TOOLS-491 step 5, a "Spotlight: <words>" note): once the reading line settles in its
+// lines, the helper zooms the main screen's page in on those words, with room on every side, and the
+// rest dims; it goes off when the reading line leaves them. Only through the helper, only on a site
+// the person allowed, and only on the page that is on the main screen now (the link above the reading
+// line). A page still loading gets a few more tries. It shows how it went on its own note: Blocked
+// (the site was said no to) or Missed (no main screen, the words not on the page); nothing else pops up.
+// Screen readers hear it once, when the note changes to it, with `why` when there is one.
+const SPOT_TRIES = 4;
+function spotSays(i, text, why = "") {
+  const el = main.querySelector(`[data-spot="${i}"] .spot-state`);
+  if (!el || el.textContent === text) return;
+  el.textContent = text;
+  if (text) setStatus(`Spotlight ${text.toLowerCase()}: ${scripts.now.spots[i].words}${why ? `. ${why}` : ""}`);
+}
+function spotOff(script) {
+  const lit = script.spotLit;
+  script.spotLit = null;
+  if (lit) helper.ask(HELPER_ASKS.spot, { url: lit.url, words: lit.words, on: false, area: screenArea() });
+}
+// Another script, or the start screen: the spotlight of the script before goes off.
+function dropSpot() {
+  clearTimeout(scripts.now.spotTimer);
+  spotOff(scripts.now);
+}
+function updateSpot(look) {
+  const script = scripts.now;
+  const i = activeSpot(script.spots, look.line);
+  if (i === script.spotOn) return;
+  clearTimeout(script.spotTimer);
+  script.spotTimer = 0;
+  script.spotOn = i;
+  spotOff(script);
+  if (i < 0 || !helper.linked) return;
+  const words = script.spots[i].words;
+  let tries = 0;
+  const go = () => {
+    script.spotTimer = 0;
+    if (!scripts.current(script) || script.spotOn !== i) return;
+    if (!helperScreen) { spotSays(i, "Missed"); return; }
+    const at = script.anchor;
+    const link = at && script.sections[at.s]?.links[at.l];
+    const url = link ? screenUrl(link.url) : "";
+    if (!url) { spotSays(i, "Missed"); return; }
+    const again = () => { if (++tries < SPOT_TRIES) script.spotTimer = setTimeout(go, SETTLE_MS); else spotSays(i, "Missed"); };
+    // The site question or Connect's pre-open run holds the main screen: it waits for them without using
+    // up its tries (the run takes PREOPEN_MS per page, the question up to SITES_WAIT_MS).
+    if (prepRun || spotAsking) { script.spotTimer = setTimeout(go, SETTLE_MS); return; }
+    if (url !== script.shownUrl || anchorQuiet) { again(); return; } // its page is not on the main screen yet
+    helper.ask(HELPER_ASKS.spot, { url, words, on: true, area: screenArea() }).then((reply) => {
+      const still = scripts.current(script) && script.spotOn === i;
+      if (reply.ok) {
+        // Left meanwhile: off again at once.
+        if (!still) { helper.ask(HELPER_ASKS.spot, { url, words, on: false, area: screenArea() }); return; }
+        script.spotLit = { url, words };
+        spotSays(i, "");
+        return;
+      }
+      if (reply.error === "no helper") return;
+      if (reply.error === "not asked") {
+        // The site question went unanswered: never asked again over the page while reading; the next
+        // Connect or script asks it.
+        if (still) spotSays(i, "Missed");
+        return;
+      }
+      // An answer that came too late may still have lit the page: off again (it turns off only these words).
+      if (reply.error !== "blocked" && reply.error !== "missed") helper.ask(HELPER_ASKS.spot, { url, words, on: false, area: screenArea() });
+      if (!still) return;
+      if (reply.error === "blocked") spotSays(i, "Blocked");
+      else if (reply.error === "other site") spotSays(i, "Missed", "The page went on to another site; put the address it ends on in the script.");
+      else if (reply.error === "missed") again(); // the page may still be loading
+      else spotSays(i, "Missed");
+    });
+  };
+  script.spotTimer = setTimeout(go, SETTLE_MS);
 }
 
 // A camera cue line that reaches the reading line goes to CamFrame once per
@@ -2058,8 +2175,14 @@ function closeScreen() {
 function helperGone() {
   helperScreen = false;
   helperSeq++;
+  spotAsking = false;
+  sitesHeld = false;
+  sitesRelease = null;
+  clearTimeout(sitesTimer);
   scripts.now.shownUrl = "";
   scripts.now.prepared.clear();
+  scripts.now.spotLit = null; // gone with its tab
+  scripts.now.spotOn = -1; // so the spotlight at the reading line goes again once connected
   setConnected(false);
   markShown();
   drawNext();
@@ -2090,10 +2213,88 @@ function helperConnect() {
       helperScreen = true;
       setConnected(true);
       setStatus("Main screen connected.");
-      const at = scripts.now.anchor;
-      if (at && scripts.now.sections[at.s]?.links[at.l]) showLink(at.s, at.l, false);
-      drawNext();
+      askSites(true);
     });
+}
+
+// The sites of the open script's spotlights (Lex, 2026-12-03: "once per site, and only for that
+// script's sites"): for each spotlight, only the pages on the main screen while it is on (the link above
+// its spoken block, as updateActive picks it, and any link inside that block). On Open the helper asks on the main screen about each
+// site not answered yet, one at a time; that screen's page waits until none is left (each answer comes
+// back here as onSites). Then the page at the reading line goes there, as without spotlights.
+function spotPages(script) {
+  const { sections } = script;
+  return sections.flatMap((sec, s) => sec.items.flatMap((it, k) => {
+    if (!it.spot) return [];
+    const kind = (x) => (PARA.has(x.type) ? "para" : x.type === "bullet" ? "points" : null);
+    return spotLinks(sec, k, kind).flatMap((l) => {
+      const at = linkAt(sections, s, l);
+      return at ? [screenUrl(sections[at.s].links[at.l].url)] : [];
+    });
+  }));
+}
+// While it asks, the main screen's page waits (helperShow, the pre-open run); `showAfter` (Connect, a
+// script opened), a question answered or a page held meanwhile sends the reading line's page afterwards
+// (a pre-open run goes on by itself), and the spotlight at the reading line tries again. Left unanswered
+// for SITES_WAIT_MS, the script goes on without it (the question stays on the main screen's waiting page until a take starts).
+function askSites(showAfter = false) {
+  const show = showAfter || spotAsking;
+  let up = false; // the waiting page with the question was put in front
+  // Ended by a take before the helper answered: an ask that came from an answer (onSites) still counts as said.
+  const release = (said = !showAfter) => {
+    clearTimeout(sitesTimer);
+    // An answer that comes after the wait still counts: the reading line's page and spotlight again.
+    const again = show || up || sitesHeld || said;
+    spotAsking = false;
+    sitesHeld = false;
+    sitesRelease = null;
+    if (!helperScreen) return;
+    // Answered on the waiting page, so that page is in front now: the reading line's page goes again.
+    if (said) { setStatus("Main screen connected."); scripts.now.shownUrl = ""; markShown(); }
+    const at = scripts.now.anchor;
+    if (again && !prepRun && at && scripts.now.sections[at.s]?.links[at.l]) showLink(at.s, at.l, false);
+    if (again) { scripts.now.spotOn = -1; updateSpot(reading.look()); }
+    drawNext();
+  };
+  const sites = spotSites(spotPages(scripts.now), location.origin);
+  // Never during a take: the question would come over the page being recorded (takeRuns last: declared
+  // later). Only an answer calls without showAfter (onSites), so it still brings the page back.
+  if (!sites.length || !helperScreen || takeRuns()) { release(!showAfter); return; }
+  spotAsking = true;
+  sitesRelease = release;
+  clearTimeout(sitesTimer);
+  // again (only an answer): a site whose Allow the browser refused is not asked again until the next Connect or script.
+  helper.ask(HELPER_ASKS.sites, { sites, area: screenArea(), again: !showAfter }).then((reply) => {
+    if (sitesRelease !== release) {
+      // Ended meanwhile by a take: a question that came up anyway gives way to the page again. A newer
+      // question (sitesRelease set) takes over.
+      if (!sitesRelease && reply.ok && reply.asking.length) { up = true; release(false); }
+      return;
+    }
+    if (helperScreen && reply.ok && reply.asking.length) {
+      up = true;
+      // The waiting page with the question is in front now, so the reading line's page goes again afterwards.
+      scripts.now.shownUrl = "";
+      markShown();
+      setStatus("Answer the site question on the main screen.");
+      drawNext();
+      sitesTimer = setTimeout(() => release(false), SITES_WAIT_MS);
+      return;
+    }
+    release(!showAfter && reply.ok);
+  });
+}
+// A take that starts: this tab's site questions leave the main screen's waiting page (the next Connect or
+// script asks again), and a question still being asked ends, so the reading line's page comes in front at
+// once. Once per take, whenever the helper is linked, also with the main screen closed: the helper may
+// still keep a question for the next one (helper.linked first: takeRuns is declared later).
+function takeSites() {
+  const runs = helper.linked && takeRuns();
+  if (runs && !sitesOff) {
+    helper.ask(HELPER_ASKS.sites, { withdraw: true });
+    sitesRelease?.();
+  }
+  sitesOff = runs;
 }
 
 // A page through the helper: its tab comes to the front, opened there the first time. Failing (no
@@ -2103,6 +2304,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
   const link = script.sections[si].links[li];
   const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
   if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
+  if (!fromUser && spotAsking) { sitesHeld = true; return; } // and once the site question is answered (askSites)
   if (!fromUser && !helperScreen) {
     if (connectBtn.dataset.on === "false") showHint(link.label);
     missed();
@@ -2538,6 +2740,7 @@ function stepPrep() {
   if (helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the helper's window opens a moment later
   if (!connected()) { endPrep(); return; } // closed or cut off (also during the placement wait): what is left stays not open
   if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
+  if (spotAsking) { run.timer = setTimeout(stepPrep, 250); return; } // the site question is up on the main screen
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
   const page = pagesHere().find((p) => prepState(p) === "wait");
@@ -2721,6 +2924,8 @@ function setTextOnly(on, keep = true) {
     script.cueAbove = null;
     script.switches = [];
     script.active = -1;
+    // Drawn again in the same order, so each spotlight keeps its number: the one on stays on (spotOn, spotLit).
+    script.spots.length = 0;
     render({ redraw: true });
     root.toggleAttribute("data-next-up", stripOn()); // before the place is found again: the column's width may change
     const cur = curK === undefined ? null : main.querySelector(`[data-k="${curK}"]`);

@@ -6,9 +6,11 @@
 // where it was, and Text only's strip says Missed with its Open button. Without the helper the page
 // suite (page.mjs) checks that everything works as before.
 import assert from "node:assert/strict";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { makeLink } from "../../src/core.mjs";
+import { startObsStandin } from "../obs-standin.mjs";
 
 const HELPER_DIR = resolve(import.meta.dirname, "../../helper");
 
@@ -108,7 +110,8 @@ export async function run({ browser, base, out }) {
       return tabs;
     }).then((urls) => urls.map((u) => u.replace(host, "")));
     const waiting = screenTabs().find((p) => p.url().endsWith("/waiting.html"));
-    assert.equal(await waiting.locator("p:not([hidden])").last().textContent(), "Main screen. Pages open here, each in a tab of its own.");
+    assert.equal(await waiting.locator("body > p:not([hidden])").last().textContent(), "Main screen. Pages open here, each in a tab of its own.");
+    assert.ok(await waiting.locator(".ask").isHidden(), "no site question: no spotlight in this script");
     await shot(waiting, "waiting-page");
     ok("Connect main screen opens the helper's main screen and pre-opens each page once, in a tab of its own; they stay open (each loaded once)");
 
@@ -269,5 +272,350 @@ export async function run({ browser, base, out }) {
     await ctx.close();
     site.close();
   }
+  await spotChecks({ browser, base, out, ok, shot });
   return { checks, screenshots };
+}
+
+// TOOLS-491 step 5 (Lex, 2026-12-03: "spotlight en zoom seems like the best way, make sure that the
+// whole highlight is visible"; "once per site, and only for that script's sites"): on Connect the main
+// screen asks about the script's sites, one at a time; at a spotlight's lines the page on the main
+// screen zooms in on its words and dims the rest, and goes back after them. A headless browser cannot
+// answer the browser's own question after Allow, so this copy of the helper is given localhost up front
+// (a site allowed before); 127.0.0.2 is a site still to ask about, and Block keeps it out.
+async function spotChecks({ browser, base, out, ok, shot }) {
+  const dir = join(out, "helper-spot-copy");
+  cpSync(HELPER_DIR, dir, { recursive: true });
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ ...manifest, host_permissions: ["http://localhost/*"] }));
+  const filler = Array.from({ length: 30 }, (_, i) => `<p>Line ${i} of the page, nothing to see.</p>`).join("");
+  const site = createServer((req, res) => {
+    const body = req.url === "/price" ? `${filler}<h2>Plans</h2><p>See the pricing table below.</p>${filler}` : `<p>${req.url}</p>`;
+    res.writeHead(200, { "Content-Type": "text/html", "Cache-Control": "no-store" }).end(`<!doctype html><title>${req.url}</title>${body}`);
+  });
+  await new Promise((done) => site.listen(0, done)); // every address, so 127.0.0.2 reaches it too
+  site.unref();
+  const { port } = site.address();
+  const host = `http://localhost:${port}`;
+  const other = `http://127.0.0.2:${port}`;
+  const ctx = await browser.browserType().launchPersistentContext("", {
+    channel: "chromium",
+    headless: true,
+    viewport: { width: 1366, height: 900 },
+    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
+  });
+  try {
+    await ctx.addInitScript(() => {
+      delete window.SpeechRecognition;
+      delete window.webkitSpeechRecognition;
+      delete window.getScreenDetails;
+    });
+    const P = ctx.pages()[0] || await ctx.newPage();
+    const errors = [];
+    P.on("pageerror", (e) => errors.push(e.message));
+    await P.clock.install(); // time runs as usual; the 60 s wait for a site question is skipped below
+    const SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${host}/plain\n\nHello there.\nA plain page first.\n\n### **1 · PRICE · 01:00**\n\n- Price: ${host}/price\n\n[Spotlight: the pricing table]\n\nThe pricing table is right here.\nIt costs a little.\n\n### **2 · OTHER · 02:00**\n\n- Other: ${other}/other\n\n[Spotlight: other words]\n\nAnother site now.\nIts own words.\n`;
+    await P.goto(await makeLink(SCRIPT, "lex", base));
+    await P.locator(".section").first().waitFor();
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.helper === "yes", null, { timeout: 5000 });
+    assert.equal(await P.locator(".note.spot").count(), 2, "each spotlight shows in its reminder");
+    assert.match(await P.locator(".note.spot").first().textContent(), /Spotlight: the pricing table/);
+    ok("a [Spotlight: …] reminder shows on its line, with its icon and words");
+
+    await P.evaluate(() => {
+      window.__said = [];
+      const el = document.querySelector(".status");
+      new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+      const real = window.postMessage;
+      window.__asks = [];
+      window.postMessage = (m, target) => { if (m?.type === "spot" || m?.type === "sites" || m?.type === "show") window.__asks.push({ ...m }); real(m, target); };
+    });
+    const toLine = (text) => P.evaluate((t) => {
+      const el = [...document.querySelectorAll(".script [data-k]")].find((e) => e.textContent.includes(t));
+      window.scrollTo(0, scrollY + el.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
+    }, text);
+    // Connect with the reading line already inside a spotlight's lines: the site question and the pre-open
+    // run come first, and the spotlight still goes once they are done (it does not use up its tries).
+    await toLine("The pricing table is right here.");
+    await P.mouse.wheel(0, 0);
+    await P.mouse.move(683, 870);
+    await P.locator('.dock[data-tucked="false"], .dock:not([data-tucked])').waitFor();
+    await P.waitForTimeout(300); // the bar's slide-up ends before its button is clicked
+    await P.locator(".dock #screen-btn").click();
+    await P.locator("#screen-pop .screen").click();
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
+    await P.keyboard.press("Escape");
+    const sitesAsks = await P.evaluate(() => window.__asks.filter((m) => m.type === "sites").map((m) => m.sites));
+    assert.deepEqual(sitesAsks, [["http://localhost/*", "http://127.0.0.2/*"]], "only the sites of the pages around a spotlight, never the Prompter's own");
+    const waiting = () => ctx.pages().find((p) => p.url().endsWith("/waiting.html"));
+    await P.waitForFunction(() => window.__said.includes("Answer the site question on the main screen."), null, { timeout: 5000 });
+    const card = waiting().locator(".ask");
+    await card.waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await card.locator(".host").textContent(), "127.0.0.2", "asks only about the site not yet allowed");
+    await shot(waiting(), "site-question");
+    await P.waitForTimeout(800); // a check that nothing happens: the pages get time to (wrongly) start
+    assert.ok(!(await P.evaluate(() => window.__said)).some((s) => /^Opening pages/.test(s)), "the pages wait while the question is up");
+    await card.locator('[data-a="block"]').click();
+    await card.waitFor({ state: "hidden", timeout: 5000 });
+    await P.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 20000 });
+    ok("Connect asks on the main screen about the script's sites not yet allowed, one at a time; the pages open once it is answered");
+    await P.waitForFunction(() => window.__asks.some((m) => m.type === "spot" && m.on === true), null, { timeout: 8000 });
+    await P.waitForFunction(() => document.querySelector('[data-spot="0"] .spot-state')?.textContent === "", null, { timeout: 5000 });
+    ok("a spotlight at the reading line during Connect goes once the question and the pre-open run are done, not Missed");
+
+    // At the spotlight's lines: the main screen's page zooms in on the words, the rest dimmed.
+    const price = () => ctx.pages().find((p) => p.url() === `${host}/price`);
+    const zoom = () => price().evaluate(() => {
+      const box = document.querySelector("techies-spot");
+      return { transform: document.documentElement.style.transform, dim: box ? getComputedStyle(box).opacity : "" };
+    });
+    await toLine("The pricing table is right here.");
+    await P.mouse.wheel(0, 0);
+    await P.waitForFunction(() => window.__asks.some((m) => m.type === "spot" && m.on === true), null, { timeout: 8000 });
+    await price().waitForFunction(() => /scale\((?!1\))/.test(document.documentElement.style.transform), null, { timeout: 5000 });
+    await P.waitForTimeout(1200); // the zoom's 900 ms move ends before it is measured
+    const lit = await zoom();
+    assert.match(lit.transform, /scale\(/, "zoomed in");
+    assert.equal(lit.dim, "1", "the rest dimmed");
+    const room = await price().evaluate(() => {
+      const r = document.querySelector("techies-spot").getBoundingClientRect();
+      return { left: r.left, top: r.top, right: innerWidth - r.right, bottom: innerHeight - r.bottom };
+    });
+    assert.ok(Object.values(room).every((v) => v > 0), `the whole highlight in view, with room on every side: ${JSON.stringify(room)}`);
+    const spotAsk = await P.evaluate(() => window.__asks.find((m) => m.type === "spot" && m.on === true));
+    assert.deepEqual([spotAsk.url, spotAsk.words], [`${host}/price`, "the pricing table"], "the section's page and the words, nothing else of the script");
+    await shot(price(), "spotlight-on");
+    assert.equal(await P.locator('[data-spot="0"] .spot-state').textContent(), "", "nothing to say while it works");
+    ok("at a spotlight's lines the page on the main screen zooms in on its words, whole and with room around them, and dims the rest");
+
+    // Past its lines (the next section): back to the page; the blocked site's spotlight says so on its line.
+    await toLine("Another site now.");
+    await P.mouse.wheel(0, 0);
+    await price().waitForFunction(() => !document.documentElement.style.transform, null, { timeout: 5000 });
+    await P.waitForFunction(() => document.querySelector('[data-spot="1"] .spot-state')?.textContent === "Blocked", null, { timeout: 8000 });
+    assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
+    // Screen readers hear it once, through the status line.
+    await P.waitForFunction(() => window.__said.includes("Spotlight blocked: other words"), null, { timeout: 5000 });
+    ok("after its lines the page goes back; a spotlight on a blocked site says Blocked on its line and the status line reads it out, nothing pops up");
+
+    // Text only hides the reminders, but the spotlight still runs on the main screen.
+    const showAs = (v) => P.evaluate((value) => {
+      const i = document.querySelector(`input[name="show"][value="${value}"]`);
+      i.checked = true;
+      i.dispatchEvent(new Event("change", { bubbles: true }));
+    }, v);
+    const spotsOn = () => P.evaluate(() => window.__asks.filter((m) => m.type === "spot" && m.on === true).length);
+    await showAs("text");
+    await P.waitForFunction(() => document.documentElement.dataset.textOnly === "on");
+    const spotsBefore = await spotsOn();
+    await toLine("The pricing table is right here.");
+    await P.mouse.wheel(0, 0);
+    await P.waitForFunction((n) => window.__asks.filter((m) => m.type === "spot" && m.on === true).length > n, spotsBefore, { timeout: 8000 });
+    await price().waitForFunction(() => /scale\((?!1\))/.test(document.documentElement.style.transform), null, { timeout: 5000 });
+    await showAs("all");
+    ok("in Text only the spotlight still zooms in on the main screen's page");
+
+    // Another script opened while the main screen is connected: its new site is asked about too, and
+    // its first page waits behind the question.
+    const third = `http://127.0.0.3:${port}`;
+    const sitesCount = () => P.evaluate(() => window.__asks.filter((m) => m.type === "sites").length);
+    const shows = (url) => P.evaluate((u) => window.__asks.filter((m) => m.type === "show" && m.url === u).length, url);
+    const paste = async (text) => {
+      await P.mouse.move(683, 870);
+      await P.locator(".dock .open-btn").click();
+      await P.locator('#open-menu [data-action="paste"]').click();
+      await P.locator("#paste-text").fill(text);
+      await P.locator('[data-action="open-paste"]').click();
+    };
+    await paste(`### **1 · HERE · 00:00**\n\n- Here: ${host}/held\n\nA new script.\nIts first page.\n\n### **2 · NEW · 01:00**\n\n- New: ${third}/new\n\n[Spotlight: new words]\n\nWith its own site.\nAnd its words.\n`);
+    await P.waitForFunction((s) => window.__asks.some((m) => m.type === "sites" && m.sites.includes(s)), `${third.replace(/:\d+$/, "")}/*`, { timeout: 5000 });
+    await card.waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await card.locator(".host").textContent(), "127.0.0.3", "the new script's site");
+    await P.waitForTimeout(1000); // a check that nothing happens: the first page gets time to (wrongly) show
+    assert.equal(await shows(`${host}/held`), 0, "the first page waits while the question is up");
+    ok("a script opened while the main screen is connected asks about its own new sites too; its first page waits");
+
+    // Nobody answers: after 60 s the page comes anyway. At the unanswered site's spotlight the line says
+    // Missed; the question is not asked again over the page (the next Connect or script asks again).
+    const asked = await sitesCount();
+    // This jumps every timer on the Prompter page, not only the 60 s wait (OBS, CamFrame, helper asks).
+    await P.clock.fastForward(61_000);
+    await P.waitForFunction((u) => window.__asks.some((m) => m.type === "show" && m.url === u), `${host}/held`, { timeout: 8000 });
+    await toLine("With its own site.");
+    await P.mouse.wheel(0, 0);
+    await P.waitForFunction(() => document.querySelector('[data-spot="0"] .spot-state')?.textContent === "Missed", null, { timeout: 8000 });
+    await P.waitForTimeout(800); // a check that nothing happens: a second question gets time to (wrongly) come
+    assert.equal(await sitesCount(), asked, "no second question over the page while reading");
+    ok("an unanswered question lets the page through after 60 s; its spotlight says Missed and the question waits for the next Connect or script");
+
+    // The late answer still counts: Block now on the waiting page, the reading line's page comes back over
+    // it, and the spotlight's line says Blocked.
+    const newShows = await shows(`${third}/new`);
+    await waiting().bringToFront();
+    await card.locator('[data-a="block"]').click();
+    await card.waitFor({ state: "hidden", timeout: 5000 });
+    await P.bringToFront();
+    await P.waitForFunction(([u, n]) => window.__asks.filter((m) => m.type === "show" && m.url === u).length > n, [`${third}/new`, newShows], { timeout: 5000 });
+    await P.waitForFunction(() => document.querySelector('[data-spot="0"] .spot-state')?.textContent === "Blocked", null, { timeout: 8000 });
+    ok("an answer after the 60 s brings the page back and still updates the spotlight's line");
+
+    // While OBS records a take, a newly opened script's sites are not asked about.
+    const obs = await startObsStandin({ port: 4455 });
+    try {
+      // OBS's switch sits in the OBS popover, opened from the dot beside the record light (TOOLS-499).
+      await P.locator(".obs-dot").click();
+      await P.locator("#obs-pop .obs").click();
+      await P.waitForFunction(() => document.querySelector("#obs-pop .obs").dataset.state === "on", null, { timeout: 8000 });
+      await P.evaluate(() => { document.querySelectorAll(".pop:popover-open").forEach((pop) => pop.hidePopover()); document.activeElement?.blur(); });
+      // A question already up when the take starts makes way at once for the reading line's page, and
+      // leaves the waiting page (the next Connect or script asks again).
+      const fifth = `http://127.0.0.5:${port}`;
+      await paste(`### **1 · UP · 00:00**\n\n- Up: ${fifth}/up\n\nFirst line here.\n\n[Spotlight: up words]\n\nUp words here.\nAnd more.\n`);
+      await card.waitFor({ state: "visible", timeout: 5000 });
+      assert.equal(await card.locator(".host").textContent(), "127.0.0.5", "the question is up");
+      assert.equal(await shows(`${fifth}/up`), 0, "its page waits behind the question");
+      await P.bringToFront();
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state === "recording", null, { timeout: 8000 });
+      await P.waitForFunction((u) => window.__asks.some((m) => m.type === "show" && m.url === u), `${fifth}/up`, { timeout: 3000 });
+      await card.waitFor({ state: "hidden", timeout: 3000 });
+      await toLine("Up words here.");
+      await P.mouse.wheel(0, 0);
+      await P.waitForFunction(() => document.querySelector('[data-spot="0"] .spot-state')?.textContent === "Missed", null, { timeout: 8000 });
+      ok("a question already up when a take starts makes way for the reading line's page and leaves the main screen");
+
+      const fourth = `http://127.0.0.4:${port}`;
+      await paste(`### **1 · TAKE · 00:00**\n\n- Take: ${fourth}/take\n\n[Spotlight: take words]\n\nDuring a take.\nNo question.\n`);
+      await P.locator(".section").first().waitFor();
+      await P.waitForTimeout(1200); // a check that nothing happens: the site question gets time to (wrongly) come
+      assert.ok(!(await P.evaluate((s) => window.__asks.some((m) => m.type === "sites" && m.sites?.includes(s)), `${fourth.replace(/:\d+$/, "")}/*`)), "no site question during a take");
+      assert.equal(await card.isVisible(), false, "the main screen shows no question");
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state !== "recording", null, { timeout: 8000 });
+      ok("while OBS records a take, a newly opened script asks no site question");
+
+      // A take that starts with the question up and no page due yet: the question leaves the main screen.
+      const sixth = `http://127.0.0.6:${port}`;
+      await paste(`### **1 · LATER · 00:00**\n\nFirst spoken line.\nSecond spoken line.\n\n- Later: ${sixth}/later\n\n[Spotlight: later words]\n\nLater words here.\n`);
+      await card.waitFor({ state: "visible", timeout: 5000 });
+      assert.equal(await card.locator(".host").textContent(), "127.0.0.6", "the question is up");
+      assert.equal(await shows(`${sixth}/later`), 0, "no page is due yet");
+      await P.bringToFront();
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state === "recording", null, { timeout: 8000 });
+      await card.waitFor({ state: "hidden", timeout: 3000 });
+      assert.equal(await shows(`${sixth}/later`), 0, "still no page before its line");
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state !== "recording", null, { timeout: 8000 });
+      ok("a take that starts with the question up and no page due takes the question off the main screen");
+
+      // The main screen closed by hand: a take still withdraws this tab's questions (a question kept by
+      // the helper must never come up over a recording on the next main screen).
+      for (const p of ctx.pages()) if (p !== P) await p.close();
+      await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
+      const withdraws = () => P.evaluate(() => window.__asks.filter((m) => m.type === "sites" && m.withdraw === true).length);
+      const before = await withdraws();
+      await P.bringToFront();
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state === "recording", null, { timeout: 8000 });
+      await P.waitForFunction((n) => window.__asks.filter((m) => m.type === "sites" && m.withdraw === true).length > n, before, { timeout: 3000 });
+      await P.keyboard.press("r");
+      await P.waitForFunction(() => document.querySelector(".rec-light").dataset.state !== "recording", null, { timeout: 8000 });
+      ok("with the main screen closed by hand, a take still takes this tab's site questions off");
+    } finally {
+      await obs.stop();
+    }
+    assert.deepEqual(errors, [], "no page errors");
+  } finally {
+    await ctx.close();
+    site.close();
+  }
+  await spotPageChecks({ browser, ok });
+}
+
+// helper/spot.js on a plain page (no helper needed): words deep inside one tall block still end up whole in
+// view; turning off another spotlight's words leaves this one on; off puts the page's own root styles back;
+// with reduced motion the zoom does not move.
+async function spotPageChecks({ browser, ok }) {
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  try {
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const lines = (n, w) => Array.from({ length: n }, (_, i) => `${w} ${i}<br>`).join("");
+    const html = `<!doctype html><html style="color: rgb(1, 2, 3); transform-origin: 1px 2px;"><body style="margin:0"><div>${lines(40, "Filler line")}The deep words are here.<br>${lines(400, "More filler")}</div></body></html>`;
+    await page.setContent(html);
+    const own = await page.evaluate(() => document.documentElement.style.cssText);
+    await page.addScriptTag({ path: join(HELPER_DIR, "spot.js") });
+    await page.evaluate(() => window.scrollTo(0, 5000));
+    assert.equal(await page.evaluate(() => techiesSpot.spot("the deep words", true)), true);
+    await page.waitForTimeout(1200); // the zoom's 900 ms move ends before it is measured
+    const room = await page.evaluate(() => {
+      const r = document.querySelector("techies-spot").getBoundingClientRect();
+      return { left: r.left, top: r.top, right: innerWidth - r.right, bottom: innerHeight - r.bottom };
+    });
+    assert.ok(Object.values(room).every((v) => v > 0), `words deep in one tall block: whole in view, with room: ${JSON.stringify(room)}`);
+    ok("words deep inside one tall block of the page still end up whole in view, with room on every side");
+
+    await page.evaluate(() => techiesSpot.spot("other words", false));
+    await page.waitForTimeout(1000); // a check that nothing happens: the wrong off gets longer than the 900 ms move
+    assert.match(await page.evaluate(() => document.documentElement.style.transform), /scale\((?!1\))/, "a late off for other words leaves this spotlight on");
+    await page.evaluate(() => techiesSpot.spot("the deep words", false));
+    await page.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
+    assert.equal(await page.evaluate(() => document.documentElement.style.cssText), own, "the page's own root styles are back");
+    ok("an off for other words leaves the spotlight on; its own off puts the page's root styles back as they were");
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.evaluate(() => techiesSpot.spot("the deep words", true));
+    const still = await page.evaluate(() => ({ transition: document.documentElement.style.transition, transform: document.documentElement.style.transform }));
+    assert.equal(still.transition, "none", "no moving zoom with reduced motion");
+    assert.match(still.transform, /scale\((?!1\))/, "zoomed at once");
+    ok("with reduced motion the zoom is there at once, without moving");
+
+    // A fresh page with `body`, the spotlight turned on `W`: true when it was shown, and whether its box sits on #real.
+    const W = "Our pricing starts at nine dollars";
+    const sr = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0";
+    const spotOn = async (body) => {
+      const p = await ctx.newPage();
+      p.on("pageerror", (e) => errors.push(e.message));
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.setContent(`<!doctype html><html><body style="margin:0">${body}</body></html>`);
+      await p.addScriptTag({ path: join(HELPER_DIR, "spot.js") });
+      const shown = await p.evaluate((w) => techiesSpot.spot(w, true), W);
+      const at = await p.evaluate(() => {
+        const b = document.querySelector("techies-spot")?.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById("real").firstChild);
+        const r = range.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        return { inside: !!b && x > b.left && x < b.right && y > b.top && y < b.bottom, box: b && [b.left, b.top, b.width, b.height], real: [r.left, r.top, r.width, r.height] };
+      });
+      await p.close();
+      return { shown, ...at };
+    };
+
+    // Copies of the words a reader never sees come first: screen-reader only, hidden, see-through and inside a
+    // box of no height. The spotlight goes to the one copy on screen.
+    let got = await spotOn(`<span style="${sr}">${W}</span><p style="visibility:hidden">${W}</p><p style="opacity:0">${W}</p><div style="height:0;overflow:hidden"><p>${W}</p></div>${lines(20, "Filler line")}<p id="real" style="margin-left:400px">${W}</p>${lines(40, "More filler")}`);
+    assert.ok(got.shown && got.inside, `the spotlight is on the copy on screen: ${JSON.stringify(got)}`);
+    ok("copies of the words a reader never sees (screen-reader only, hidden, see-through, no height) are skipped");
+
+    // Words a reader does see are still found: the only copy fades in when scrolled to (see-through until then),
+    // the only copy on screen is aria-hidden (a screen-reader copy sits next to it), and the page behind an open
+    // dialog is inert.
+    got = await spotOn(`${lines(120, "Filler line")}<p id="real" style="opacity:0">${W}</p>${lines(40, "More filler")}`);
+    assert.ok(got.shown && got.inside, `the only copy, see-through until scrolled to, is found: ${JSON.stringify(got)}`);
+    got = await spotOn(`<span style="${sr}">${W}</span><p id="real" aria-hidden="true" style="margin-left:400px">${W}</p>`);
+    assert.ok(got.shown && got.inside, `the aria-hidden copy on screen is found: ${JSON.stringify(got)}`);
+    got = await spotOn(`<main inert><p id="real">${W}</p></main><dialog open>We use cookies</dialog>`);
+    assert.ok(got.shown && got.inside, `words behind an open dialog are found: ${JSON.stringify(got)}`);
+    ok("words a reader does see are still found: the only copy is see-through until scrolled to, aria-hidden, or behind a dialog");
+
+    // A closed slide-out menu (aria-hidden, pushed off screen) comes first in the page: the copy on screen wins.
+    got = await spotOn(`<nav aria-hidden="true" style="position:fixed;top:0;left:0;transform:translateX(-110%)"><p>${W}</p></nav><p id="real">${W}</p>`);
+    assert.ok(got.shown && got.inside, `the copy on screen wins over a closed menu: ${JSON.stringify(got)}`);
+    ok("a closed slide-out menu that holds the same words does not win over the copy on screen");
+    assert.deepEqual(errors, [], "no page errors");
+  } finally {
+    await ctx.close();
+  }
 }
