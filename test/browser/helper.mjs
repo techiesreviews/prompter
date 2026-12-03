@@ -638,6 +638,13 @@ async function spotPageChecks({ browser, ok }) {
     await zoomed("on the first words");
     assert.equal(await moving.evaluate(() => techiesSpot.spot("the second words", true)), true);
     await zoomed("after moving on to the second words");
+    // The page grows while the zoom is on (an image or a list loading below): the chat bubble, held by its
+    // bottom, stays where it was, and so does the header.
+    await moving.evaluate(() => new Promise((done) => {
+      document.body.insertAdjacentHTML("beforeend", '<div style="height:500px"></div>');
+      requestAnimationFrame(() => requestAnimationFrame(done));
+    }));
+    await zoomed("after the page grew");
     await moving.evaluate(() => techiesSpot.spot("the second words", false));
     await moving.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
     for (const when of ["at once", "after the site's transition"]) {

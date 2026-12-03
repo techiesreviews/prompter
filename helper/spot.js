@@ -117,10 +117,17 @@ if (!globalThis.techiesSpot) {
   // the page: scrolled down, they would jump out of sight while the zoom is on. So each one moves back by
   // the distance it jumped (its own `translate` kept), and the zoom then takes it along like the rest of
   // the screen, as a camera would. While moved, a part's own transitions are off, so it never slides in or
-  // out, and moving on to other words never reads a move of ours halfway back as the part's own. The cost:
-  // a pinned part sized to the screen (in %, or held by top and bottom) grows to the page's height while
-  // the zoom is on (its top stays put), and a pinned part inside another one is not moved.
-  let pins = []; // [element, its own inline translate, its priority, its own inline transition, its priority] while moved
+  // out, and moving on to other words never reads a move of ours halfway back as the part's own. A part held
+  // by its bottom would move with the page's height, so when the page grows or shrinks while the zoom is on
+  // (an image or a list loading), each part is measured again and moved back once more. The cost: a pinned
+  // part sized to the screen (in %, or held by top and bottom) grows to the page's height while the zoom is
+  // on (its top stays put), and a pinned part inside another one, inside a shadow root, or outside `<body>`
+  // is not moved.
+  // While moved, one per part: { el, translate, translatePriority, transition, transitionPriority } (its own
+  // inline values), its own computed translate's parts x, y, z, our move dx, dy, and left, top: where it sits
+  // inside the unzoomed root once moved.
+  let pins = [];
+  let watch = null; // made when a part is first moved
   function pinnedParts() {
     const found = [];
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_ELEMENT, {
@@ -137,10 +144,31 @@ if (!globalThis.techiesSpot) {
   const putBack = (el, prop, value, priority) => (value ? el.style.setProperty(prop, value, priority) : el.style.removeProperty(prop));
   // Its own translate back first, taken in by the browser with the transitions still off, then its transitions.
   function unpin() {
-    for (const [el, value, priority] of pins) putBack(el, "translate", value, priority);
-    for (const [el] of pins) void getComputedStyle(el).translate;
-    for (const [el, , , transition, priority] of pins) putBack(el, "transition", transition, priority);
+    watch?.disconnect();
+    for (const p of pins) putBack(p.el, "translate", p.translate, p.translatePriority);
+    for (const p of pins) void getComputedStyle(p.el).translate;
+    for (const p of pins) putBack(p.el, "transition", p.transition, p.transitionPriority);
     pins = [];
+  }
+  const moveBy = (p) => set(p.el, "translate", `calc(${p.x} + ${p.dx}px) calc(${p.y} + ${p.dy}px)${p.z ? ` ${p.z}` : ""}`);
+  // Where a part sits inside the root, unzoomed: the zoom is a translate and a scale, so the part's distance
+  // from the root's corner on the screen, divided by the scale, at any moment of the zoom's move.
+  function within(el, root) {
+    const r = root.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    return [(b.left - r.left) / (r.width / root.offsetWidth || 1), (b.top - r.top) / (r.height / root.offsetHeight || 1)];
+  }
+  // The page changed size while the zoom is on: a part that moved with it is moved back by as much.
+  function repin() {
+    const root = document.documentElement;
+    for (const p of pins) {
+      if (!p.el.isConnected) continue;
+      const [left, top] = within(p.el, root);
+      if (Math.abs(left - p.left) < 0.5 && Math.abs(top - p.top) < 0.5) continue;
+      p.dx -= left - p.left;
+      p.dy -= top - p.top;
+      moveBy(p);
+    }
   }
   // A computed translate's parts: split at the spaces outside brackets, so "calc(-50% + 8px) 0px" is two.
   function translateParts(value) {
@@ -169,11 +197,14 @@ if (!globalThis.techiesSpot) {
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
       const own = getComputedStyle(el).translate;
       const [x = "0px", y = "0px", z] = own === "none" ? [] : translateParts(own);
-      pins.push([el, el.style.getPropertyValue("translate"), el.style.getPropertyPriority("translate"),
-        el.style.getPropertyValue("transition"), el.style.getPropertyPriority("transition")]);
+      const p = { el, translate: el.style.getPropertyValue("translate"), translatePriority: el.style.getPropertyPriority("translate"),
+        transition: el.style.getPropertyValue("transition"), transitionPriority: el.style.getPropertyPriority("transition"), x, y, z, dx, dy };
+      pins.push(p);
       set(el, "transition", "none");
-      set(el, "translate",`calc(${x} + ${dx}px) calc(${y} + ${dy}px)${z ? ` ${z}` : ""}`);
+      moveBy(p);
     }
+    for (const p of pins) [p.left, p.top] = within(p.el, root);
+    if (pins.length) (watch ||= new ResizeObserver(repin)).observe(root);
   }
 
   let saved = null; // the page's own transform, origin and transition on its root, while a spotlight is on or leaving
