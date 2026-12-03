@@ -75,13 +75,6 @@ const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
 const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
 const scenesList = $(".scenes-list");
-// Before recording (TOOLS-491 step 2): the list of pages the script opens, and the button that opens it.
-const prep = $(".prep");
-const prepBtn = $(".prep-btn");
-const prepPages = $(".prep-pages");
-const prepChecks = $(".prep-checks");
-const prepGo = $(".prep-go");
-const prepStatus = $(".prep-status");
 const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
@@ -118,7 +111,7 @@ let helperSeq = 0; // only the newest ask's answer changes what shows
 const helper = helperLink({
   post: (m) => window.postMessage(m, "/"), // this tab only
   clock: window,
-  onChange: () => { setConnected(connectBtn.dataset.on); if (prep.open) drawPrep(); }, // the button's title names the helper
+  onChange: () => setConnected(connectBtn.dataset.on), // the button's title names the helper
   onScreen: () => helperGone(),
 });
 window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
@@ -236,7 +229,6 @@ function showStart() {
   setAuto(false);
   hidePopovers();
   dropPrep();
-  prepBtn.hidden = true;
   // A drag of the reading line ends here; the line goes back to where it was.
   if (lineDrag && handle.hasPointerCapture(lineDrag.id)) handle.releasePointerCapture(lineDrag.id);
   scripts.close();
@@ -452,7 +444,6 @@ function markSaid(el, word) {
  */
 function render({ redraw = false } = {}) {
   const { sections, voiceLines, voiceSections } = scripts.now;
-  drawPrepBtn();
   const hide = textOnly();
   saidMark?.clear(); // its words are drawn again
   main.innerHTML = sections.map((s, i) => {
@@ -1682,7 +1673,7 @@ function setConnected(on) {
 
 // The helper's main screen window was closed by hand: the button says Connect again, and pages that
 // come by themselves say Missed until it is connected (nothing opens by itself, as before a first Connect).
-// Its tabs closed with it, so Before recording offers to open every page again.
+// Its tabs closed with it, so the next Connect opens every page again.
 function helperGone() {
   helperScreen = false;
   helperSeq++;
@@ -1691,7 +1682,6 @@ function helperGone() {
   setConnected(false);
   markShown();
   drawNext();
-  if (prep.open) drawPrep();
   setStatus("The main screen was closed.");
 }
 
@@ -1741,11 +1731,11 @@ function helperShow(script, si, li, url, fromUser, opens) {
   // Only a click (a link button, a key 1 to 9, Missed's Open) may open a new main screen in the helper.
   helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
     if (!scripts.current(script)) return;
-    // Before recording's row for the page: a page whose tab could not be made or found says so (also
-    // when a newer page went meanwhile, as its run moves on every few seconds), and is ready once shown.
+    // The pre-open state of the page: a page whose tab could not be made or found failed (also when a
+    // newer page went meanwhile, as the run moves on every few seconds), and is ready once shown.
     const said = script.prepared.get(url);
     const now = !reply.ok && (said === "opening" || said === "ready") ? "failed" : reply.ok && said === "failed" ? "ready" : said;
-    if (now !== said) { script.prepared.set(url, now); if (prep.open) drawPrep(); }
+    if (now !== said) script.prepared.set(url, now);
     if (n !== helperSeq) return;
     if (!reply.ok) {
       // What the main screen shows is not known for sure now, so the next page is always sent, also
@@ -2008,10 +1998,13 @@ function screenUrl(url) {
   } catch { return url; }
 }
 
-// `opens`: with the helper, whether this may open a new main screen; a Before recording run's steps
-// pass false, as their window is already open and one closed meanwhile must stay closed.
+// `opens`: with the helper, whether this may open a new main screen; a pre-open run's steps pass
+// false, as their window is already open and one closed meanwhile must stay closed.
 function showLink(si, li, fromUser, opens = fromUser) {
-  if (!fromUser && prepRun) return; // Before recording is putting its pages on the main screen; it puts the reading line's back after
+  // A link chosen by hand (its button, a key 1 to 9, Missed's Open) is the newest choice: the run stops
+  // and the main screen keeps it; the pages left open on the next Connect.
+  if (fromUser && opens && prepRun) endPrep(false);
+  if (!fromUser && prepRun) return; // the pages are pre-opening on the main screen; the run puts the reading line's back after
   const script = scripts.now;
   const s = script.sections[si];
   if (!s || !s.links[li]) return;
@@ -2118,18 +2111,17 @@ function markShown() {
   });
 }
 
-// Before recording (TOOLS-491 step 2; Lex, 2026-11-27: "pre-open all pages before recording"). The
-// control bar's pages button, only while the open script opens pages, lists each page once with how it
-// is doing, and the links checked beside it. Its main button puts every page on the main screen in
-// turn, PREOPEN_MS each, so logins, cookie banners and slow sites are seen to before the take, and a
-// site that cuts the main screen off shows itself now: it is remembered and opens in a window of its
-// own from then on. All go through the one main screen, as a browser lets a page open only one window
-// per click; a site that needs a window of its own has its own Open button (a click). Afterwards the
-// main screen goes back to the page at the reading line, or to its own waiting page while none is above
-// it yet, so no page shows early on a screen that may be recorded. Closing the list stops the run.
-let prepRun = null; // { script, timer } while the pages open
-// A newer script or the start screen closes the list; a run ends and the main screen shows its own
-// waiting page, as the page before belongs to the script before (the new one's own page comes as usual).
+// Pages pre-open by themselves (TOOLS-491 step 5; Lex, 2026-12-03: the Before recording list moves to
+// the Producer). Connecting the main screen puts every page the script opens on it in turn, PREOPEN_MS
+// each, so logins, cookie banners and slow sites are seen to before the take, and a site that cuts the
+// main screen off shows itself now: it is remembered and opens in a window of its own from then on. A
+// site already known to need a window of its own is left for its line or its link button (a browser lets
+// a page open only one window per click). Afterwards the main screen goes back to the page at the
+// reading line, or to its own waiting page while none is above it yet, so no page shows early on a
+// screen that may be recorded. Nothing shows on screen: the status line reads the progress out.
+let prepRun = null; // { script, timer, done, of } while the pages open
+// A newer script or the start screen ends a run; the main screen shows its own waiting page, as the
+// page before belongs to the script before (the new one's own page comes as usual).
 function dropPrep() {
   const run = prepRun;
   prepRun = null;
@@ -2137,81 +2129,26 @@ function dropPrep() {
     clearTimeout(run.timer);
     if (connected() && !placing) screenWaits();
   }
-  if (prep.open) prep.close();
 }
-let prepBlocked = false; // the browser blocked the main screen this list asked for
-let prepWatch = 0;
-let prepDrawn = "";
-const PREP_SAYS = { wait: "not open", opening: "opening…", ready: "ready", own: "own window", opened: "opened", failed: "didn’t open" };
-const PREP_LEFT = ["wait", "opening", "failed"]; // still to open: a page that didn’t open is tried again by the next run
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
-  if (said === "ready" || said === "opened") return said;
+  if (said === "ready") return said;
   if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
-// The links checked beside the pages, in words: [their name, state ("on" when ready, green), words].
-function prepChecked() {
-  const screen = { true: ["on", "connected"], false: ["off", prepBlocked ? "blocked: allow pop-ups" : "not connected"], cut: ["off", "cut off"] }[connectBtn.dataset.on];
-  const cam = !camframe.on ? ["off", "off"] : camframe.state === "on" ? ["on", "connected"]
-    : [camframe.state, { looking: "looking", reconnecting: "reconnecting", lost: "not found" }[camframe.state] || camframe.state];
-  const rec = !obs.on ? ["off", "off"] : obs.state === "on" ? ["on", "connected"]
-    : [obs.state, { connecting: "connecting", reconnecting: "reconnecting", lost: "not found", password: "password needed", wrong: "password wrong" }[obs.state] || obs.state];
-  // The browser helper (TOOLS-491 step 3): "Helper linked" when it is installed in this browser; its
-  // row shows only where it can be installed (Chrome or Edge on a computer) or is already linked.
-  const help = helper.linked ? ["on", "linked"] : ["off", "not installed"];
-  const rows = [["Main screen", ...screen], ["Camera (CamFrame)", ...cam], ["Recorder (OBS)", ...rec]];
-  return helper.linked || helperInstallable(navigator.userAgentData) ? [...rows, ["Helper", ...help]] : rows;
-}
-// Without the helper, its row offers the download (the steps are in its title and in docs/helper.md).
-const HELPER_GET = `<a class="btn prep-get" href="${HELPER_ZIP}" download title="Download the browser helper. Unzip it, open chrome://extensions or edge://extensions, turn on Developer mode, choose Load unpacked and pick the prompter-helper folder, then reload the Prompter." aria-label="Get it: the browser helper">Get it</a>`;
-function drawPrep() {
-  const pages = pagesHere();
-  const states = pages.map(prepState);
-  const rows = pages.map((p, i) => `<li data-state="${states[i]}"><span class="prep-what"><b>${esc(p.label)}</b><span class="prep-where">${esc(p.where)}${p.count > 1 ? ` · shown ${p.count} times` : ""}</span></span><span class="prep-st">${PREP_SAYS[states[i]]}</span>${
-    states[i] === "own" ? `<button class="btn prep-open" type="button" data-i="${i}" aria-label="Open ${esc(p.label)} in its own window">Open</button>` : ""}</li>`).join("");
-  const checks = prepChecked().map(([name, state, words]) => `<li data-state="${esc(state)}"><span class="prep-what"><b>${name}</b></span><span class="prep-st">${esc(words)}</span>${
-    name === "Helper" && !helper.linked && /^https?:$/.test(location.protocol) ? HELPER_GET : ""}</li>`).join("");
-  const left = states.filter((st) => PREP_LEFT.includes(st)).length;
-  const pagesWord = left === 1 ? "the page" : `the ${left} pages`;
-  const go = prepRun ? "Stop" : !left ? "Done" : connected() ? `Open ${pagesWord}` : `Connect main screen and open ${pagesWord}`;
-  const html = rows + checks + go;
-  if (html === prepDrawn) return;
-  prepDrawn = html;
-  // Drawn again only when something changed, and the focus stays on the row's Open button it was on.
-  const focused = prepPages.contains(document.activeElement) ? document.activeElement.dataset.i : null;
-  prepPages.innerHTML = rows;
-  prepChecks.innerHTML = checks;
-  prepGo.textContent = go;
-  // A row's Open button gone (its page opened): the focus goes to the main button, never the page.
-  if (focused !== null) (prepPages.querySelector(`[data-i="${focused}"]`) || prepGo).focus();
-}
-// Shown only while the open script opens pages.
-function drawPrepBtn() { prepBtn.hidden = isEmpty() || !scripts.now.sections.some((s) => s.links.length); }
-function openPrep() {
-  setAuto(false); // auto-scroll stops (and stays off after); Follow my voice waits while the list is open (onVoiceResult holds what is heard)
-  prepBlocked = false;
-  prepDrawn = "";
-  drawPrep();
-  prep.showModal();
-  prepGo.focus();
-  clearInterval(prepWatch);
-  prepWatch = setInterval(drawPrep, 500); // the main screen, CamFrame and OBS, as they are now
-}
-function pressPrepGo() {
-  if (prepRun) { endPrep(); return; }
-  const left = pagesHere().filter((p) => PREP_LEFT.includes(prepState(p)));
-  if (!left.length) { prep.close(); return; }
+// Connect (Settings' Main screen button, the cut-off note's button): the pages still to open go first.
+function connectAndPreopen() {
+  if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
+  // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
   // A page that didn’t open is not open again, so this run tries it once more (and only once).
   for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
+  const of = pagesHere().filter((p) => prepState(p) === "wait").length;
+  if (!of) { connect(); return; }
   // Running before Connect, so the new main screen does not load the reading line's page first.
-  prepRun = { script: scripts.now, timer: 0 };
-  if (!connected()) {
-    connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
-    prepBlocked = !connected() && !helperOpening; // the helper's window opens a moment later
-    if (prepBlocked) { prepRun = null; drawPrep(); return; } // the row says so; the alert behind the list stays for after
-  }
+  prepRun = { script: scripts.now, timer: 0, done: 0, of };
+  connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
+  if (!connected() && !helperOpening) { prepRun = null; return; } // blocked: Connect says so; the helper's window opens a moment later
   stepPrep();
 }
 // One page at a time: the one before had its time, so it is ready, and the next one not open yet goes.
@@ -2219,21 +2156,23 @@ function stepPrep() {
   const run = prepRun;
   if (!run) return;
   if (!scripts.current(run.script)) { prepRun = null; return; }
-  if (placing || helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move or open its window
-  if (!connected()) { endPrep(); return; } // closed or cut off: what is left stays not open
+  if (helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the helper's window opens a moment later
+  if (!connected()) { endPrep(); return; } // closed or cut off (also during the placement wait): what is left stays not open
+  if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
   const page = pagesHere().find((p) => prepState(p) === "wait");
   if (!page) { endPrep(); setStatus("All pages opened."); return; }
   script.prepared.set(page.url, "opening");
   showLink(page.s, page.l, true, false);
-  drawPrep();
+  run.done++;
+  setStatus(`Opening pages · ${run.done} of ${run.of}: ${page.label}`);
   run.timer = setTimeout(stepPrep, PREOPEN_MS);
 }
 // The run ends (all opened, stopped, the list closed, or the main screen gone): a page still loading is
 // not ready (a site that cut the main screen off is remembered and now needs a window of its own), and
 // the main screen goes back to where the reading is.
-function endPrep() {
+function endPrep(back = true) {
   const run = prepRun;
   if (!run) return;
   clearTimeout(run.timer);
@@ -2241,13 +2180,12 @@ function endPrep() {
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.delete(url);
   // During the first Connect's placement wait nothing was sent yet: the wait sends the reading line's page.
-  if (scripts.current(script) && connected() && !placing) {
+  if (back && scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
-    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, true, false); // the helper's tabs cannot be cut off
+    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, false); // as by itself: not sent again when the last page was it // the helper's tabs cannot be cut off
     else screenWaits();
   }
-  if (prep.open) drawPrep();
 }
 // No page above the reading line yet: the main screen shows its own waiting page again.
 const LOOK_MS = 100; // how often it looks whether the blank page has come, for up to 5 s
@@ -2420,7 +2358,7 @@ function setTextOnly(on, keep = true) {
 let statusSeq = 0;
 function setStatus(t) {
   const n = ++statusSeq;
-  const el = pasteDialog.open ? pasteStatus : prep.open ? prepStatus : statusEl;
+  const el = pasteDialog.open ? pasteStatus : statusEl;
   if (t && el.textContent === t) { el.textContent = ""; requestAnimationFrame(() => { if (n === statusSeq) el.textContent = t; }); }
   else el.textContent = t;
 }
@@ -2723,7 +2661,7 @@ function endVoiceMove() {
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
-  if (!voiceOn || handScrolling || voiceScrolling || askShowing || prep.open || !cur) return;
+  if (!voiceOn || handScrolling || voiceScrolling || askShowing || !cur) return;
   if (Number(cur.dataset.k) !== voiceBrought || voiceWord !== voiceBroughtWord) markLine(Number(cur.dataset.k), true, voiceWord);
 }
 // The reader scrolls by hand (wheel, touch, keys, the scrollbar, any scroll that is not the voice's own
@@ -2875,8 +2813,7 @@ function onVoiceResult(e) {
   // While the Producer's cue box shows, the host reads it, not the script: what is heard then, and until
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
-  // The same while Before recording's list covers the script.
-  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing || prep.open);
+  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
   // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
@@ -3205,20 +3142,6 @@ scenesPage.addEventListener("close", () => {
   if (keyed && !recWrap.hidden) recLight.focus();
   else document.activeElement.blur();
 });
-prepBtn.addEventListener("click", openPrep);
-prepGo.addEventListener("click", pressPrepGo);
-$(".prep-close").addEventListener("click", () => prep.close());
-prepPages.addEventListener("click", (e) => {
-  const b = e.target.closest(".prep-open");
-  if (!b) return;
-  const page = pagesHere()[Number(b.dataset.i)];
-  if (!page) return;
-  showLink(page.s, page.l, true); // its own window, from this click
-  if (scripts.now.ownUrl === page.url) scripts.now.prepared.set(page.url, "opened");
-  drawPrep();
-});
-// Closing the list (Close, Esc) stops a run and puts the main screen back.
-prep.addEventListener("close", () => { clearInterval(prepWatch); endPrep(); voiceCatchUp(); });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
 $("#settings").addEventListener("toggle", (e) => {
@@ -3254,7 +3177,7 @@ document.addEventListener("click", (e) => {
   else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
-  else if (action === "connect") connect();
+  else if (action === "connect") connectAndPreopen();
   else if (action === "hint-ok") hideHint();
   else if (action === "voice-ok") { prefs.save("voiceOk", true); startVoice(); }
   else if (action === "voice-cancel") { voiceNotice.hidden = true; }

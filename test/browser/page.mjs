@@ -385,6 +385,16 @@ export async function run({ browser, base, mode, dist, out }) {
     await page.locator(`#settings ${sel}`).click();
     await page.evaluate(() => { const pop = document.querySelector("#settings"); if (pop.matches(":popover-open")) pop.hidePopover(); });
   };
+  // Connect main screen pre-opens every page of the script, one at a time (PREOPEN_MS each); a check
+  // about what the reading line sends waits that run out first. With the fake main screen
+  // (SCREEN_STUB) its visits start empty again, so they hold only what the reading line sends.
+  // (Before the run starts, the first Connect may still wait for the browser's window placement answer.)
+  const preopenEnd = (page) => page.waitForFunction(() => document.querySelector(".status").textContent === "All pages opened.", null, { timeout: 60000 });
+  const connectQuiet = async (page) => {
+    await viaSettings(page, ".screen");
+    await preopenEnd(page);
+    await page.evaluate(() => { if (window.__screen) window.__screen.visits.length = 0; });
+  };
   // Both follow the reading line wherever it is (dragged or the default 34%).
   const scrollToSection = (page, i) => page.evaluate((n) => {
     const el = document.querySelectorAll(".section")[n];
@@ -509,9 +519,9 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(Math.abs(dockBox.x + dockBox.width / 2 - 683) < 2, "the control bar is centred");
   assert.ok(dockBox.y + dockBox.height <= 900 && dockBox.y > 900 - 100, `control bar at ${Math.round(dockBox.y)}px`);
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
-    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Before recording: open the pages", "Settings"]);
+    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Settings"]);
   await shot(page, "demo-desktop");
-  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (no mic or monitor: those are in Settings), centred at the bottom");
+  ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Settings (no mic, monitor or Before recording: the main screen is in Settings), centred at the bottom");
 
   // Lines still to be read are white in every section (TOOLS-486), never faded with opacity.
   const looks = await page.evaluate(() => {
@@ -2249,7 +2259,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await markEl.getAttribute("title"), "patchstack.com · opens on the main screen when it reaches the reading line");
   assert.equal(await markEl.getAttribute("data-k"), null, "the marker is not a spoken line");
   assert.equal(await L.evaluate(() => [...document.querySelector(".section:nth-child(2) .mark").previousElementSibling.querySelectorAll("[data-k]")].at(-1).textContent), "Patchstack finds the holes.", "the marker comes right after the paragraph that ends with its line");
-  await viaSettings(L, ".screen");
+  await connectQuiet(L);
   assert.equal(await L.locator("#settings .screen").getAttribute("data-on"), "true");
   assert.deepEqual([await L.locator("#settings .screen").getAttribute("aria-label"), await L.locator("#settings .screen").getAttribute("title"), await L.locator(".settings-btn").getAttribute("data-dot"), await L.locator(".settings-btn").getAttribute("aria-label")],
     ["Main screen connected, reconnect", "Main screen connected, reconnect", "on", "Settings · main screen connected"], "Settings shows the main screen connected, with a dot on its button");
@@ -2257,7 +2267,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const visits = () => L.evaluate(() => window.__screen.visits.slice());
   const lastVisit = async () => (await visits()).at(-1);
   await L.waitForTimeout(900);
-  assert.deepEqual(await visits(), [], "PREP has no link: nothing opens");
+  assert.deepEqual(await visits(), [], "PREP has no link: after the pre-open nothing opens");
   await scrollToSection(L, 1);
   await L.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro");
   ok("section start opens its top link on the main screen, as before");
@@ -2323,7 +2333,7 @@ export async function run({ browser, base, mode, dist, out }) {
   watch(D, "demo inline link");
   await D.goto(`${base}/#demo`);
   await D.locator(".section").first().waitFor();
-  await viaSettings(D, ".screen");
+  await connectQuiet(D);
   const demoMark = D.locator(".section .mark");
   assert.equal(await demoMark.count(), 1, "the demo shows one inline link");
   assert.equal(await demoMark.textContent(), "↗Teleprompter");
@@ -2346,6 +2356,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await X.locator(".section").first().waitFor();
   await viaSettings(X, ".screen");
   await X.mouse.move(40, 40);
+  await preopenEnd(X);
   await X.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
   const inlink = X.locator(".inlink").first();
   assert.equal(await X.locator(".inlink").count(), 2);
@@ -2490,7 +2501,7 @@ export async function run({ browser, base, mode, dist, out }) {
   watch(Y, "youtube inline link");
   await Y.goto(await makeLink("### **INTRO · 00:00**\n\nQL: Watch this?\n\nFirst a few lines.\nThen the video.\n- Video: https://www.youtube.com/watch?v=aqz-KE-bpKQ\nIt plays full size.\n", "lex", base));
   await Y.locator(".section").first().waitFor();
-  await viaSettings(Y, ".screen");
+  await connectQuiet(Y);
   await Y.mouse.move(683, 120);
   await passMark(Y, ".section .mark", 2);
   await Y.waitForFunction(() => /#player=aqz-KE-bpKQ&start=0$/.test(window.__screen.visits.at(-1) || ""), null, { timeout: 2000 });
@@ -2530,8 +2541,10 @@ export async function run({ browser, base, mode, dist, out }) {
   await HC.locator('.screen-hint [data-action="connect"]').click();
   assert.equal(await HC.locator(".screen-hint").isHidden(), true);
   assert.equal(await HC.locator(".settings-btn").getAttribute("data-hint"), null);
-  // Once the browser has answered the window placement ask (here it says no at once).
-  await HC.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 3000 });
+  // Once the browser has answered the window placement ask (here it says no at once), the pages
+  // pre-open, then the main screen goes back to the link at the reading line.
+  await preopenEnd(HC);
+  assert.equal(await HC.evaluate(() => window.__screen.visits.at(-1)), "https://example.com/intro");
   assert.equal(await HC.locator("#settings .screen").getAttribute("data-on"), "true");
   assert.equal(await HC.locator("#settings .screen").getAttribute("aria-label"), "Main screen connected, reconnect");
   await hintConnect.close();
@@ -2546,10 +2559,12 @@ export async function run({ browser, base, mode, dist, out }) {
   // so on, which the browser keeps on this computer), as each site that cuts is remembered.
   let letSlowAnswer;
   const slowAnswer = new Promise((done) => { letSlowAnswer = done; });
+  // The first Connect pre-opens every page once; until then (cutting false) none of them cuts or waits.
+  let cutting = false;
   const standIn = createServer(async (req, res) => {
     const headers = { "content-type": "text/html; charset=utf-8" };
-    if (req.url.startsWith("/slow")) await slowAnswer;
-    if (/^\/(slow)?cuts/.test(req.url)) Object.assign(headers, { "cross-origin-opener-policy": "same-origin", "x-frame-options": "SAMEORIGIN", "content-security-policy": "frame-ancestors 'self'" });
+    if (cutting && req.url.startsWith("/slow")) await slowAnswer;
+    if (cutting && /^\/(slow)?cuts/.test(req.url)) Object.assign(headers, { "cross-origin-opener-policy": "same-origin", "x-frame-options": "SAMEORIGIN", "content-security-policy": "frame-ancestors 'self'" });
     res.writeHead(200, headers);
     res.end(`<!doctype html><title>Stand-in ${req.url}</title><p>Stand-in page ${req.url}</p>`);
   });
@@ -2601,6 +2616,9 @@ export async function run({ browser, base, mode, dist, out }) {
   const stored = () => CW.evaluate(() => JSON.parse(localStorage.getItem("prompter-cut-sites")));
   const linkOf = (i) => CW.locator(`.section[data-i="${i}"] .links .link`).first();
   const firstWin = await reconnect();
+  await preopenEnd(CW);
+  cutting = true;
+  await CW.evaluate(() => { window.__said.length = 0; });
   await scrollToSection(CW, 0);
   await firstWin.waitForURL(`${site}/plain`);
   await hold(true);
@@ -2826,138 +2844,92 @@ export async function run({ browser, base, mode, dist, out }) {
   await popups(true);
   await cutCtx.close();
 
-  // ---- Before recording (TOOLS-491 step 2): every page the script opens, on the main screen in turn ----
-  // Lex, 2026-11-27: "pre-open all pages before recording". The control bar's pages button shows only
-  // while the script opens pages; its list names each page once, with how often it shows, and the links
-  // checked beside it. Its main button connects the main screen and puts each page on it for a few
-  // seconds; a site known to cut the main screen off gets its own Open button instead. Afterwards the
-  // main screen goes back to the page at the reading line.
+  // ---- Pre-open (TOOLS-491 steps 2 and 5): Connect puts every page the script opens on the main screen in turn ----
+  // Lex, 2026-11-27: "pre-open all pages before recording"; 2026-12-03: no Before recording popup, the
+  // pages open by themselves when the main screen connects. Each page once, a few seconds each; a site
+  // known to cut the main screen off is left for its own window. Afterwards the main screen goes back
+  // to the page at the reading line. The progress is read out on the status line only.
   const prepCtx = await browser.newContext(DESKTOP);
   await prepCtx.addInitScript(NO_SPEECH);
   await prepCtx.addInitScript(() => { if (!localStorage.getItem("prompter-cut-sites")) localStorage.setItem("prompter-cut-sites", JSON.stringify(["cut1.localhost"])); });
+  // window.__noPopups stands in for the browser's pop-up blocker; window.__said lists what the status line read out.
+  await prepCtx.addInitScript(() => {
+    const real = window.open;
+    window.open = function (...args) { return window.__noPopups ? null : real.apply(this, args); };
+    window.__said = [];
+    addEventListener("DOMContentLoaded", () => {
+      const el = document.querySelector(".status");
+      if (el) new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+  });
   const PW = await prepCtx.newPage();
-  watch(PW, "before recording");
-  await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
-  await PW.locator(".section").first().waitFor();
-  assert.equal(await PW.locator(".prep-btn").isHidden(), true, "a script that opens no page has no pages button");
+  watch(PW, "pre-open");
+  const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
   const PREP_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\nIt opens here.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${site}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · RULES · 03:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window.\n\n### **4 · EXTRA · 04:00**\n\n- Extra: ${site}/extra\n\nOne more page.\nThe last one.\n`;
   await PW.goto(await makeLink(PREP_SCRIPT, "lex", base));
   await PW.locator(".section").first().waitFor();
   await scrollToSection(PW, 1); // the reading line at After: the main screen comes back to it afterwards
   await PW.mouse.wheel(0, 0);
-  const prepRows = () => PW.locator(".prep-pages li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-where").textContent, li.querySelector(".prep-st").textContent, li.dataset.state]));
-  const checkRows = () => PW.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent]));
-  await (await dock(PW, ".prep-btn")).click();
-  await PW.locator(".prep[open]").waitFor();
-  assert.deepEqual(await prepRows(), [
-    ["Plain", "localhost/plain · shown 2 times", "not open", "wait"],
-    ["After", "localhost/after", "not open", "wait"],
-    ["Leak rules", "cut1.localhost/cuts", "own window", "own"],
-    ["Extra", "localhost/extra", "not open", "wait"],
-  ], "each page once, in reading order, with how often it shows; a site that cuts the main screen off is for its own window");
-  assert.deepEqual(await checkRows(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"], ["Helper", "not installed"]], "the links checked beside the pages, in words");
-  // Without the browser helper (TOOLS-491 step 3) its row offers the download, and everything else works as before.
-  assert.equal(await PW.locator('.prep-checks a[href="/helper/prompter-helper.zip"][download]').textContent(), "Get it");
-  // Its name for screen readers and voice control holds the words it shows (WCAG 2.5.3 Label in Name).
-  assert.match(await PW.locator('.prep-checks a[href="/helper/prompter-helper.zip"]').getAttribute("aria-label"), /^Get it\b/);
-  const zip = await PW.evaluate(() => fetch("/helper/prompter-helper.zip").then(async (r) => [r.status, (await r.arrayBuffer()).byteLength]));
-  assert.ok(zip[0] === 200 && zip[1] > 1000, `the helper's zip is served: ${zip}`);
-  {
-    // A browser that cannot take the helper (Firefox and Safari have no userAgentData; a phone or an
-    // Android tablet says so in it): no Helper row and no download. A helper that does say hello there
-    // (a stand-in hello in this tab) still shows its row, linked.
-    const noHelpCtx = await browser.newContext(DESKTOP);
-    await noHelpCtx.addInitScript(NO_SPEECH);
-    await noHelpCtx.addInitScript(() => { Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined }); });
-    const NH = await noHelpCtx.newPage();
-    watch(NH, "no helper row");
-    await NH.goto(await makeLink(PREP_SCRIPT, "lex", base));
-    await NH.locator(".section").first().waitFor();
-    await (await dock(NH, ".prep-btn")).click();
-    await NH.locator(".prep[open]").waitFor();
-    const rowsHere = () => NH.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent]));
-    assert.deepEqual(await rowsHere(), [["Main screen", "not connected"], ["Camera (CamFrame)", "off"], ["Recorder (OBS)", "off"]], "no Helper row where it cannot be installed");
-    assert.equal(await NH.locator('.prep-checks a[href="/helper/prompter-helper.zip"]').count(), 0, "and no download");
-    await NH.evaluate(() => window.postMessage({ "techies-prompter-helper": "helper", type: "here", version: "1.0.0" }, location.origin));
-    await NH.waitForFunction(() => [...document.querySelectorAll(".prep-checks li b")].some((b) => b.textContent === "Helper"), null, { timeout: 3000 });
-    assert.deepEqual((await rowsHere()).at(-1), ["Helper", "linked"], "once linked, its row shows");
-    await noHelpCtx.close();
-  }
-  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");
-  assert.equal(await PW.evaluate(() => document.activeElement.className), "btn primary prep-go", "the main button has the focus");
-  const prepLook = await PW.locator(".prep").evaluate((d) => {
-    const look = (el) => { const s = getComputedStyle(el); return [s.borderTopStyle, s.outlineStyle, /inset/.test(s.boxShadow)]; };
-    return [look(d), ...[...d.querySelectorAll("li")].map(look)];
-  });
-  assert.ok(prepLook.every(([border, outline, inset]) => border === "none" && outline === "none" && !inset), `no border, ring or 1px highlight on the list or its rows: ${JSON.stringify(prepLook)}`);
-  await closeUp(PW, ".prep", "before-recording");
-  const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), PW.locator(".prep-go").click()]);
+  assert.equal(await PW.locator(".prep-btn, dialog.prep").count(), 0, "no Before recording button or popup any more");
+  const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), viaSettings(PW, ".screen")]);
   await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
-  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Stop");
-  assert.equal((await prepRows())[0][2], "opening…", "the page on the main screen now");
-  assert.deepEqual((await checkRows())[0], ["Main screen", "connected"]);
+  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain"], "Connect starts it by itself; the status line reads the progress");
   await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "opening…", "own window", "not open"], "one at a time, each with its time to load");
   await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
-  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 6000 });
+  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 6000 });
   await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  assert.deepEqual((await prepRows()).map((r) => r[2]), ["ready", "ready", "own window", "ready"], "every page had its time");
+  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain", "Opening pages · 2 of 3: After", "Opening pages · 3 of 3: Extra", "All pages opened."],
+    "each page once, in reading order (a page shown twice opens once); the site that cuts the main screen off is left for its own window");
   assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
-  await PW.locator(".prep-open").focus();
-  const [ownPrep] = await Promise.all([prepCtx.waitForEvent("page"), PW.keyboard.press("Enter")]);
-  await ownPrep.waitForURL(`${cut1}/cuts`);
-  assert.deepEqual((await prepRows())[2].slice(2), ["opened", "opened"], "its Open button opens it in a window of its own");
-  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-go")), true, "its Open button gone, the focus moves to the main button");
-  assert.equal(prepWin.url(), `${site}/after`, "the main screen keeps its page");
-  await PW.keyboard.press("Escape");
-  await PW.locator(".prep:not([open])").waitFor({ state: "attached" });
-  assert.equal(await PW.evaluate(() => document.activeElement.classList.contains("prep-btn")), true, "Esc closes it; the focus goes back to its button");
-  // Opened again from the top (a fresh load: nothing opened yet, no page above the reading line).
-  // Blocked first; then the run, where the reading line moving sends nothing; Stop puts back the page
-  // at the reading line; run to the end, the main screen's own waiting page comes back.
+  assert.equal(await PW.locator(".note-row:not([hidden]), dialog[open]").count(), 0, "nothing pops up on screen");
+  // Reconnect while connected: every page had its time, nothing runs again.
+  await PW.evaluate(() => { window.__said.length = 0; });
+  await viaSettings(PW, ".screen");
+  await PW.waitForTimeout(600);
+  assert.deepEqual(await opening(), [], "Reconnect while connected opens nothing again");
+  // A fresh load (nothing opened yet). Blocked first: nothing runs. Then the run, where the reading line
+  // moving sends nothing; at the end the page at the reading line goes back on the main screen.
   // The main screen stays open (closed within 30 s of a page, it would count as cut off): a reload's
   // Connect finds the same named window.
-  await ownPrep.close();
   await PW.reload(); // the same link: a real load, not only the same address again
   await PW.locator(".section").first().waitFor();
-  await PW.evaluate(() => { const real = window.open; window.open = function (...a) { return window.__noPopups ? null : real.apply(this, a); }; });
-  await (await dock(PW, ".prep-btn")).click();
-  await PW.locator(".prep[open]").waitFor();
-  assert.deepEqual((await prepRows()).map((r) => r[2]), ["not open", "not open", "own window", "not open"], "a fresh load: nothing opened yet");
   await PW.evaluate(() => { window.__noPopups = true; });
-  await PW.locator(".prep-go").click();
-  await PW.waitForFunction(() => document.querySelector(".prep-checks .prep-st").textContent === "blocked: allow pop-ups");
-  assert.equal(await PW.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages", "blocked: the row says so and nothing runs");
+  await viaSettings(PW, ".screen");
+  await PW.waitForTimeout(600);
+  assert.deepEqual(await opening(), [], "blocked: nothing runs");
   await PW.evaluate(() => { window.__noPopups = false; });
-  await PW.locator(".prep-go").click();
+  await viaSettings(PW, ".screen");
   const runWin = prepWin;
   await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
   await scrollToSection(PW, 4);
   await PW.waitForTimeout(1200);
   assert.notEqual(runWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
-  await runWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await PW.locator(".prep-go").click(); // Stop
+  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 12000 });
+  assert.deepEqual((await opening()).slice(0, 1), ["Opening pages · 1 of 3: Plain"], "a fresh load opens every page again");
   await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });
-  assert.deepEqual([await PW.locator(".prep-go").textContent(), (await prepRows()).map((r) => r[2])], ["Open the 2 pages", ["ready", "not open", "own window", "not open"]],
-    "Stop: the page still loading is not ready; the page at the reading line goes back on the main screen");
-  await PW.locator(".prep-close").click();
+  assert.equal(await PW.locator('.section[data-i="4"] .link[data-shown="true"]').count(), 1, "the end puts back the page at the reading line");
   // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
   const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
   await PW.locator(".section").first().waitFor();
-  await PW.evaluate(() => window.scrollTo(0, 0));
-  await (await dock(PW, ".prep-btn")).click();
-  await PW.locator(".prep[open]").waitFor();
-  assert.equal(await PW.locator(".prep-go").textContent(), "Open the page", "the main screen still connected, one page to open");
-  await PW.locator(".prep-go").click();
+  await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; }); // a new link in the same tab keeps the page
+  await viaSettings(PW, ".screen");
   const endWin = prepWin;
   await endWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await PW.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 8000 });
+  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 8000 });
+  assert.deepEqual(await opening(), ["Opening pages · 1 of 1: After", "All pages opened."]);
   await endWin.waitForURL("about:blank", { timeout: 5000 });
   await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
   assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
+  // A script that opens no page: Connect only.
+  await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => { window.__said.length = 0; });
+  await viaSettings(PW, ".screen");
+  await PW.waitForTimeout(600);
+  assert.deepEqual(await opening(), [], "no pages: Connect only");
   await prepCtx.close();
-  ok("Before recording: the pages button shows only while the script opens pages; its list names each page once, in reading order, with how often it shows, and the main screen, CamFrame and OBS in words (no border, ring or highlight); its main button connects the main screen and puts each page on it in turn, a few seconds each, then the page at the reading line again; a site that cuts the main screen off has its own Open button; Esc closes it; blocked, its row says so; while it runs the reading line sends nothing; Stop and the end put back the page at the reading line, or the main screen's own waiting page");
+  ok("pre-open: Connect main screen puts each page the script opens on the main screen by itself, once each, in reading order, a few seconds each, then the page at the reading line again (or the main screen's own waiting page); a site that cuts the main screen off is left for its own window; the status line reads the progress, nothing pops up; blocked, nothing runs; while it runs the reading line sends nothing; Reconnect while connected runs nothing again, a fresh load runs again; no Before recording button or popup");
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the button says cut off (an orange dashed screen, its name and title, a dot on Settings), one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
@@ -3079,9 +3051,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await scrollToSection(ML, 1);
   await ML.waitForTimeout(1500);
   assert.equal(muteWin.url(), "about:blank", "still waiting: the settled scroll's page is held back");
-  await muteWin.waitForURL(`${base}/fonts/OFL.txt?next=1`, { timeout: 12000 });
+  await preopenEnd(ML);
   await ML.waitForTimeout(800);
-  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt?next=1`], "only the page that came during the wait, once");
+  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt`, `${base}/fonts/OFL.txt?next=1`], "then the pages pre-open; the page that came during the wait comes last and stays (sent once)");
   assert.deepEqual(await ML.evaluate(() => window.__moved), [], "with no answer the window stays where it is");
   await muteCtx.close();
   // A link chosen by hand during the wait is the newest choice: the page held before it is not sent
@@ -3127,8 +3099,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await TW2.waitForTimeout(800);
   assert.deepEqual(twiceVisits, [`${base}/fonts/OFL.txt?other=1`], "the reading line's page does not go over the link chosen after a second Connect");
   await twiceCtx.close();
-  // A link chosen during the wait, then Connect pressed again while that link still loads: the window
-  // still gets that link, so it stays marked as showing after the wait.
+  // A link chosen during the wait, then Connect pressed again while that link still loads: the second
+  // Connect is the newest choice, so its pre-open runs after the wait and ends on the reading line's
+  // page, and only that link is marked as showing.
   const markCtx = await browser.newContext(DESKTOP);
   await markCtx.addInitScript(NO_SPEECH);
   await markCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
@@ -3150,14 +3123,15 @@ export async function run({ browser, base, mode, dist, out }) {
   await viaSettings(MK, ".screen");
   markRelease();
   await MK.evaluate(() => window.__deny());
-  await pickedWin.waitForURL(`${base}/fonts/OFL.txt?other=1`);
+  await preopenEnd(MK);
+  await pickedWin.waitForURL(`${base}/fonts/OFL.txt`);
   await MK.waitForTimeout(800);
   const firstLink = MK.locator('.section[data-i="0"] .links .link').first();
-  assert.deepEqual([pickedWin.url(), await otherLink.getAttribute("data-shown"), await firstLink.getAttribute("data-shown")], [`${base}/fonts/OFL.txt?other=1`, "true", "false"], "the link the window shows stays marked after a second Connect, and only that one");
+  assert.deepEqual([pickedWin.url(), await otherLink.getAttribute("data-shown"), await firstLink.getAttribute("data-shown")], [`${base}/fonts/OFL.txt`, "false", "true"], "after a second Connect the window ends on the reading line's page, and only that link is marked");
   await markCtx.close();
-  // The waiting window is closed, the next page opens a new main screen by itself, which waits too, and
-  // a later page comes while the wait still runs: that later page goes to the new main screen when the
-  // wait ends, and the one before it never does.
+  // The waiting window is closed (that ends the first Connect's pre-open), the next page opens a new
+  // main screen by itself, which waits too, Connect is pressed again and a later page comes while the
+  // wait still runs: when the wait ends the pages pre-open there and it stays on that later page.
   const goneCtx = await browser.newContext(DESKTOP);
   await goneCtx.addInitScript(NO_SPEECH);
   await goneCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
@@ -3181,9 +3155,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await scrollToSection(GW, 2);
   await GW.waitForTimeout(1500); // page C is held now
   await GW.evaluate(() => window.__deny());
-  await newWin.waitForURL(`${base}/fonts/OFL.txt?c=1`, { timeout: 3000 });
+  await preopenEnd(GW);
   await GW.waitForTimeout(500);
-  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?c=1`], "the page held during the wait goes to the new main screen, once");
+  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?b=1`, `${base}/fonts/OFL.txt?c=1`], "the second Connect pre-opens the pages on the new main screen when the wait ends, and it stays on the held page C (sent once)");
   await goneCtx.close();
   // A page held before the waiting window closed does not go over the new main screen's page.
   const heldCtx = await browser.newContext(DESKTOP);
@@ -3498,7 +3472,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await P.close();
     // Links open at the moved line: the top link at the section start, an own-line link once passed.
     const Q = await open(inlineLink);
-    await viaSettings(Q, ".screen");
+    await connectQuiet(Q);
     await Q.mouse.move(683, 120);
     await scrollToSection(Q, 1);
     await Q.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
@@ -3509,7 +3483,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await Q.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
     await Q.close();
     const X2 = await open(textLink);
-    await viaSettings(X2, ".screen");
+    await connectQuiet(X2);
     await X2.mouse.move(683, 120);
     await X2.evaluate(([y]) => { const el = document.querySelector(".inlink"); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - y - 40); }, [Y]);
     await X2.waitForTimeout(1000);
@@ -3595,7 +3569,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(mobileDock.x >= 0 && mobileDock.x + mobileDock.width <= 390, `control bar ${Math.round(mobileDock.width)}px fits`);
   assert.ok(Math.abs(mobileDock.x + mobileDock.width / 2 - 195) < 2, "control bar centred");
   const tops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
-  assert.equal(tops.length, 7, "seven buttons: Open, previous, play, next, clock, Before recording (the demo opens pages), Settings (voice and main screen are in Settings)");
+  assert.equal(tops.length, 6, "six buttons: Open, previous, play, next, clock, Settings (voice and main screen are in Settings)");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
@@ -4518,7 +4492,7 @@ export async function run({ browser, base, mode, dist, out }) {
     });
     assert.ok(Math.abs(await colMid(T)) <= 2, `the column stays centred beside the strip (${await colMid(T)}px off)`);
     // Top link: the main screen opens it at the section start, as before.
-    await viaSettings(T, ".screen");
+    await connectQuiet(T);
     const tVisits = () => T.evaluate(() => window.__screen.visits.slice());
     await scrollToSection(T, 1);
     await T.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
@@ -4648,7 +4622,7 @@ export async function run({ browser, base, mode, dist, out }) {
     watch(TS, "text only, switched before a link");
     await TS.goto(textOnlyLink);
     await TS.locator(".section").first().waitFor();
-    await viaSettings(TS, ".screen");
+    await connectQuiet(TS);
     await scrollToSection(TS, 1);
     await TS.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
     await passEl(TS, ".link-at", -6); // the reading line in the room just above the spoken line the link waits for

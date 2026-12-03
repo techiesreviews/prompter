@@ -1,9 +1,8 @@
 // TOOLS-491 step 3 (Lex, 2026-11-27: "install a small helper in the recording browser once"): with the
 // browser helper (helper/, a Chrome or Edge extension) in the browser, the main screen is the helper's
-// window, and each page gets a real tab there. Before recording opens every page once and they stay
-// open; at its line the Prompter brings the right tab to the front, so a page never loads again (the
-// Playground keeps its state), and scrolling back brings the earlier tab back. Before recording says
-// "Helper linked". When a switch fails, the words keep scrolling, nothing pops up, the screen stays
+// window, and each page gets a real tab there. Connect main screen pre-opens every page once and they
+// stay open; at its line the Prompter brings the right tab to the front, so a page never loads again (the
+// Playground keeps its state), and scrolling back brings the earlier tab back. When a switch fails, the words keep scrolling, nothing pops up, the screen stays
 // where it was, and Text only's strip says Missed with its Open button. Without the helper the page
 // suite (page.mjs) checks that everything works as before.
 import assert from "node:assert/strict";
@@ -62,31 +61,34 @@ export async function run({ browser, base, out }) {
       await P.waitForTimeout(300);
       return P.locator(`.dock ${sel}`);
     };
-    const checkRows = () => P.locator(".prep-checks li").evaluateAll((lis) => lis.map((li) => [li.querySelector("b").textContent, li.querySelector(".prep-st").textContent, li.dataset.state]));
-    const prepStates = () => P.locator(".prep-pages .prep-st").allTextContents();
+    // What the status line reads out (screen readers only), in order.
+    await P.evaluate(() => {
+      window.__said = [];
+      const el = document.querySelector(".status");
+      new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+    });
+    const opening = () => P.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
+    const connectNow = async () => {
+      await (await dock(".settings-btn")).click();
+      await P.locator("#settings .screen").click();
+      await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
+      await P.keyboard.press("Escape");
+    };
+    const preopened = () => P.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 20000 });
 
-    // Before recording: "Helper linked", no download offered, no "own window" rows.
-    await (await dock(".prep-btn")).click();
-    await P.locator(".prep[open]").waitFor();
-    assert.deepEqual((await checkRows()).at(-1), ["Helper", "linked", "on"], "Before recording says Helper linked");
-    assert.equal(await P.locator(".prep-checks a").count(), 0, "linked: no download offered");
-    assert.equal(await P.locator(".prep-go").textContent(), "Connect main screen and open the 3 pages");
-    await shot(P, "before-recording-linked");
-    ok("Before recording says Helper linked (no download offered)");
-
-    // Its run opens the main screen (the helper's waiting page) and then each page in a tab of its own.
-    // Only Connect opens the window: the run's steps ask with click false (a window closed meanwhile stays closed).
+    // Connect main screen pre-opens (TOOLS-491 step 5): the helper's main screen (its waiting page), then
+    // each page in a tab of its own, by itself. Only Connect opens the window: the run's steps ask with
+    // click false (a window closed meanwhile stays closed).
     await P.evaluate(() => {
       const real = window.postMessage;
       window.__runClicks = [];
       window.postMessage = (m, target) => { if (m?.type === "show") window.__runClicks.push(m.click); real(m, target); };
     });
-    await P.locator(".prep-go").click();
-    await P.waitForFunction(() => document.querySelector(".prep-go").textContent === "Done", null, { timeout: 20000 });
+    await connectNow();
+    await preopened();
     const runClicks = await P.evaluate(() => window.__runClicks);
     assert.ok(runClicks.length >= 3 && runClicks.every((c) => c === false), `the run's pages never open a window: ${runClicks}`);
-    assert.deepEqual(await prepStates(), ["ready", "ready", "ready"]);
-    assert.deepEqual((await checkRows())[0].slice(0, 2), ["Main screen", "connected"]);
+    assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain", "Opening pages · 2 of 3: Play", "Opening pages · 3 of 3: Extra", "All pages opened."]);
     const screenTabs = () => ctx.pages().filter((p) => p !== P);
     const urls = screenTabs().map((p) => p.url().replace(host, "")).sort();
     assert.equal(urls.length, 4, `the waiting page and three tabs: ${urls}`);
@@ -108,9 +110,7 @@ export async function run({ browser, base, out }) {
     const waiting = screenTabs().find((p) => p.url().endsWith("/waiting.html"));
     assert.equal(await waiting.locator("p:not([hidden])").last().textContent(), "Main screen. Pages open here, each in a tab of its own.");
     await shot(waiting, "waiting-page");
-    ok("Before recording opens the helper's main screen and each page once, in a tab of its own; they stay open (each loaded once)");
-    await P.keyboard.press("Escape");
-    await P.locator(".prep:not([open])").waitFor({ state: "attached" });
+    ok("Connect main screen opens the helper's main screen and pre-opens each page once, in a tab of its own; they stay open (each loaded once)");
 
     // At its line the Prompter brings the right tab to the front; nothing loads again.
     const shows = async (path, label) => {
@@ -159,22 +159,15 @@ export async function run({ browser, base, out }) {
     await shot(P, "missed");
     await P.waitForTimeout(1500); // the held ask reaches the helper now, too late
     assert.deepEqual(await front(), ["/plain"], "the screen stays where it was");
-    const prepOpen = async () => {
-      await (await dock(".prep-btn")).click();
-      await P.locator(".prep[open]").waitFor();
-      const states = await prepStates();
-      const go = await P.locator(".prep-go").textContent();
-      await P.keyboard.press("Escape");
-      await P.locator(".prep:not([open])").waitFor({ state: "attached" });
-      return [states, go];
-    };
-    assert.deepEqual(await prepOpen(), [["ready", "didn’t open", "ready"], "Open the page"], "Before recording says the page that failed didn’t open, and its run tries it again");
     await P.evaluate(() => { window.__holdShows = false; });
     await P.locator(".next-up .redo").click();
     await shows("/play", "its Open button");
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
-    assert.deepEqual(await prepOpen(), [["ready", "ready", "ready"], "Done"], "shown again, it is ready");
-    ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed (Before recording: didn’t open, Open the page) and its Open button shows the page");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await connectNow();
+    await P.waitForTimeout(600);
+    assert.deepEqual(await opening(), [], "shown again, it is ready: Reconnect opens nothing again");
+    ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed and its Open button shows the page");
     // After a missed switch the main screen's page is not taken for granted: scrolled back, the page
     // before is sent again.
     await P.evaluate(() => { window.__holdShows = true; });
@@ -188,6 +181,17 @@ export async function run({ browser, base, out }) {
     await shows("/play", "scrolled back after a missed switch");
     assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
     ok("after a missed switch, scrolling back sends the earlier page again");
+    // The page that missed its switch counts as not open: Reconnect while connected pre-opens it once
+    // more (its tab is still there, so it comes to the front without loading again), then the page at
+    // the reading line goes back.
+    await P.evaluate(() => { window.__said.length = 0; });
+    await connectNow();
+    await preopened();
+    const again = await opening();
+    assert.ok(again.length === 2 && /^Opening pages · 1 of 1: Plain/.test(again[0]), `Reconnect tries the page that didn’t open once more: ${again}`);
+    await shows("/play", "after the run, the page at the reading line");
+    assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
+    ok("a page that missed its switch: Reconnect pre-opens it once more, then the page at the reading line comes back");
 
     // The main screen closed by hand: the button says Connect again, and a page that comes by itself is Missed.
     await Promise.all(screenTabs().map((p) => p.close()));
@@ -196,8 +200,6 @@ export async function run({ browser, base, out }) {
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
     assert.equal(screenTabs().length, 0, "nothing opens by itself");
     ok("the helper's window closed by hand: Connect main screen again, and pages say Missed until connected");
-    // Its tabs closed with it, so Before recording offers to open the pages again (not Done).
-    assert.deepEqual(await prepOpen(), [["not open", "not open", "not open"], "Connect main screen and open the 3 pages"], "closed by hand: the pages are not open any more");
 
     // Connect again with two screens allowed: the helper's window fills the other screen, and the keys
     // stay with the Prompter.
@@ -216,10 +218,8 @@ export async function run({ browser, base, out }) {
       chrome.windows.update = (id, opts) => { self.__calls.push(["update", id, opts]); return update.call(chrome.windows, id, opts); };
     });
     const prompterWindow = await worker.evaluate(async () => (await chrome.windows.getAll()).map((w) => w.id));
-    await (await dock(".settings-btn")).click();
-    await P.locator("#settings .screen").click();
-    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
-    await P.keyboard.press("Escape");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await connectNow();
     const [calls, screenWindow] = await worker.evaluate(async () => {
       const [screen] = Object.values(await chrome.storage.session.get(null));
       return [self.__calls, screen.windowId];
@@ -229,8 +229,9 @@ export async function run({ browser, base, out }) {
     assert.deepEqual([asked.left, asked.top, asked.width, asked.height, asked.focused], [second.availLeft, second.availTop, second.availWidth, second.availHeight, false], "opened on the other screen, filling it, without taking the keys");
     assert.deepEqual(updates, [["update", screenWindow, { state: "fullscreen" }], ["update", prompterWindow[0], { focused: true }]], "full screen there, then the keys go back to the Prompter's window");
     assert.equal(await P.evaluate(() => document.hasFocus()), true, "the Prompter keeps the keys");
-    assert.deepEqual(await prepOpen(), [["not open", "not open", "not open"], "Open the 3 pages"], "connected again: Before recording opens them again");
-    ok("connected again with two screens: full screen on the other one, the Prompter keeps the keys, and Before recording opens the pages again");
+    await preopened();
+    assert.equal((await opening())[0], "Opening pages · 1 of 3: Plain", "its tabs closed with it: connected again, every page pre-opens again");
+    ok("connected again with two screens: full screen on the other one, the Prompter keeps the keys, and every page pre-opens again");
 
     // Closed by hand again: a page that comes by itself is Missed, and its Open button (a click, through
     // the content script) opens the main screen again with that page.
