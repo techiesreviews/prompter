@@ -83,8 +83,9 @@ export const SCREEN_STUB = () => {
     closed: false,
     document: { title: "", body: { style: {}, textContent: "" } },
     location: { get href() { return href; }, set href(url) { href = url; visits.push(url); } },
+    close() { this.closed = true; },
   };
-  window.__screen = { visits };
+  window.__screen = { visits, get closed() { return fake.closed; } };
   window.open = (url) => { if (url) fake.location.href = url; return fake; };
 };
 
@@ -2398,6 +2399,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([await L.locator("#screen-s").textContent(), await L.locator("#screen-toggle").textContent(), await L.locator("#screen-toggle").getAttribute("data-on"), await L.locator("#screen-btn").getAttribute("data-state")],
     ["Not open", "Open", "false", "off"], "Close: the popover says Not open and offers Open, the bar's button is off");
   assert.match(await L.locator(".status").textContent(), /The main screen was closed\./);
+  assert.equal(await L.evaluate(() => window.__screen.closed), true, "the main screen's window really closed");
   ok("Close in the Main screen popover closes the main screen (no helper)");
   await linked.close();
 
