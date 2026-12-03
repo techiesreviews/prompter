@@ -30,7 +30,7 @@ If the browser later asks whether to keep developer mode extensions, choose to k
 
 ## What you will see
 
-- **Open** in the record light's Main screen popover opens the main screen window. When the browser
+- **Open** in the Main screen popover (the monitor button on the control bar) opens the main screen window. When the browser
   asks whether the Prompter may place windows on your screens, allow it: the window then opens full
   screen on your other screen. Otherwise drag it there and press F11.
 - Right after Open, the Prompter opens each page once by itself, each in its own tab on the main
