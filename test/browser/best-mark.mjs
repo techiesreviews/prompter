@@ -156,8 +156,9 @@ export async function run({ browser, base, out }) {
     await page.locator(".obs-mark").screenshot({ path: join(out, "best-mark-settings.png") });
     screenshots.push(join(out, "best-mark-settings.png"));
     // Focus is a fill, never a ring, in the files popover: the folder box, then the control Tab reaches next.
+    // What shows the focus: the control itself, or the label of a hidden radio (the 0- mark's Off and On).
     const focusLook = () => page.evaluate(() => {
-      const el = document.activeElement, cs = getComputedStyle(el);
+      const el = document.activeElement, cs = getComputedStyle(el.closest(".seg label") || el);
       const probe = document.createElement("i");
       probe.style.background = "var(--strip-focus)";
       document.body.append(probe);
@@ -171,6 +172,9 @@ export async function run({ browser, base, out }) {
     await page.keyboard.press("Tab");
     await page.waitForTimeout(250);
     assert.deepEqual(await focusLook(), [true, true, "none", true], "the next control in the files popover is filled, with no ring");
+    await page.locator('#files-pop input[name="best-mark"]:checked').focus();
+    await page.waitForTimeout(250);
+    assert.deepEqual(await focusLook(), [true, true, "none", true], "the 0- mark's chosen side, focused, is filled, with no ring");
     await closeFiles(page);
     ok("files popover: the 0- mark is off by default, says where the takes go, and turning it on asks for the recordings folder once; focus shows as a fill");
 
@@ -197,6 +201,21 @@ export async function run({ browser, base, out }) {
     await filesAre(page, [file(2, "0-"), file(1)], "the new take gets it once done");
     await settings(page);
     assert.match((await row(page)).note, new RegExp(`Last renamed: ${file(2, "0-").replace(/\./g, "\\.")}\\.$`), "then the files popover names the new one");
+    // An empty star reached by keyboard swaps its dim grey for the text colour, so it stays plain on the fill.
+    await page.locator("#files-pop:popover-open .star").first().waitFor();
+    await page.locator("#folder-name").focus(); // a text box: focus after it still shows as keyboard focus
+    await page.locator('#files-pop .star[aria-pressed="false"]').first().focus();
+    await page.waitForTimeout(250);
+    assert.deepEqual(await page.evaluate(() => {
+      const el = document.activeElement, cs = getComputedStyle(el);
+      const probe = document.createElement("i");
+      probe.style.cssText = "background: var(--strip-focus); color: var(--text)";
+      document.body.append(probe);
+      const want = getComputedStyle(probe);
+      const out = [el.matches(":focus-visible"), cs.outlineStyle, cs.backgroundColor === want.backgroundColor, cs.color === want.color];
+      probe.remove();
+      return out;
+    }), [true, "none", true, true], "an empty star, focused: filled, no ring, in the text colour");
     await closeFiles(page);
     // Take 1 starred again: the mark moves back.
     await page.mouse.move(4, 450);

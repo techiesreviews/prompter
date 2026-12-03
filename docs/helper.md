@@ -30,18 +30,18 @@ If the browser later asks whether to keep developer mode extensions, choose to k
 
 ## What you will see
 
-- **Connect main screen** opens the main screen window. When the browser asks whether the Prompter
-  may place windows on your screens, allow it: the window then opens full screen on your other
-  screen. Otherwise drag it there and press F11.
-- Right after Connect, the Prompter opens each page once by itself, each in its own tab on the main
+- **Open** in the record light's Main screen popover opens the main screen window. When the browser
+  asks whether the Prompter may place windows on your screens, allow it: the window then opens full
+  screen on your other screen. Otherwise drag it there and press F11.
+- Right after Open, the Prompter opens each page once by itself, each in its own tab on the main
   screen, then goes back to the page at your reading line.
 - While you read, the right tab comes to the front at its line. Scrolling back brings back the page
   you had before.
 - If a switch does not work, your words keep scrolling, nothing pops up, the main screen stays where
   it was, and the "What happens next" strip says **Missed** with an **Open** button.
-- If you close the main screen window, the button says **Connect main screen** again. A page that
-  comes up while you read then says **Missed**; it never opens a new window by itself. Connect again
-  and every page opens again.
+- If you close the main screen window, the button says **Open** again. A page that comes up while
+  you read then says **Missed**; it never opens a new window by itself. Open it again and every page
+  opens again.
 - The helper works only in Chrome, Edge or another Chromium browser on a computer, not on a phone or
   tablet.
 

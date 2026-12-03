@@ -118,6 +118,7 @@ const PAIRS = [
   ["text", "strip-focus", "the strip's first row, its kind word and Missed, with the keyboard in it; its Open button focused"],
   // The same fill on a focused control in the Files, OBS and Main screen popovers and the voice question.
   ["star", "strip-focus", "the best take's star in the files popover, focused (graphic)", 3],
+  ["text", "strip-focus", "an empty star in the files popover, focused (it swaps its dim grey for the text colour)", 3],
 ];
 
 test("page uses the indigo night colour and every text colour meets WCAG AA on its background", () => {
