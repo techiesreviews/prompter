@@ -116,7 +116,7 @@ How wide the script column is, from 20 to 100 % of the window, with the steps **
 The quiet strip, only in Text only, listing what comes next, each row with a kind word: **Camera**, **Page** or **You** (something for the reader's own hands). One that failed says **Missed**, with an **Open** button.
 
 **Open**:
-The control bar's menu for opening a script (a file, a paste or a prompter link) and for the agent.
+The control bar's menu for opening a script (a file or a paste), copying the open script's prompter link (Copy link), and the agent.
 
 **Paste a script**:
 The dialog where a script is pasted, with the **Camera cues** list to insert one.
@@ -228,5 +228,5 @@ The dialog listing every scene with its takes.
 ## Open questions for Lex
 
 - **Reminder or note?** A `[bracketed]` line is called a reminder on screen and in the playbook, but note in the code. Both stay as they are until Lex picks one.
-- **What is the script link called?** The code and the agent call the address with a script inside it a prompter link; the old word list called it the share link. Which word should screens use?
+- **What is the script link called?** The code and the agent call the address with a script inside it a prompter link; the old word list called it the share link; the Open menu says only Copy link. Which word should screens use?
 - **Two things called "Prompter link".** The address with a script inside it, and CamFrame's setting that lets CamFrame talk to the Prompter, share one name. Should one of them get another name?
