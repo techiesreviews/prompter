@@ -2,7 +2,7 @@
 // WebSocket server on this computer (obs-websocket protocol v5, built into OBS 28 and later), never a
 // server, and sends OBS only the take's file name and the start and stop: never the script. The OBS
 // password stays on this device; only OBS's answer to its challenge goes over the wire. Off until the
-// user turns it on in Settings. Inlined into the page by scripts/build.mjs, so keep it import-free and
+// user turns it on by the record light. Inlined into the page by scripts/build.mjs, so keep it import-free and
 // use only `export function`/`export const` forms.
 
 export const OBS_URL = "ws://127.0.0.1:4455";
@@ -1142,7 +1142,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
   }
 
-  /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in Settings; null when OBS will not say. */
+  /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in the files popover; null when OBS will not say. */
   async function recordDir() {
     try {
       const dir = (await request("GetRecordDirectory"))?.recordDirectory;

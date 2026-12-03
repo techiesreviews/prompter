@@ -50,7 +50,7 @@ export async function run({ browser, base, out }) {
     const SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${host}/plain\n\nHello there.\nA plain page first.\n\n### **1 · PLAY · 01:00**\n\n- Play: ${host}/play\n\nThe playground.\nIt keeps its state.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${host}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · EXTRA · 03:00**\n\n- Extra: ${host}/extra\n\nOne more page.\nThe last one.\n`;
     await P.goto(await makeLink(SCRIPT, "lex", base));
     await P.locator(".section").first().waitFor();
-    await P.waitForFunction(() => document.querySelector(".screen").title.includes("browser helper"), null, { timeout: 5000 });
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.helper === "yes", null, { timeout: 5000 });
     const scrollTo = (i) => P.evaluate((n) => {
       const el = document.querySelectorAll(".section")[n];
       window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
@@ -69,8 +69,8 @@ export async function run({ browser, base, out }) {
     });
     const opening = () => P.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
     const connectNow = async () => {
-      await (await dock(".settings-btn")).click();
-      await P.locator("#settings .screen").click();
+      await (await dock("#screen-btn")).click();
+      await P.locator("#screen-pop .screen").click();
       await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
       await P.keyboard.press("Escape");
     };
@@ -256,11 +256,11 @@ export async function run({ browser, base, out }) {
       window.__dropped = 0;
       window.postMessage = (m, target) => { if (m?.type === "open-screen") window.__dropped++; else real(m, target); };
     });
-    await (await dock(".settings-btn")).click();
-    await P.locator("#settings .screen").click();
+    await (await dock("#screen-btn")).click();
+    await P.locator("#screen-pop .screen").click();
     await P.waitForTimeout(6000);
     assert.equal(await P.evaluate(() => window.__dropped), 1, "the click asked the helper to open its window");
-    assert.equal(await P.locator("#settings .screen").getAttribute("data-on"), "false", "still Connect main screen");
+    assert.equal(await P.locator("#screen-pop .screen").getAttribute("data-on"), "false", "still Connect main screen");
     assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
     assert.equal(screenTabs().length, 0, "no window");
     ok("a Connect the helper does not answer leaves the button at Connect, with nothing popping up");

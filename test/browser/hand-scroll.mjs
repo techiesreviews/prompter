@@ -69,10 +69,9 @@ export async function run({ browser, base, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").nth(sections - 1).waitFor();
     await page.evaluate(() => document.fonts.ready);
-    await page.locator(".dock .settings-btn").click();
-    await page.locator("#settings .voice").click();
-    assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "true");
-    await page.evaluate(() => { document.querySelector("#settings").hidePopover(); document.activeElement?.blur(); });
+    await page.locator("#voice-btn").click();
+    assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "on");
+    await page.evaluate(() => document.activeElement?.blur());
     await page.mouse.move(683, 500);
     return { context, page };
   };
@@ -441,14 +440,14 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
-  // Home or End on a Settings slider changes that setting, never scrolls the page: pressed during the voice's
+  // Home or End on a Reading look slider changes that setting, never scrolls the page: pressed during the voice's
   // own move, the line being read still comes to the reading line.
   {
     const { context, page } = await start();
     try {
       await readTo(page, 4); // the voice is on line 5, Foxtrot
       await settle(page);
-      await page.evaluate(() => { document.querySelector("#settings").showPopover(); document.querySelector("#line-height").focus(); });
+      await page.evaluate(() => { document.querySelector("#look-pop").showPopover(); document.querySelector("#line-height").focus(); });
       await page.evaluate(async (t) => {
         const from = scrollY;
         window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
@@ -460,7 +459,7 @@ export async function run({ browser, base, out }) {
       await page.waitForTimeout(700);
       await settle(page);
       assert.deepEqual([await atLine(page), await cur(page)], [LINES[6], LINES[6]], "End on a slider during the voice's move: the line being read comes to the reading line");
-      ok("Follow my voice: Home or End on a Settings slider during the voice's own move changes the setting and still brings the line being read to the reading line");
+      ok("Follow my voice: Home or End on a Reading look slider during the voice's own move changes the setting and still brings the line being read to the reading line");
     } finally { await context.close(); }
   }
 
@@ -516,7 +515,7 @@ export async function run({ browser, base, out }) {
   }
 
   // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
-  // button down, the window losing focus or a wheel turn (also over Settings) lets go of it, and Follow my voice moves the
+  // button down, the window losing focus or a wheel turn (also over Reading look) lets go of it, and Follow my voice moves the
   // page again.
   const letGo = {
     // A press on the script (already read, no link there), with no release or move heard either.
@@ -524,9 +523,9 @@ export async function run({ browser, base, out }) {
     "a mouse move with no button down": (page) => page.mouse.move(700, 500),
     "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
     "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await settle(page); await page.waitForTimeout(700); },
-    // Settings scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
-    "a wheel turn over the open Settings": (page) => page.evaluate(() => {
-      const pop = document.querySelector("#settings");
+    // Reading look scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
+    "a wheel turn over the open Reading look": (page) => page.evaluate(() => {
+      const pop = document.querySelector("#look-pop");
       pop.showPopover();
       pop.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40, buttons: 0 }));
       pop.hidePopover();
@@ -551,7 +550,7 @@ export async function run({ browser, base, out }) {
       await goesOnFromHere(page, here, `a press never let go, then ${how}`);
     } finally { await context.close(); }
   }
-  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Settings, lets it go)");
+  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Reading look, lets it go)");
 
   // A clicker (Page Up: the section before) while a phrase is still being heard.
   {
@@ -679,8 +678,8 @@ export async function run({ browser, base, out }) {
       assert.equal(await cur(page), long, "still the same line being read");
 
       // Turning Follow my voice off clears the marks (the control bar has hidden itself while reading).
-      await page.evaluate(() => document.querySelector("#settings .voice").click());
-      assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "false");
+      await page.evaluate(() => document.querySelector("#voice-btn").click());
+      assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "off");
       assert.equal(await said(), "", "with Follow my voice off, no word is marked heard");
       ok("Follow my voice: the words heard are marked exactly (also after Text only draws the script again), and a long line moves up a row at a time as it is read, never back");
     } finally { await context.close(); }
@@ -810,7 +809,7 @@ export async function run({ browser, base, out }) {
 
   // TOOLS-491 step 5 (Lex, 2026-12-03: "make that the default"): snap to the line. A wheel click or an arrow
   // press glides one line onto the reading line, a flick several, and each line lands in the same place.
-  // Sideways (Shift) wheel turns and a wheel over Settings keep the browser's own scroll.
+  // Sideways (Shift) wheel turns and a wheel over Reading look keep the browser's own scroll.
   {
     const { context, page } = await start();
     try {
@@ -860,15 +859,16 @@ export async function run({ browser, base, out }) {
       await page.waitForTimeout(500);
       assert.equal(pinch, false, "a Ctrl wheel turn keeps the browser's own zoom");
       assert.equal(await page.evaluate(() => scrollY), y, "a Ctrl wheel turn glides no line");
-      // Over Settings the wheel scrolls Settings, never the script.
-      await page.locator(".dock .settings-btn").click();
-      await page.locator("#settings:popover-open").waitFor();
-      const box = await page.locator("#settings").boundingBox();
+      // Over Reading look the wheel scrolls Reading look, never the script.
+      await page.mouse.move(683, 880); // the bar tucked away while scrolling: the mouse at the bottom brings it back
+      await page.locator("#look-btn").click();
+      await page.locator("#look-pop:popover-open").waitFor();
+      const box = await page.locator("#look-pop").boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, 100);
       await page.waitForTimeout(500);
-      assert.equal(await page.evaluate(() => scrollY), y, "a wheel turn over Settings leaves the script where it is");
-      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift, Ctrl and a wheel over Settings leave the script alone");
+      assert.equal(await page.evaluate(() => scrollY), y, "a wheel turn over Reading look leaves the script where it is");
+      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift, Ctrl and a wheel over Reading look leave the script alone");
     } finally { await context.close(); }
   }
 

@@ -55,13 +55,12 @@ export async function run({ browser, base, mode, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").first().waitFor();
   };
-  const settings = async (page) => {
-    const { width, height } = page.viewportSize();
-    await page.mouse.move(width / 2, height - 30);
-    await page.locator(".dock .settings-btn").click();
-    await page.locator("#settings:popover-open").waitFor();
+  // OBS's switch, its password box and CamFrame's switch sit in the OBS popover, opened from the dot beside the record light (TOOLS-499).
+  const obsPop = async (page) => {
+    if (!(await page.locator("#obs-pop:popover-open").count())) await page.locator(".obs-dot").click();
+    await page.locator("#obs-pop:popover-open").waitFor();
   };
-  const closeSettings = (page) => page.evaluate(() => { const pop = document.querySelector("#settings"); if (pop.matches(":popover-open")) pop.hidePopover(); document.activeElement?.blur(); });
+  const closePops = (page) => page.evaluate(() => { document.querySelectorAll(".pop:popover-open").forEach((pop) => pop.hidePopover()); document.activeElement?.blur(); });
   const toSection = (page, i) => page.evaluate((n) => {
     const el = document.querySelectorAll(".section")[n];
     window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
@@ -132,18 +131,18 @@ export async function run({ browser, base, mode, out }) {
     await page.waitForTimeout(400);
     assert.equal(obs.connections, 0, "off by default: the page does not even look for OBS");
 
-    // Turned on in Settings: the fourth big button, and a password box under the buttons.
-    await settings(page);
-    const obsBtn = page.locator("#settings .big-toggle.obs");
+    // Turned on in the OBS popover (from the dot by the light): its switch, and a password box under it.
+    await obsPop(page);
+    const obsBtn = page.locator("#obs-pop .obs");
     assert.equal(await obsBtn.getAttribute("aria-pressed"), "false");
-    assert.equal(await page.locator("#settings .obs-pass").isVisible(), false, "no password box while the link is off");
+    assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), false, "no password box while the link is off");
     await obsBtn.click();
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state === "on");
+    await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
     assert.equal(await obsBtn.getAttribute("aria-label"), "OBS link: connected");
-    assert.equal(await page.locator("#settings .obs-pass").isVisible(), true);
+    assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), true);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".obs-password"), "::placeholder").color), await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--muted)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }), "the password hint is the muted text colour (AA on its box)");
-    await shot(page, "record-obs-settings-desktop", await page.locator("#settings").boundingBox());
-    await closeSettings(page);
+    await shot(page, "record-obs-pop-desktop", await page.locator("#obs-pop").boundingBox());
+    await closePops(page);
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs")), "on", "remembered on this device");
 
     // Idle: a dim dot with the scene and take at the reading line.
@@ -159,7 +158,7 @@ export async function run({ browser, base, mode, out }) {
     const box = await page.locator(".rec").boundingBox();
     assert.ok(box.y < 40, "at the top of the window");
     await shot(page, "record-light-idle-desktop");
-    ok("off by default (no light, OBS not even looked for); turned on in Settings (the OBS button says connected, the password box shows); idle the light shows the scene and take at the reading line (S2 · T1), with no border");
+    ok("off by default (no light, OBS not even looked for); turned on in the OBS popover (the OBS switch says connected, the password box shows); idle the light shows the scene and take at the reading line (S2 · T1), with no border");
 
     // R starts a take: OBS records it under the scene's folder and the take's name.
     await page.keyboard.press("r");
@@ -174,7 +173,7 @@ export async function run({ browser, base, mode, out }) {
     assert.match(l.time, /^00:0[1-2]$/, "the timer runs");
     const dot = await page.locator(".rec-dot").evaluate((el) => [getComputedStyle(el).boxShadow, getComputedStyle(el).animationName]);
     assert.ok(dot[0] !== "none" && dot[1] === "pulse", "the dot is lit, with a glow, and pulses");
-    assert.equal(await page.locator("#settings .big-toggle.obs").getAttribute("data-recording"), "true");
+    assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-recording"), "true");
     await shot(page, "record-light-recording-desktop");
     // OBS's own file name goes back once the take has started.
     assert.equal(obs.record.format, "%CCYY-%MM-%DD %hh-%mm-%ss", "OBS's own file name is back");
@@ -212,6 +211,7 @@ export async function run({ browser, base, mode, out }) {
     await page.locator('.rail-take[data-take="1"]').click();
     await tagIs(page, "S2 · T1");
     assert.equal((await light(page)).star, "☆", "take 1 is not the best now");
+    await page.locator(".rec-light").hover(); // the star shows while the light is hovered
     await page.locator(".rec-star").click();
     assert.equal((await light(page)).star, "★", "the star makes take 1 the best");
     assert.equal(await page.locator('.rail-take[data-take="1"]').getAttribute("data-best"), "true");
@@ -264,6 +264,7 @@ export async function run({ browser, base, mode, out }) {
     await page.locator('.rail-take[data-take="2"]').click();
     await tagIs(page, "OBS not found");
     assert.equal((await light(page)).star, "☆");
+    await page.locator(".rec-light").hover(); // the star shows while the light is hovered
     await page.locator(".rec-star").click();
     assert.equal((await light(page)).star, "★");
     const kept = JSON.parse(await page.evaluate(() => localStorage.getItem("prompter-takes")));
@@ -273,29 +274,29 @@ export async function run({ browser, base, mode, out }) {
     await page.keyboard.press("ArrowLeft");
     ok("OBS gone: after a short Reconnecting the light says \"OBS not found\" (its title says how to turn on OBS's WebSocket server), and scrolling and auto-scroll go on; the star still shows and a click on it is kept, so the best take can be chosen");
 
-    // OBS with a password: the light asks for it, a click opens Settings at the box.
+    // OBS with a password: the light asks for it, a click opens the OBS popover at the box.
     obs = await startObsStandin({ port: 4455, password: MADE_UP });
     await page.locator(".rec-light").click(); // try again now
     await tagIs(page, "OBS password needed", 8000);
     await shot(page, "record-light-password-desktop");
     await page.locator(".rec-light").click();
-    await page.locator("#settings:popover-open").waitFor();
-    assert.equal(await page.evaluate(() => document.activeElement?.className), "obs-password", "the click opens Settings at the password box");
+    await page.locator("#obs-pop:popover-open").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.className), "obs-password", "the click opens the OBS popover at the password box");
     await page.locator(".obs-password").fill("made-up-wrong-value");
     await page.keyboard.press("Tab");
-    await closeSettings(page);
+    await closePops(page);
     await tagIs(page, "OBS password wrong");
     assert.equal(await scrolls(page), true, "scrolling works with a wrong password");
     await shot(page, "record-light-wrong-password-desktop");
-    await settings(page);
+    await obsPop(page);
     await page.locator(".obs-password").fill(MADE_UP);
     await page.keyboard.press("Tab");
-    await closeSettings(page);
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state === "on");
+    await closePops(page);
+    await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
     await tagIs(page, "S1 · T1");
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-password")), MADE_UP, "kept on this device only");
     // Typing an R in the password box is a letter of the password, never a take.
-    await settings(page);
+    await obsPop(page);
     const startsTyped = obs.requests("StartRecord").length;
     await page.locator(".obs-password").focus();
     await page.keyboard.type("r");
@@ -303,15 +304,15 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(obs.requests("StartRecord").length, startsTyped, "an R typed in the password box starts no take");
     assert.equal(await page.evaluate(() => document.querySelector(".rec-light").dataset.state), "idle");
     await page.keyboard.press("Backspace");
-    await closeSettings(page);
-    ok("OBS with a password: the light says \"OBS password needed\", a click opens Settings at the password box; a wrong one says \"OBS password wrong\" and scrolling goes on; the right one connects");
+    await closePops(page);
+    ok("OBS with a password: the light says \"OBS password needed\", a click opens the OBS popover at the password box; a wrong one says \"OBS password wrong\" and scrolling goes on; the right one connects");
 
     // Dropped mid-take: the light reconnects by itself and finds OBS still recording.
     await page.keyboard.press("r");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
     await obsUntil(() => obs.record.active, "OBS records before the drop");
     obs.drop();
-    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording" && document.querySelector(".big-toggle.obs").dataset.state === "on", null, 8000);
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "recording" && document.querySelector("#obs-pop .obs").dataset.state === "on", null, 8000);
     await page.keyboard.press("r");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "idle");
     await obsUntil(() => !obs.record.active, "R stops it after the reconnect");
@@ -624,22 +625,22 @@ export async function run({ browser, base, mode, out }) {
     obs.answer = (type) => (type === "GetRecordStatus" ? { delay: 1500 } : null);
     obs.drop();
     obs.press(false); // nobody hears it: the connection is down
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state !== "on");
+    await until(page, () => document.querySelector("#obs-pop .obs").dataset.state !== "on");
     await page.evaluate(() => {
       window.__claimed = [];
       window.__look = setInterval(() => {
         const l = document.querySelector(".rec-light").dataset.state;
-        const b = document.querySelector(".big-toggle.obs").dataset.recording;
-        const s = document.querySelector(".dock .settings-btn").getAttribute("aria-label");
+        const b = document.querySelector("#obs-pop .obs").dataset.recording;
+        const s = document.querySelector(".obs-dot").getAttribute("aria-label");
         if (["recording", "stopping"].includes(l) || b === "true" || s.includes("OBS recording")) window.__claimed.push({ l, b, s });
       }, 20);
     });
     await obsUntil(() => obs.connections > backFrom, "the page connects again", 8000);
-    await until(page, () => document.querySelector(".big-toggle.obs").dataset.state === "on" && document.querySelector(".rec-light").dataset.state === "idle", null, 8000);
+    await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on" && document.querySelector(".rec-light").dataset.state === "idle", null, 8000);
     const claimed = await page.evaluate(() => { clearInterval(window.__look); return window.__claimed; });
     obs.answer = null;
-    assert.deepEqual(claimed, [], "neither the light nor Settings says OBS records while its first answer is on its way");
-    ok("OBS stops while the connection is down: back again, the light and Settings never say it records before OBS has answered, then the light is ready for the next take");
+    assert.deepEqual(claimed, [], "neither the light nor the OBS switch or dot says OBS records while its first answer is on its way");
+    ok("OBS stops while the connection is down: back again, the light and the OBS switch never say it records before OBS has answered, then the light is ready for the next take");
 
     // OBS goes away mid-take until the light says not found, and comes back by itself still recording,
     // slow to say so: once it has, "connected" is read out once, so a screen reader hears it is back.
@@ -691,7 +692,7 @@ export async function run({ browser, base, mode, out }) {
     l = await light(page);
     assert.deepEqual([l.tag, l.time, l.star, l.label], ["Starting…", null, null, `Starting scene 3, take ${slowTake}: waiting for OBS to say it records. Stop`], "Starting, with no timer, until OBS says it records");
     assert.deepEqual(await dotLook(), ["0.4", "none", "none"], "the dot stays dim: no glow, no pulse");
-    assert.equal(await page.locator("#settings .big-toggle.obs").getAttribute("data-recording"), "false", "the OBS button is not red yet");
+    assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-recording"), "false", "the OBS button is not red yet");
     assert.deepEqual(await saidSince(saidAt, /^Recording /), [], "\"Recording\" is not read out before OBS records");
     await shot(page, "record-light-starting-desktop");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
@@ -820,9 +821,9 @@ export async function run({ browser, base, mode, out }) {
     await until(page, () => document.querySelector(".rec-light").dataset.state === "stopping");
 
     // Turned off: no light, no rail, and OBS is left as it is (the page does not say OBS stopped).
-    await settings(page);
-    await page.locator("#settings .big-toggle.obs").click();
-    await closeSettings(page);
+    await obsPop(page);
+    await page.locator("#obs-pop .obs").click();
+    await closePops(page);
     await page.waitForTimeout(300);
     assert.equal(obs.record.active, true, "OBS still records");
     assert.deepEqual(await page.evaluate((n) => window.said.slice(n).filter((t) => /stopped/i.test(t)), saidBefore), [], "turning the link off does not say OBS stopped recording");
@@ -926,28 +927,30 @@ export async function run({ browser, base, mode, out }) {
     });
     assert.ok(clear.left >= clear.rail && clear.under === 0, `the script's words start right of the rail's strip: ${JSON.stringify(clear)}`);
     // Width at 100% (TOOLS-512) beside the strip: 52px room on each side, still nothing sideways; Full sits at 73% there.
-    await p.evaluate(() => document.querySelector("#settings").showPopover()); // the control bar hides while a phone reads
-    await p.locator("#settings:popover-open").waitFor();
-    assert.equal(await p.locator("#settings .width").inputValue(), "73", "Medium, the default, sits where it is drawn beside the strip");
-    await p.locator("#settings .width").fill("100");
-    await p.evaluate(() => document.querySelector("#settings").hidePopover());
+    await p.evaluate(() => document.querySelector("#look-pop").showPopover()); // the control bar hides while a phone reads
+    await p.locator("#look-pop:popover-open").waitFor();
+    assert.equal(await p.locator("#look-pop .width").inputValue(), "73", "Medium, the default, sits where it is drawn beside the strip");
+    await p.locator("#look-pop .width").fill("100");
+    await p.evaluate(() => document.querySelector("#look-pop").hidePopover());
     const edge = await p.evaluate(() => {
       const script = document.querySelector(".script");
       const r = script.getBoundingClientRect(), cs = getComputedStyle(script);
       return [Math.round(r.left + parseFloat(cs.paddingLeft)), Math.round(r.right - parseFloat(cs.paddingRight)), document.documentElement.scrollWidth <= document.documentElement.clientWidth];
     });
     assert.deepEqual(edge, [52, 338, true], "phone at 100% beside the rail's strip: 52px room each side, no sideways scroll");
-    // The strip comes and goes with Settings open (its OBS button is there): Medium's place on the slider follows at once.
-    await p.evaluate(() => document.querySelector("#settings").showPopover());
-    await p.locator('#settings [data-width-step="medium"]').click();
-    const widthNow = () => p.evaluate(() => [document.querySelector("#settings .width").value, document.querySelector('[data-width-step="medium"]').getAttribute("aria-pressed")]);
-    await p.locator("#settings .big-toggle.obs").click();
-    await until(p, () => document.querySelector(".rec-rail").hidden && document.querySelector("#settings .width").value === "90");
+    // The strip comes and goes with the look popover open (OBS switched from elsewhere): Medium's place on the slider follows at once.
+    await p.evaluate(() => document.querySelector("#look-pop").showPopover());
+    await p.locator('#look-pop [data-width-step="medium"]').click();
+    const widthNow = () => p.evaluate(() => [document.querySelector("#look-pop .width").value, document.querySelector('[data-width-step="medium"]').getAttribute("aria-pressed")]);
+    const flipObs = () => p.evaluate(() => document.querySelector("#obs-pop .obs").click()); // opening the OBS popover would close the look one
+    await flipObs();
+    await until(p, () => document.querySelector(".rec-rail").hidden && document.querySelector("#look-pop .width").value === "90");
     assert.deepEqual(await widthNow(), ["90", "true"], "OBS off, no strip: Medium sits at 90 on a phone (5 % room each side)");
-    await p.locator("#settings .big-toggle.obs").click();
-    await until(p, () => !document.querySelector(".rec-rail").hidden && document.querySelector("#settings .width").value === "73");
-    assert.deepEqual(await widthNow(), ["73", "true"], "OBS on again, the strip back: Medium sits at 73, still lit, with Settings never closed");
-    await p.evaluate(() => document.querySelector("#settings").hidePopover());
+    await flipObs();
+    await until(p, () => !document.querySelector(".rec-rail").hidden && document.querySelector("#look-pop .width").value === "73");
+    assert.deepEqual(await widthNow(), ["73", "true"], "OBS on again, the strip back: Medium sits at 73, still lit, with the look popover never closed");
+    assert.equal(await p.locator("#look-pop:popover-open").count(), 1, "the look popover stayed open");
+    await p.evaluate(() => document.querySelector("#look-pop").hidePopover());
   } finally {
     await phone.close();
     await obs.stop();
@@ -965,7 +968,7 @@ export async function run({ browser, base, mode, out }) {
     await open(s);
     await toSection(s, 1);
     await tagIs(s, "S1 · T1");
-    const where = () => s.evaluate(() => ({ line: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), light: document.querySelector(".rec-light").getBoundingClientRect().bottom, rec: !document.querySelector(".rec").hidden }));
+    const where = () => s.evaluate(() => ({ line: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), light: document.querySelector(".rec-light").getBoundingClientRect().bottom, rec: !document.querySelector(".rec").hasAttribute("data-off") }));
     let at = await where();
     assert.ok(at.rec && at.line >= at.light + 8, `the reading line sits under the record light: ${JSON.stringify(at)}`);
     assert.equal(Number(await s.locator(".line-handle").getAttribute("aria-valuenow")), Math.round((at.line / 390) * 100), "the handle says where the line is drawn");
@@ -981,9 +984,9 @@ export async function run({ browser, base, mode, out }) {
     await s.locator(".line-handle").focus();
     await s.keyboard.press("ArrowUp");
     assert.equal((await where()).line, at.line, "an up key keeps the held line under the light");
-    await s.locator(".settings-btn").click();
-    await s.locator(".big-toggle.obs").click(); // OBS off
-    await until(s, () => document.querySelector(".rec").hidden);
+    await obsPop(s);
+    await s.locator("#obs-pop .obs").click(); // OBS off
+    await until(s, () => document.querySelector(".rec").hasAttribute("data-off")); // only the OBS dot is left
     at = await where();
     assert.equal(at.line, Math.round(390 * 0.08), `with OBS off the line goes back to where it was put: ${JSON.stringify(at)}`);
   } finally {
@@ -1036,9 +1039,9 @@ export async function run({ browser, base, mode, out }) {
     });
     const before = await here();
     for (const turn of ["on", "off"]) {
-      await settings(w);
-      await w.locator(".big-toggle.obs").click();
-      await closeSettings(w);
+      await obsPop(w);
+      await w.locator("#obs-pop .obs").click();
+      await closePops(w);
       await until(w, (on) => document.querySelector(".rec-rail").hidden === (on !== "on"), turn);
       await w.waitForTimeout(300);
       const after = await here();
@@ -1062,7 +1065,9 @@ export async function run({ browser, base, mode, out }) {
     const apart = (page) => page.evaluate(() => {
       const box = (sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
       const shown = (sel) => { const el = document.querySelector(sel); return !el.closest("[hidden]") && getComputedStyle(el).display !== "none"; };
-      const l = box(".rec"), c = box(".next-up");
+      // The light's own room: its row, and the saves line where it always shows (no hover); on a pointer it only flies in on hover.
+      const l = { bottom: Math.max(...[...document.querySelector(".rec").children].filter((el) => getComputedStyle(el).visibility === "visible" && getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect().bottom)) };
+      const c = box(".next-up");
       const light = box(".rec-light");
       return {
         light: shown(".rec-light"), strip: shown(".next-up"), lightBox: light, stripBox: c,
@@ -1083,14 +1088,15 @@ export async function run({ browser, base, mode, out }) {
         const before = await apart(q);
         assert.equal(before.light, false, `${where}: the OBS link is off, no light`);
         // The OBS link turned on while the strip already shows.
-        await settings(q);
-        await q.locator("#settings .big-toggle.obs").click();
-        await until(q, () => document.querySelector(".big-toggle.obs").dataset.state === "on");
-        await closeSettings(q);
+        await obsPop(q);
+        await q.locator("#obs-pop .obs").click();
+        await until(q, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
+        await closePops(q);
         await tagIs(q, "S1 · T1");
         const narrow = options.viewport.width < 1240;
         const check = async (state) => {
-          await q.waitForTimeout(150);
+          await q.mouse.move(4, 300); // off the light: the saves line flies in only while the pointer is on it
+          await q.waitForTimeout(350);
           const a = await apart(q);
           assert.ok(a.light && a.strip, `${where}, ${state}: the light and the strip both show: ${JSON.stringify(a)}`);
           assert.equal(a.overlap, false, `${where}, ${state}: the record light and the strip do not overlap: ${JSON.stringify(a)}`);
@@ -1110,9 +1116,9 @@ export async function run({ browser, base, mode, out }) {
         await until(q, () => /OBS not found|Reconnecting/.test(document.querySelector(".rec-light").textContent), null, 20000);
         await check("OBS gone");
         // The link off: the light goes and the card is back at the top (no empty room above it).
-        await settings(q);
-        await q.locator("#settings .big-toggle.obs").click();
-        await closeSettings(q);
+        await obsPop(q);
+        await q.locator("#obs-pop .obs").click();
+        await closePops(q);
         await q.waitForTimeout(150);
         const off = await apart(q);
         assert.equal(off.light, false, `${where}: off, no light`);
@@ -1151,9 +1157,9 @@ export async function run({ browser, base, mode, out }) {
       await agent("tools/call", { name: "push_suggestions", arguments: { items: [{ kind: "point", text: "Say where the files end up." }, { kind: "steer", text: "Back to the costs." }] } });
       await q.locator(".ask-pill").waitFor();
       // Follow my voice on, and speech keeps failing: the page itself puts up the Reconnecting to speech note.
-      await q.evaluate(() => document.querySelector("#settings").showPopover()); // the control bar hides while a phone reads
-      await q.locator("#settings .voice").click();
-      await closeSettings(q);
+      await q.evaluate(() => document.querySelector("#voice-btn").click()); // the control bar hides while a phone reads
+      await until(q, () => document.querySelector("#voice-btn").dataset.state === "on");
+      await closePops(q);
       await q.waitForFunction(() => window.__speech.started >= 1);
       for (let i = 0; i < 10 && !(await q.evaluate(() => document.querySelector(".toast").dataset.show)); i++) {
         const n = await q.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
@@ -1288,12 +1294,12 @@ export async function run({ browser, base, mode, out }) {
     await obsUntil(() => obs.requests("StartRecord").length === 1, "OBS takes the take's start");
     await until(rp, () => Boolean(localStorage.getItem("prompter-takes"))); // counted once OBS took the start: it has, and has not begun it
     obs.password = `${MADE_UP}-new`;
-    await settings(rp);
+    await obsPop(rp);
     await rp.locator(".obs-password").fill(`${MADE_UP}-new`);
     await rp.keyboard.press("Tab");
-    await closeSettings(rp);
+    await closePops(rp);
     await until(rp, () => window.said.some((t) => t.endsWith("Take called off.")));
-    await until(rp, () => document.querySelector(".big-toggle.obs").dataset.state === "on");
+    await until(rp, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
     assert.ok(!(await rp.evaluate(() => window.said.some((t) => t.includes("OBS didn’t")))), "never read out as OBS's failure");
     assert.equal(await rp.locator(".rec-light").getAttribute("aria-label"), "Record scene 2, take 2", "the next take has a new number: the take given up was counted");
   } finally {
@@ -1316,7 +1322,8 @@ export async function run({ browser, base, mode, out }) {
     await open(pp, linked);
     await toSection(pp, 2);
     await tagIs(pp, "S2 · T1");
-    const connectNow = async () => { await settings(pp); await pp.locator("#settings .screen").click(); await closeSettings(pp); };
+    // The bar tucked away while scrolling: the mouse at the bottom edge brings it back.
+    const connectNow = async () => { await pp.mouse.move(DESKTOP.viewport.width / 2, DESKTOP.viewport.height - 20); await pp.locator("#screen-btn").click(); await pp.locator("#screen-pop .screen").click(); await closePops(pp); };
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
     // Every text the status line reads out: the main screen's own "On main screen: …" follows this one.
@@ -1442,6 +1449,7 @@ export async function run({ browser, base, mode, out }) {
     await pp.mouse.move(4, 450);
     await until(pp, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await pp.locator('.rail-take[data-take="1"]').click();
+    await pp.locator(".rec-light").hover();
     await pp.locator(".rec-star").click();
     await until(pp, () => document.querySelector('.rail-take[data-take="1"]').dataset.best === "true");
     ok("a script with a # title line records its takes under the project's folder (melapress-black-friday/02-second-part/…), counted per project and scene");
@@ -1596,9 +1604,9 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(obs.record.path, "D:\\Stream\\first-part\\02-second-part\\scene-02-second-part-take-02.mkv", "prompter.md: the first part's folder");
     await pp.keyboard.press("r");
     await obsUntil(() => !obs.record.active, "it stops");
-    // Settings says where, and why there: the folder is named after the first part.
-    await until(pp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to D:\\Stream\\first-part\\ (named after its first part; add a # title line to rename it).");
-    ok("a script opened from a file called prompter.md records under its first part (first-part/), never prompter/, and Settings says it is named after its first part");
+    // The files popover says where: the folder named after the first part.
+    await until(pp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to D:\\Stream\\first-part\\.");
+    ok("a script opened from a file called prompter.md records under its first part (first-part/), never prompter/, and the files popover says where");
 
     // TOOLS-499: the script the person's agent shows with the video's title records under that title, as
     // Lex's scripts (no # title line, every file named prompter.md) come to the Prompter.

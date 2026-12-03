@@ -35,7 +35,6 @@
     --dim: oklch(64% 0.04 282);         /* the titles of the other sections */
     --accent: oklch(65% 0.227 32.3);    /* the bright orange action colour */
     --accent-hover: oklch(60% 0.21 32.3);
-    --accent-bright: oklch(70% 0.19 32.3); /* the icon of an on Settings toggle (Follow my voice, main screen) */
     --link-tint: oklch(23% 0.06 32);    /* hovered links: a soft orange behind orange text */
     --on-accent: oklch(100% 0 none);    /* white, 19px bold only */
     --ok: oklch(80% 0.15 155);
@@ -54,7 +53,14 @@
     --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
     --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
     --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-    /* Line height and paragraph spacing (Settings), as shares of the text size; app.js sets them. */
+    /* Motion (TOOLS-499 v10): things that appear use --ease-enter; things that leave go about 30% faster. */
+    --ease-enter: cubic-bezier(0.32, 0.72, 0, 1);
+    --t-in: 200ms;
+    --t-out: 140ms;
+    --t-in-small: 150ms;
+    --t-out-small: 110ms;
+    --star-wash: oklch(85% 0.15 85 / 0.16); /* behind a take just made the best */
+    /* Line height and paragraph spacing (Look), as shares of the text size; app.js sets them. */
     --line-height: 1.65;
     --para: 2;
   }
@@ -88,7 +94,7 @@
   }
   /* White on orange is large text only: 19px bold. */
   .btn.primary { background: var(--accent); color: var(--on-accent); font-size: 19px; font-weight: 700; }
-  .btn:active, .dock-btn:active, .link:active, .mark:active, .item:active, .big-toggle:active { scale: 0.97; }
+  .btn:active, .dock-btn:active, .link:active, .mark:active, .item:active { scale: 0.97; }
   @media (hover: hover) and (pointer: fine) {
     .btn:hover { background: var(--chip-hover); }
     .btn.primary:hover { background: var(--accent-hover); }
@@ -97,7 +103,7 @@
   .error-text { color: var(--accent); }
   .dropping { outline: 3px dashed var(--accent); outline-offset: -12px; }
   @media (prefers-reduced-motion: no-preference) {
-    .btn, .dock-btn, .item, .big-toggle { transition: scale 160ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
+    .btn, .dock-btn, .item { transition: scale 160ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out); }
     .link, .mark { transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out), border-color 160ms var(--ease-out), scale 160ms var(--ease-out); }
     /* No colour fade of its own: it dims and brightens with its line. */
     .inlink { transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out); }
@@ -296,7 +302,7 @@
       box-shadow: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* no 1px top highlight: no edge line */
     }
     /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
-    :root:has(.rec:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
+    :root:has(.rec:not([hidden], [data-off])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
     .next-up[data-low] { inset-block: auto calc(var(--dock-h, 88px) + 8px); } /* above the control bar and any note over it */
     :root:has(.ask-pill[data-place="low"]:not([hidden])) .next-up[data-low] { inset-block-end: max(calc(var(--dock-h, 88px) + 56px), calc(136px + env(safe-area-inset-bottom, 0px))); } /* and above the low cue pill (the speech note, when low too: placeNext) */
     .next-up-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
@@ -375,7 +381,7 @@
     .ask-box { inset-block: 12px 84px; max-block-size: calc(100dvh - 96px); gap: 12px; padding: 16px 20px 12px; }
     /* With the record light showing (the OBS link on, a script open), the box starts below it: a long
        cue never covers the light, so a take can still be stopped. */
-    :root:not([data-view="empty"]):has(.rec:not([hidden])) .ask-box {
+    :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
       inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
     }
   }
@@ -407,7 +413,7 @@
     display: flex; align-items: center; gap: 4px; padding: 6px;
     background: var(--panel); border-radius: 18px; box-shadow: var(--shadow);
   }
-  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail) { display: none; }
+  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge) { display: none; }
   /* Scrolling down tucks the bar away; scrolling up or the bottom edge brings it back. */
   .dock[data-tucked="true"] { opacity: 0; }
   /* On touch screens a hidden bar must not take taps; a mouse reveals it on approach. */
@@ -419,7 +425,7 @@
   @media (prefers-reduced-motion: reduce) {
     .dock { transition: opacity 160ms linear; }
   }
-  .dock-sep { inline-size: 1px; block-size: 24px; margin-inline: 4px; background: var(--border); }
+  .dock-sep { inline-size: 1px; block-size: 24px; margin-inline: 4px; background: var(--chip); }
   .dock-btn {
     position: relative; display: inline-grid; place-items: center; min-inline-size: 44px; block-size: 44px; padding: 0 10px;
     color: var(--text); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
@@ -428,14 +434,29 @@
   .dock-btn.auto .pause, .dock-btn.auto[aria-pressed="true"] .play { display: none; }
   .dock-btn.auto[aria-pressed="true"] .pause { display: block; }
   .dock-btn[aria-expanded="true"] { background: var(--panel-2); }
-  /* A small dot on a bar button: Open while waiting for (orange) or connected to (green) an
-     agent over MCP; Settings while Follow my voice is on or a main screen is connected. */
+  /* A small dot on Open while waiting for (orange) or connected to (green) an agent over MCP. */
   .dock-btn[data-dot]::before { content: ""; position: absolute; inset-block-start: 8px; inset-inline-end: 8px; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--panel); }
   .dock-btn[data-dot="waiting"]::before { background: var(--accent); }
-  .settings-btn[data-hint="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
   .clock { font: 500 17px/1 var(--font-mono); font-variant-numeric: tabular-nums; padding-inline: 12px; }
   .clock[data-running="false"] { color: var(--muted); }
   .clock[data-late="true"] { color: var(--accent); }
+  /* Main screen and Follow my voice: a dot when on (green) or opening (grey, blinking); the main
+     screen counts its pages while they open (the badge). */
+  .screen-btn { display: inline-flex; gap: 7px; align-items: center; }
+  .badge { font: 600 12px/1 var(--font-body); background: var(--chip-hover); color: var(--text); border-radius: 999px; padding: 3px 6px; }
+  .badge[hidden] { display: none; }
+  .dock-btn .state-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--ok); display: none; }
+  .dock-btn[data-state="on"] .state-dot { display: block; }
+  .dock-btn[data-state="busy"] .state-dot { display: block; background: var(--muted); animation: blink 1s infinite; }
+  .dock-btn .state-dot, .badge {
+    opacity: 0; transform: scale(.95);
+    transition: opacity var(--t-out-small) var(--ease-out), transform var(--t-out-small) var(--ease-out), display var(--t-out-small) allow-discrete;
+  }
+  .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) {
+    opacity: 1; transform: none;
+    transition: opacity var(--t-in-small) var(--ease-enter), transform var(--t-in-small) var(--ease-enter), display var(--t-in-small) allow-discrete;
+  }
+  @starting-style { .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) { opacity: 0; transform: scale(.95); } }
   @media (hover: hover) and (pointer: fine) {
     .dock-btn:hover { background: var(--panel-2); }
     .dock-btn.auto:hover { background: var(--accent-hover); }
@@ -463,22 +484,35 @@
   .note-row .btn.primary { font-size: 19px; padding: 8px 16px; }
   @media (pointer: coarse) { .note-row .btn { min-block-size: 44px; } } /* 44px targets on phones */
 
-  /* Popovers: Open and Settings, above their bar buttons (anchor positioning;
-     app.js places them by hand where the browser has none). */
+  /* Popovers, raised (no border or ring). Open sits above its bar button (anchor positioning); the
+     others, and Open where the browser has no anchors, are placed by app.js (place): centred over
+     the bar button or the record light, beside the scene rail. */
   .pop {
-    position: fixed; inset: auto; margin: 0 8px 12px; padding: 8px;
-    inline-size: max-content; max-inline-size: calc(100vw - 16px);
-    color: var(--text); background: var(--panel); border: 0; border-radius: 14px;
-    box-shadow: var(--shadow), inset 0 0 0 1px var(--border);
+    position: fixed; inset: auto; margin: 0; padding: 16px;
+    inline-size: min(360px, calc(100vw - 32px)); max-block-size: min(72vh, 640px); overflow: auto; overscroll-behavior: contain;
+    color: var(--text); background: var(--panel); border: 0; border-radius: 12px;
+    box-shadow: var(--lift); font-size: 14px;
   }
+  .pop.wide { inline-size: min(780px, calc(100vw - 32px)); }
+  .pop h4 { margin: 0 0 6px; font: 500 12px/1.4 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
+  .open-pop { margin: 0 8px 12px; padding: 8px; inline-size: max-content; max-inline-size: calc(100vw - 16px); max-block-size: none; border-radius: 14px; min-inline-size: 240px; }
   .open-btn { anchor-name: --open-btn; }
-  .settings-btn { anchor-name: --settings-btn; }
   @supports (position-anchor: --a) {
-    .pop { position-area: top; position-try-fallbacks: top span-right, top span-left, bottom; }
-    .open-pop { position-anchor: --open-btn; }
-    .settings-pop { position-anchor: --settings-btn; }
+    .open-pop { position-anchor: --open-btn; position-area: top; position-try-fallbacks: top span-right, top span-left, bottom; }
   }
-  .open-pop { min-inline-size: 240px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .pop {
+      opacity: 0; transform: translateY(var(--pop-dy, -4px)) scale(.97); transform-origin: top center;
+      transition: opacity var(--t-out) var(--ease-out), transform var(--t-out) var(--ease-out), overlay var(--t-out) allow-discrete, display var(--t-out) allow-discrete;
+    }
+    .pop:popover-open {
+      opacity: 1; transform: none;
+      transition: opacity var(--t-in) var(--ease-enter), transform var(--t-in) var(--ease-enter), overlay var(--t-in) allow-discrete, display var(--t-in) allow-discrete;
+    }
+    @starting-style { .pop:popover-open { opacity: 0; transform: translateY(var(--pop-dy, -4px)) scale(.97); } }
+  }
+  .btn.quiet { background: none; color: var(--muted); padding-inline: 8px; }
+  @media (hover: hover) and (pointer: fine) { .btn.quiet:hover { background: var(--chip); color: var(--text); } }
   .item {
     display: flex; align-items: center; gap: 10px; inline-size: 100%; padding: 10px 12px;
     font: 600 15px/1.25 var(--font-body); color: var(--text); text-align: start;
@@ -488,8 +522,6 @@
   @media (hover: hover) and (pointer: fine) { .item:hover { background: var(--panel-2); } }
   @media (pointer: coarse) { .item { min-block-size: 44px; } } /* Disconnect MCP and the rest: 44px targets on phones */
   .pop-sep { block-size: 1px; margin: 6px 4px; background: var(--border); }
-  .settings-pop { inline-size: 340px; padding: 16px 16px 14px; overscroll-behavior: contain; max-block-size: calc(100vh - 96px); max-block-size: calc(100dvh - 96px - env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
-  /* 96px: the bar (56) with its gap (16) and the popover margin (12), plus 12 above; a short screen scrolls Settings. */
   .setting + .setting { margin-block-start: 16px; }
   .range-field + .range-field { margin-block-start: 8px; }
   .setting legend { padding: 0; margin: 0 0 6px; font-weight: 600; font-size: 14px; }
@@ -554,15 +586,47 @@
      one (a phone on its side) it starts below the light (see .ask-box). */
   :root { --rec-clear: 58px; } /* room the light takes at the top: 10px above it, 40px for it, 8px under it */
   @media (pointer: coarse) { :root { --rec-clear: 62px; } } /* its 44px phone target */
+  @media (hover: none) { :root { --rec-clear: 91px; } } /* without hover the saves line always shows under it: 2px gap, 27px for it */
   /* The same room plus a notch's safe area, registered so the reading line can read it back in px. */
   @property --rec-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
   :root { --rec-room: calc(var(--rec-clear) + env(safe-area-inset-top, 0px)); }
   .rec {
     position: fixed; inset-block-start: calc(10px + env(safe-area-inset-top, 0px)); inset-inline: 0; z-index: 16;
-    display: flex; justify-content: center; gap: 2px; pointer-events: none;
+    display: grid; justify-items: center; gap: 2px; pointer-events: none;
+    /* The star and "Saves to" fly in on hover or focus (exact v10 timings). */
+    --fly-in: 360ms; --fly-grace: 40ms; --fly-out: 180ms; --fly-blur: 4px; --fly-gone: calc(var(--fly-grace) + var(--fly-out));
+    --fly-ease: cubic-bezier(0.16, 1, 0.3, 1); --fly-out-ease: cubic-bezier(0.4, 0, 1, 1);
+    --fly-show: opacity var(--fly-in) var(--fly-ease), translate var(--fly-in) var(--fly-ease), scale var(--fly-in) var(--fly-ease), filter var(--fly-in) var(--fly-ease), visibility 0s;
+    --fly-hide: opacity var(--fly-out) var(--fly-out-ease) var(--fly-grace), translate var(--fly-out) var(--fly-out-ease) var(--fly-grace), scale var(--fly-out) var(--fly-out-ease) var(--fly-grace), filter var(--fly-out) var(--fly-out-ease) var(--fly-grace), visibility 0s var(--fly-gone);
   }
   .rec[hidden], .rec-rail[hidden] { display: none; }
   .rec > * { pointer-events: auto; }
+  .rec-row { display: flex; gap: 4px; align-items: center; }
+  .rec > .rec-row { position: relative; z-index: 1; }
+  /* OBS off: only its dot shows. */
+  .rec[data-off] > :not(.rec-row), .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
+  /* The link to OBS: a dot (grey off, blinking while it connects, green on) that opens OBS's popover. */
+  .obs-dot { position: relative; display: grid; place-items: center; inline-size: 24px; block-size: 40px; padding: 0; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
+  .obs-dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
+  .obs-dot[data-state="busy"]::before { background: var(--muted); animation: blink 1s infinite; }
+  .obs-dot[data-state="on"]::before { background: var(--ok); }
+  @media (pointer: coarse) { .obs-dot { inline-size: 44px; block-size: 44px; } }
+  @media (hover: hover) and (pointer: fine) { .obs-dot:hover { background: var(--panel); } }
+  .saves {
+    position: relative; display: inline-flex; align-items: baseline; gap: 8px; max-inline-size: min(460px, calc(100vw - 32px));
+    padding: 4px 6px; border: 0; border-radius: 6px; background: none; cursor: pointer;
+    font: inherit; font-size: 13px; color: var(--dim);
+    opacity: 0; visibility: hidden; translate: 0 -8px; scale: .97; filter: blur(var(--fly-blur));
+    will-change: translate, filter; transform-origin: calc(50% - 19px) top; transition: var(--fly-hide);
+  }
+  .saves::before { content: ""; position: absolute; inset-inline: 0; inset-block-end: 100%; block-size: 36px; }
+  .rec:is(:hover, :has(:focus-visible)) .saves, body:has(#files-pop:popover-open) .saves { opacity: 1; visibility: visible; translate: none; scale: none; filter: none; transition: var(--fly-show); }
+  .rec:has(:focus-visible) .saves { transition: none; }
+  .saves:hover { background: var(--panel); color: var(--muted); }
+  .saves .lead, .saves .src { white-space: nowrap; flex: none; }
+  .saves .v { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 0; }
+  .saves .src { color: var(--dim); }
+  .saves .src.mine { color: var(--ql); }
   .rec-light {
     display: inline-flex; align-items: center; gap: 9px; block-size: 40px; padding: 0 12px;
     color: var(--dim); background: transparent; border: 0; border-radius: 12px; cursor: pointer;
@@ -575,8 +639,18 @@
   .rec-light:is([data-state="recording"], [data-state="stopping"]) .rec-tag, .rec-light:not([data-state="recording"], [data-state="stopping"]) .rec-time { display: none; }
   .rec-light[data-state="trouble"] { color: var(--muted); }
   .rec-light[data-state="trouble"] .rec-dot { background: var(--dim); }
-  .rec-star { inline-size: 34px; block-size: 40px; padding: 0; color: var(--dim); background: transparent; border: 0; border-radius: 12px; font-size: 15px; line-height: 1; cursor: pointer; }
+  .rec-star {
+    display: grid; place-items: center; inline-size: 34px; block-size: 40px; padding: 0; color: var(--dim); background: transparent; border: 0; border-radius: 12px; font-size: 15px; line-height: 1; cursor: pointer;
+    opacity: 0; visibility: hidden; translate: -8px 0; scale: .97; filter: blur(var(--fly-blur)); transform-origin: left center; will-change: translate, filter;
+    transition: var(--fly-hide), background-color .15s, transform .15s ease-out;
+  }
+  .rec-star[hidden] { display: none; }
   .rec-star[data-best] { color: var(--star); }
+  .rec-star[data-busy] { animation: blink 1s infinite; }
+  .rec:is(:hover, .near, :has(:focus-visible)) .rec-star { opacity: 1; visibility: visible; translate: none; scale: none; filter: none; transition: var(--fly-show), background-color .15s, transform .15s ease-out; }
+  .rec:has(:focus-visible) .rec-star { transition: none; }
+  .rec .rec-star:active { transform: scale(.96); }
+  @media (hover: none) { .saves, .rec-star { opacity: 1; visibility: visible; translate: none; transform: none; scale: none; filter: none; } }
   @media (hover: hover) and (pointer: fine) {
     .rec-light:hover { color: var(--muted); background: var(--panel); }
     .rec-light:not([data-state="stopping"], [data-state="stopping-early"], [data-state="starting"]):hover .rec-dot { opacity: 0.85; } /* the stopping and the starting dot stay dim: red only once OBS records */
@@ -675,7 +749,7 @@
     .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
     .scene-takes { grid-column: 2; justify-content: flex-start; }
   }
-  .obs-pass { display: grid; gap: 6px; margin-block-start: 16px; }
+  .obs-pass { display: grid; gap: 6px; margin-block: 4px 8px; }
   .obs-pass[hidden] { display: none; }
   .obs-pass label { font-weight: 600; font-size: 14px; }
   .obs-pass input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
@@ -690,62 +764,103 @@
   @media (pointer: coarse) { .obs-mark-fix { min-block-size: 44px; } }
   .obs-mark .seg:has(input:disabled) label { cursor: default; color: var(--dim); }
 
-  /* Follow my voice, the main screen and the CamFrame link: big buttons side
-     by side, about as tall as the control bar, icons only (their names, and
-     CamFrame's status, are for screen readers and the hover title). Off: a
-     quiet outline icon. On: an orange, filled icon, so the state does not
-     rest on colour alone. Without the speech API the other two share the row. */
-  .big-toggles { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-  .big-toggle {
-    display: grid; place-items: center; min-block-size: 64px; padding: 6px 8px;
-    color: var(--muted); background: var(--chip); border: 0; border-radius: 14px; cursor: pointer;
+  /* The column's width on its two edges (TOOLS-499 v10): very faint while the pointer is over the
+     words, clear on hover; drag either one, or the arrow keys on it. app.js places them. */
+  .edge {
+    position: fixed; z-index: 5; inset-block-start: calc(var(--line) + 24px); inset-inline-start: 0; block-size: 34vh;
+    inline-size: 20px; margin-inline-start: -10px; padding: 0; border: 0; background: none; cursor: ew-resize;
+    opacity: 0; transition: opacity var(--t-out-small) var(--ease-out); touch-action: none;
   }
-  .big-toggle:is([aria-pressed="true"], [data-on="true"], [data-on="cut"]) { color: var(--accent-bright); }
-  .big-toggle:is([aria-pressed="true"], [data-on="true"]) rect { fill: currentColor; }
-  /* The main screen cut off: an orange dashed screen, no fill (no ring or border). */
-  .screen[data-on="cut"] rect { stroke-dasharray: 3 2.5; stroke-linecap: butt; }
-  @media (hover: hover) and (pointer: fine) {
-    .big-toggle:hover { color: var(--text); background: var(--chip-hover); }
-    .big-toggle:is([aria-pressed="true"], [data-on="true"], [data-on="cut"]):hover { color: var(--accent-bright); }
+  .edge[hidden] { display: none; }
+  .edge::after {
+    content: ""; position: absolute; inset-inline-start: 9px; inset-block: 0; inline-size: 2px; border-radius: 1px;
+    background: color-mix(in oklch, var(--muted) 50%, transparent); transition: background-color .15s;
   }
-  /* CamFrame: looking or reconnecting blinks orange (an outline camera);
-     connected is a filled orange camera with a calm, steady glow; not found
-     is a quiet crossed-out camera with a thin orange ring. Reduced motion:
-     no blinking, a dashed orange ring instead. */
-  .camframe .i-cam-off, .camframe[data-state="lost"] .i-cam { display: none; }
-  .camframe[data-state="lost"] .i-cam-off { display: block; }
-  .big-toggle.camframe:is([data-state="looking"], [data-state="reconnecting"]) rect { fill: none; }
-  .camframe[data-state="on"] .i-cam path { fill: currentColor; }
-  .camframe[data-state="on"] {
-    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--accent) 45%, transparent), 0 0 18px -4px color-mix(in oklch, var(--accent) 60%, transparent);
+  .stage:has(.script:hover) .edge, .edge:hover, .edge.dragging, .edge:focus-visible { transition: opacity var(--t-in-small) var(--ease-out); }
+  .stage:has(.script:hover) .edge { opacity: .4; }
+  .edge:hover, .edge.dragging, .edge:focus-visible { opacity: 1; }
+  .edge:focus-visible { outline: none; }
+  .edge:hover::after, .edge.dragging::after, .edge:focus-visible::after { background: var(--accent); }
+
+  /* Where the takes go (TOOLS-499/500): the path, the folder's name, the takes on disk beside best-takes.md. */
+  .where { display: grid; gap: 10px; margin-block-end: 14px; }
+  .path { font: 13px/1.5 var(--font-mono); color: var(--muted); background: var(--bg); border-radius: 8px; padding: 8px 10px; overflow-wrap: anywhere; }
+  .path b { color: var(--text); font-weight: 500; }
+  .name-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .name-row label { font-size: 13px; color: var(--dim); }
+  .name-row input { flex: 1 1 220px; min-inline-size: 0; font: 14px var(--font-mono); color: var(--text); background: var(--bg); border: 0; border-radius: 8px; padding: 8px 10px; }
+  .src-tag { font-size: 13px; color: var(--dim); }
+  .src-tag.mine { color: var(--ql); }
+  .cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 14px; }
+  .files { background: var(--bg); border-radius: 8px; padding: 8px; font: 13px/1.5 var(--font-mono); max-block-size: 340px; overflow: auto; }
+  .files .dir { color: var(--dim); padding: 6px 6px 2px; }
+  .files .dir.cur { color: var(--muted); }
+  .files .f {
+    display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: 1px 4px 1px 10px;
+    border-radius: 6px; color: var(--muted); transition: background-color .3s var(--ease-out);
   }
-  .camframe[data-state="on"] svg { filter: drop-shadow(0 0 5px color-mix(in oklch, var(--accent) 55%, transparent)); }
-  .big-toggle.camframe[data-state="lost"] { color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--accent); }
-  @media (prefers-reduced-motion: no-preference) {
-    .camframe:is([data-state="looking"], [data-state="reconnecting"]) svg { animation: blink 1.2s steps(1, end) infinite; }
+  .files .f .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .files .f .st { font-size: 12px; color: var(--dim); white-space: nowrap; }
+  .files .f.best { color: var(--star); }
+  .files .f.best .nm b { font-weight: 500; }
+  .files .f.flash { background: var(--star-wash); transition: background-color var(--t-in) var(--ease-enter); }
+  .files .f.busy { color: var(--dim); }
+  .files .f.busy .st { color: var(--muted); }
+  .files .f.md-file { grid-template-columns: 1fr; padding-inline-start: 38px; color: var(--text); }
+  .files .star {
+    inline-size: 28px; block-size: 28px; border: 0; background: none; border-radius: 6px; color: var(--dim);
+    font-size: 15px; line-height: 1; display: grid; place-items: center; padding: 0; cursor: pointer;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .camframe:is([data-state="looking"], [data-state="reconnecting"]) { outline: 2px dashed var(--accent); outline-offset: -6px; }
-    .camframe:is([data-state="looking"], [data-state="reconnecting"]):focus-visible { outline-style: solid; outline-offset: 2px; }
-  }
-  /* OBS: connecting blinks (reduced motion: steady and faint); connected is a filled orange record
-     icon with a soft glow, red while OBS records; not found or a password trouble is a quiet
-     crossed-out icon. No ring (Lex: no borders on new pieces). */
-  .obs .i-obs-off, .obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) .i-obs { display: none; }
-  .obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) .i-obs-off { display: block; }
-  .big-toggle.obs:is([data-state="lost"], [data-state="password"], [data-state="wrong"]) { color: var(--muted); }
-  .obs .i-obs .core { fill: none; }
-  .obs[data-state="on"] .i-obs .core { fill: currentColor; }
-  .obs[data-state="on"] svg { filter: drop-shadow(0 0 5px color-mix(in oklch, var(--accent) 55%, transparent)); }
-  .big-toggle.obs[data-recording="true"] { color: var(--rec); }
-  .obs[data-recording="true"] svg { filter: drop-shadow(0 0 5px color-mix(in oklch, var(--rec) 60%, transparent)); }
-  @media (prefers-reduced-motion: no-preference) {
-    .obs:is([data-state="connecting"], [data-state="reconnecting"]) svg { animation: blink 1.2s steps(1, end) infinite; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .obs:is([data-state="connecting"], [data-state="reconnecting"]) svg { opacity: 0.6; }
-  }
+  @media (hover: hover) and (pointer: fine) { .files .star:hover { background: var(--chip); color: var(--star); } }
+  .files .star[aria-pressed="true"] { color: var(--star); }
+  .files .star:disabled { opacity: .4; cursor: default; background: none; }
+  .md { margin: 0; background: var(--bg); border-radius: 8px; padding: 10px 12px; font: 13px/1.6 var(--font-mono); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; max-block-size: 340px; overflow: auto; }
+  .md .h { color: var(--text); }
+  .md .ln { display: block; border-radius: 4px; transition: background-color .3s var(--ease-out); }
+  .md .ln.flash { background: var(--star-wash); color: var(--text); transition: background-color var(--t-in) var(--ease-enter); }
+  /* A new take enters the list once. */
+  @keyframes take-in { from { opacity: 0; transform: scale(.95); } }
+  .files .f.new { animation: take-in var(--t-in) var(--ease-enter); }
+
+  /* Reading look: the sliders, then layout and show side by side. */
+  .look { display: grid; gap: 8px; }
+  .seg-row { display: grid; gap: 4px; padding-block-start: 4px; }
+  .seg-row > span { font-size: 13px; color: var(--muted); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  /* Rows in the main screen, voice and OBS pop-ups: a dot, a name and its state, an action. */
+  .pop .rows { display: grid; gap: 2px; }
+  .pop .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 4px; border-radius: 8px; }
+  .pop .dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--dim); margin-block-start: 1px; }
+  .pop .row.ok .dot { background: var(--ok); }
+  .pop .row.busy .dot { background: var(--muted); animation: blink 1s infinite; }
+  .pop .row b { display: block; font-weight: 600; font-size: 14px; }
+  .pop .row .s { display: block; font-size: 13px; color: var(--dim); }
+  .pop .row.ok .s { color: var(--muted); }
+  .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
+  .pop p { margin: 0 0 12px; color: var(--muted); }
+  .pop .note { margin: 12px 0 0; font-size: 13px; color: var(--dim); }
+  .pop .actions { display: flex; gap: 8px; justify-content: flex-end; margin-block-start: 12px; }
   @keyframes blink { 50% { opacity: 0.25; } }
+
+  @media (max-width: 1000px) { .edge { display: none; } }
+  @media (max-width: 640px) {
+    .cols { grid-template-columns: minmax(0, 1fr); }
+    .saves .lead { display: none; }
+  }
+  /* Reduced motion: the star and the saves line keep a plain fade (no travel, scale or blur), with the
+     same grace and quick fade out; nothing else moves. */
+  @media (prefers-reduced-motion: reduce) {
+    .rec .rec-star, .rec .saves {
+      translate: none !important; transform: none !important; scale: none !important; filter: none !important;
+      transition: opacity var(--fly-out) ease-out var(--fly-grace), visibility 0s var(--fly-gone) !important;
+    }
+    .rec:is(:hover, .near, :has(:focus-visible)) .rec-star,
+    .rec:is(:hover, :has(:focus-visible)) .saves, body:has(#files-pop:popover-open) .saves { transition: opacity var(--fly-in) ease-out, visibility 0s !important; }
+    .rec:has(:focus-visible) .saves, .rec:has(.rec-star:focus-visible) .rec-star { transition: none !important; }
+    .edge, .files .f, .md .ln, .badge, .dock-btn .state-dot { transition: none; }
+    .files .f.new, .pop .row.busy .dot, .rec-star[data-busy], .dock-btn[data-state="busy"] .state-dot { animation: none; }
+  }
 
   @media (max-width: 760px) {
     .script { --step-room: 5vw; }
@@ -796,10 +911,18 @@
     <div class="line-handle" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Reading line" aria-valuemin="8" aria-valuemax="75" aria-valuenow="34" aria-valuetext="34% from the top"></div>
   </div>
   <main class="script" aria-label="Script"></main>
+  <!-- The column's width, dragged at either edge (app.js placeEdges); hidden on smaller screens. -->
+  <button class="edge" id="edge-l" type="button" aria-label="Drag to change the text width"></button>
+  <button class="edge" id="edge-r" type="button" aria-label="Drag to change the text width"></button>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
-  <div class="rec" role="group" aria-label="Record light" hidden>
-    <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>
-    <button class="rec-star" type="button" data-action="rec-star" hidden><span aria-hidden="true">☆</span></button>
+  <!-- With OBS off only its dot shows (data-off): the record light, the star and where takes save come with OBS. -->
+  <div class="rec" id="rec" role="group" aria-label="Record light" data-off>
+    <div class="rec-row">
+      <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>
+      <button class="rec-star" type="button" data-action="rec-star" hidden><span aria-hidden="true">☆</span></button>
+      <button class="obs-dot" type="button" popovertarget="obs-pop" data-state="off" aria-label="OBS link: off"></button>
+    </div>
+    <button class="saves" id="saves-btn" type="button" popovertarget="files-pop"><span class="lead">Saves to</span><span class="v mono" id="saves-v"></span><span class="src" id="saves-src">· from your agent</span></button>
   </div>
   <nav class="rec-rail" aria-label="Scenes" tabindex="-1" hidden></nav>
   <button class="ask-pill" type="button" data-kind="question" hidden><span class="ask-pill-mark" aria-hidden="true"></span><span class="ask-pill-name"></span><span class="ask-more"></span></button>
@@ -821,11 +944,6 @@
 
 <div class="dock-wrap">
   <p class="note-row alert" role="alert" hidden><span class="alert-text"></span><button class="btn" type="button" data-action="dismiss">OK</button></p>
-  <p class="note-row voice-notice" hidden>
-    <span>Follow my voice sends your voice to your browser's speech service (in Chrome, that is Google) to turn it into words. Your script stays on this device.</span>
-    <button class="btn primary" type="button" data-action="voice-ok">Turn on</button>
-    <button class="btn" type="button" data-action="voice-cancel">Not now</button>
-  </p>
   <p class="note-row screen-hint" role="status" hidden>
     <span class="hint-text"></span>
     <button class="btn primary" type="button" data-action="connect">Connect main screen</button>
@@ -854,8 +972,17 @@
     <span class="dock-sep" aria-hidden="true"></span>
     <button class="dock-btn clock" type="button" data-running="false" data-tip="Start the show clock"><span class="sr-only clock-label">Start the show clock, </span><span class="clock-time">00:00</span></button>
     <span class="dock-sep" aria-hidden="true"></span>
-    <button class="dock-btn settings-btn" type="button" popovertarget="settings" aria-label="Settings" data-tip="Settings">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <button class="dock-btn look-btn" id="look-btn" type="button" popovertarget="look-pop" aria-label="Reading look" data-tip="Reading look">
+      <svg width="24" height="22" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 19 8 5l6 14M4.5 14h7"/><path d="M16.5 19l4-9 4 9M17.8 16h5.4"/></svg>
+    </button>
+    <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+      <span class="badge" id="screen-badge" aria-hidden="true" hidden></span>
+      <span class="state-dot" aria-hidden="true"></span>
+    </button>
+    <button class="dock-btn voice-btn" id="voice-btn" type="button" data-state="off" aria-label="Follow my voice: off" data-tip="Follow my voice" hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+      <span class="state-dot" aria-hidden="true"></span>
     </button>
   </nav>
 </div>
@@ -871,7 +998,40 @@
   <button class="item" type="button" data-action="start"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg>Back to the start</button>
 </div>
 
-<div class="pop settings-pop" id="settings" popover aria-label="Settings">
+<!-- Where takes save, every take of this video and best-takes.md (TOOLS-499, TOOLS-500). -->
+<div class="pop wide files-pop" id="files-pop" popover aria-label="Where takes save">
+  <div class="where">
+    <div class="path mono" id="fp-path"></div>
+    <div class="name-row">
+      <label for="folder-name">Video folder</label>
+      <input id="folder-name" type="text" spellcheck="false" autocomplete="off">
+      <span class="src-tag" id="name-src">Sent by your agent</span>
+      <button class="btn quiet" id="name-reset" type="button" hidden>Use your agent's name</button>
+    </div>
+  </div>
+  <div class="cols">
+    <div>
+      <h4>Folder</h4>
+      <div class="files" id="files"></div>
+    </div>
+    <div>
+      <h4>best-takes.md</h4>
+      <pre class="md" id="md"></pre>
+    </div>
+  </div>
+  <fieldset class="setting obs-mark" hidden>
+    <legend>Best take’s files</legend>
+    <div class="seg">
+      <label><input type="radio" name="best-mark" value="off" checked>Plain name</label>
+      <label><input type="radio" name="best-mark" value="on">0- in front</label>
+    </div>
+    <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
+    <button class="btn obs-mark-fix" type="button" hidden></button>
+  </fieldset>
+</div>
+
+<div class="pop look-pop" id="look-pop" popover aria-label="Reading look">
+ <div class="look">
   <div class="range-field setting size-field">
     <label for="size">Text size</label>
     <input class="size" id="size" type="range" min="20" max="110" step="2" value="52">
@@ -881,16 +1041,6 @@
     <label for="speed">Scroll speed</label>
     <input class="speed" id="speed" type="range" min="10" max="300" step="10" value="40">
     <label class="range-value"><input class="speed-val" type="number" min="1" max="999" inputmode="numeric" value="40" aria-label="Scroll speed in pixels per second"></label>
-  </div>
-  <div class="range-field setting line-height-field">
-    <label for="line-height">Line height</label>
-    <input class="line-height" id="line-height" type="range" min="110" max="200" step="5" value="165">
-    <label class="range-value"><input class="line-height-val" type="number" min="110" max="200" inputmode="numeric" value="165" aria-label="Line height in percent of the text size"><span aria-hidden="true">%</span></label>
-  </div>
-  <div class="range-field setting para-space-field">
-    <label for="para-space">Paragraph spacing</label>
-    <input class="para-space" id="para-space" type="range" min="0" max="200" step="5" value="200">
-    <label class="range-value"><input class="para-space-val" type="number" min="0" max="200" inputmode="numeric" value="200" aria-label="Paragraph spacing in percent of the text size"><span aria-hidden="true">%</span></label>
   </div>
   <div class="setting width-row">
     <!-- The slider's value is set at start-up from the saved width (app.js showWidth); 70 is only a placeholder. -->
@@ -905,47 +1055,62 @@
       <button type="button" data-width-step="full" aria-pressed="false">Full</button>
     </div>
   </div>
-  <fieldset class="setting layout">
-    <legend>Layout</legend>
-    <div class="seg">
-      <label><input type="radio" name="layout" value="lines">Lines</label>
-      <label><input type="radio" name="layout" value="paragraphs">Paragraphs</label>
+  <div class="range-field setting line-height-field">
+    <label for="line-height">Line height</label>
+    <input class="line-height" id="line-height" type="range" min="110" max="200" step="5" value="165">
+    <label class="range-value"><input class="line-height-val" type="number" min="110" max="200" inputmode="numeric" value="165" aria-label="Line height in percent of the text size"><span aria-hidden="true">%</span></label>
+  </div>
+  <div class="range-field setting para-space-field">
+    <label for="para-space">Paragraph spacing</label>
+    <input class="para-space" id="para-space" type="range" min="0" max="200" step="5" value="200">
+    <label class="range-value"><input class="para-space-val" type="number" min="0" max="200" inputmode="numeric" value="200" aria-label="Paragraph spacing in percent of the text size"><span aria-hidden="true">%</span></label>
+  </div>
+  <div class="two">
+    <div class="seg-row setting layout" role="radiogroup" aria-labelledby="layout-l">
+      <span id="layout-l">Layout</span>
+      <div class="seg">
+        <label><input type="radio" name="layout" value="lines">Lines</label>
+        <label><input type="radio" name="layout" value="paragraphs">Paragraphs</label>
+      </div>
     </div>
-  </fieldset>
-  <fieldset class="setting show">
-    <legend>Show</legend>
-    <div class="seg">
-      <label><input type="radio" name="show" value="all" checked>Everything</label>
-      <label><input type="radio" name="show" value="text">Text only</label>
+    <div class="seg-row setting show" role="radiogroup" aria-labelledby="show-l">
+      <span id="show-l">Show</span>
+      <div class="seg">
+        <label><input type="radio" name="show" value="all" checked>Everything</label>
+        <label><input type="radio" name="show" value="text">Text only</label>
+      </div>
     </div>
-  </fieldset>
-  <div class="pop-sep" role="separator"></div>
-  <div class="big-toggles">
-    <button class="big-toggle voice" type="button" aria-pressed="false" aria-label="Follow my voice" title="Follow my voice" hidden>
-      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-    </button>
-    <button class="big-toggle screen" type="button" data-action="connect" data-on="false" aria-label="Connect main screen" title="Connect main screen">
-      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-    </button>
-    <button class="big-toggle camframe" type="button" aria-pressed="false" data-state="off" aria-label="CamFrame link: off" title="CamFrame link: off">
-      <svg class="i-cam" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="m15.5 10.5 6-3.5v10l-6-3.5z"/></svg>
-      <svg class="i-cam-off" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 6h3a2 2 0 0 1 2 2v2.5l6-3.5v10M15.5 15.5V16a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2"/><path d="m2 2 20 20"/></svg>
-    </button>
-    <button class="big-toggle obs" type="button" aria-pressed="false" data-state="off" aria-label="OBS link: off" title="OBS link: off">
-      <svg class="i-obs" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle class="core" cx="12" cy="12" r="4"/></svg>
-      <svg class="i-obs-off" width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5.6 5.6A9 9 0 0 0 18.4 18.4M8 3.9A9 9 0 0 1 20.1 16"/><path d="m2 2 20 20"/></svg>
-    </button>
+  </div>
+ </div>
+</div>
+
+<!-- The main screen; the script's pages open by themselves once it is on (prepRun in app.js). -->
+<div class="pop screen-pop" id="screen-pop" popover aria-label="Main screen">
+  <div class="rows">
+    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
+  </div>
+  <div class="group">
+    <h4>Pages for this script</h4>
+    <div class="rows" id="page-rows"></div>
+  </div>
+  <p class="note">Helper and pop-up permission are set up in the Producer.</p>
+</div>
+
+<!-- Follow my voice: asked the first time only. -->
+<div class="pop voice-pop" id="voice-pop" popover aria-label="Follow my voice">
+  <p>Follow my voice sends your voice to your browser's speech service (in Chrome, that is Google) to turn it into words. Your script stays on this device.</p>
+  <div class="actions"><button class="btn" id="voice-no" type="button">Not now</button><button class="btn primary" id="voice-yes" type="button">Turn on</button></div>
+</div>
+
+<!-- The links to OBS and CamFrame, by the record light. -->
+<div class="pop obs-pop" id="obs-pop" popover aria-label="OBS and CamFrame">
+  <div class="rows">
+    <div class="row obs-row"><span class="dot"></span><span><b>OBS</b><span class="s obs-s">Off</span></span><button class="btn switch obs" type="button" aria-pressed="false" data-state="off" aria-label="OBS link: off">Turn on</button></div>
   </div>
   <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false" placeholder="Only if OBS asks for one"></div>
-  <fieldset class="setting obs-mark" hidden>
-    <legend>Best take’s files</legend>
-    <div class="seg">
-      <label><input type="radio" name="best-mark" value="off" checked>Plain name</label>
-      <label><input type="radio" name="best-mark" value="on">0- in front</label>
-    </div>
-    <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
-    <button class="btn obs-mark-fix" type="button" hidden></button>
-  </fieldset>
+  <div class="rows">
+    <div class="row camframe-row"><span class="dot"></span><span><b>CamFrame</b><span class="s camframe-s">Off</span></span><button class="btn switch camframe" type="button" aria-pressed="false" data-state="off" aria-label="CamFrame link: off">Turn on</button></div>
+  </div>
 </div>
 
 <dialog class="dialog paste-dialog" aria-labelledby="paste-title">

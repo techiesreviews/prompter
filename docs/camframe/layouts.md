@@ -29,8 +29,8 @@ itself, and the paste window's Camera cues list says where they stand.
   hand there would drop its oldest). It never sends `replace` or `apply`, saving sends no cue (cue lines
   still send theirs), and never calls `/camframe/small-size`.
 - Room: CamFrame keeps at most `sceneLimit` (6) Scenes, shared with Lex's own. When the missing layouts do
-  not all fit, none is saved. To try again later (a slot freed, a Scene deleted), turn the camera button in
-  Settings off and on: that starts a new link session. A layout deleted in CamFrame later is not saved again
+  not all fit, none is saved. To try again later (a slot freed, a Scene deleted), turn CamFrame off and on in
+  the OBS popover (the dot by the record light): that starts a new link session. A layout deleted in CamFrame later is not saved again
   until then.
 - A Scene with a layout's name that holds something else (a snapshot Scene, another size or place) is left
   alone: there is no Replace. The cue then uses what CamFrame holds. A hand resize in CamFrame changes its
@@ -77,9 +77,9 @@ the real camera, if CamFrame holds the Scenes the cues name (an older CamFrame, 
 of Lex's own may not). With no main screen connected the links show the "would open on your main screen" hint;
 without CamFrame the cue lines are reminders.
 
-1. Open the Prompter, press "Try the demo", and for the pages connect a main screen in Settings first.
+1. Open the Prompter, press "Try the demo", and for the pages open the main screen first (the Main screen button in the control bar).
    Scroll from section 2 on (or press play).
-2. For the real camera: open CamFrame (Prompter link on) and turn on the camera button in Settings first; the
+2. For the real camera: open CamFrame (Prompter link on) and turn on CamFrame by the record light first; the
    two layouts are then saved in its Scenes by themselves when there is room for them and no Scene of your own
    has those names (Open > Paste a script shows a line saying so, or why not).
 

@@ -85,7 +85,7 @@ The line across the screen where the words are read; it can be dragged to camera
 _Avoid_: cursor, marker, focus line
 
 **Control bar**:
-The floating bar at the bottom: Open, previous, play, next, clock and Settings.
+The floating bar at the bottom: Open, previous, play, next, clock, Look, Main screen and Follow my voice.
 _Avoid_: toolbar, dock
 
 **Auto-scroll**:
@@ -100,8 +100,18 @@ _Avoid_: snap mode, step scroll
 The timer in the control bar.
 _Avoid_: stopwatch
 
-**Settings**:
-The popover for text size, scroll speed, width, line height, paragraph spacing, layout, Show and the four big buttons.
+**Look**:
+The control bar's popover for text size, scroll speed, width, line height, paragraph spacing, layout and Show.
+_Avoid_: Settings
+
+**Main screen popover**:
+Opens from the control bar's Main screen button: opens or closes the main screen, and lists the script's pages and where each one is.
+
+**OBS popover**:
+Opens from the dot by the record light: the OBS link, its password and the CamFrame link.
+
+**Files popover**:
+Opens from the saves line under the record light: the project folder, each scene's takes with their star, and best-takes.md.
 
 **Width**:
 How wide the script column is, from 20 to 100 % of the window, with the steps **Narrow**, **Medium** and **Full**.

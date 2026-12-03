@@ -23,8 +23,8 @@ read your pages, send anything anywhere, or keep anything after you close the br
 6. Click **Load unpacked** and pick the inner `prompter-helper` folder (the one with `manifest.json`
    in it).
 7. "Techies Prompter helper" now shows in the list. Go back to the Prompter tab and reload it (F5).
-8. Open **Settings** and point at **Connect main screen**: its tip now says **Through the browser
-   helper**.
+8. Press **Main screen** in the control bar, then **Open**. Once the main screen is open, the same
+   button says **Open again** (without the helper it says **Close**).
 
 If the browser later asks whether to keep developer mode extensions, choose to keep them.
 
