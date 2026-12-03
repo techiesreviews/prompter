@@ -72,7 +72,7 @@ Each line reads: **the word on screen or in speech** — what it means. *Not:* w
 
 **Paste a script** — the dialog where a script is pasted, with the **Camera cues** list to insert one. `code:` `.paste-dialog`.
 
-**pre-open** — on Connect main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page. A link picked by hand meanwhile stops it (the main screen keeps that link; the rest open on the next Connect). No dialog; the status line reads the progress. *Not:* Before recording (the old dialog; its list is on the Producer now). `code:` `connectAndPreopen`, `pagesToOpen`.
+**pre-open** — on Connect main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page. A link picked by hand meanwhile stops it (the main screen keeps that link; the next Connect starts it again and ends on the reading line's page). Nothing pre-opens while OBS records. No dialog; the status line reads the progress. *Not:* Before recording (the old dialog; its list is on the Producer now). `code:` `connectAndPreopen`, `pagesToOpen`.
 
 ## Following and the main screen
 

@@ -136,7 +136,7 @@ let cueArmed = false;
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
 // The OBS link (obsLink in src/obs.mjs): off unless turned on in Settings. The record light starts and
 // stops a take in OBS, named after the scene at the reading line. The password stays on this device.
-const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
@@ -2185,10 +2185,13 @@ function prepState(page) {
   return said || "wait";
 }
 // Connect (Settings' Main screen button, the cut-off note's button): the pages still to open go first.
+// While OBS records (or a take is starting) the main screen may be on the recording, so no page pre-opens.
+const takeRuns = () => obs.state === "on" && Boolean(obs.recording || obs.starting);
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
+  if (takeRuns()) { connect(); setStatus("Pages not opened while recording."); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
-  // A page that didn’t open is not open again, so this run tries it once more (and only once).
+  // A page that didn’t open is not marked opened, so this run tries it once more (and only once).
   for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
   const of = pagesHere().filter((p) => prepState(p) === "wait").length;
   if (!of) { connect(); return; }
@@ -2230,7 +2233,8 @@ function endPrep(back = true) {
   if (back && scripts.current(script) && connected() && !placing) {
     const at = script.anchor;
     const link = at && script.sections[at.s]?.links[at.l];
-    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, false); // as by itself: not sent again when the last page was it // the helper's tabs cannot be cut off
+    // As by itself: not sent again when the last page was it. The helper's tabs cannot be cut off.
+    if (link && (helper.linked || !cutsLink(link))) showLink(at.s, at.l, false);
     else screenWaits();
   }
 }
@@ -3103,7 +3107,7 @@ for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
     // They scroll themselves, never the script; a wheel turn with no button down there still lets go of
     // a scrollbar the page never heard released.
-    if (e.target.closest?.(".ask-text, .settings-pop")) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
+    if (e.target.closest?.(".ask-text, .settings-pop, .rec-rail")) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
@@ -3114,7 +3118,7 @@ for (const type of ["wheel", "touchmove"]) {
 // a dialog, a popover under the pointer and the reading line being dragged keep the browser's own wheel.
 window.addEventListener("wheel", (e) => {
   if (e.ctrlKey || e.shiftKey || isEmpty() || lineDrag || document.querySelector("dialog[open]")) return;
-  if (e.target.closest?.(".ask-text, .settings-pop, dialog, :popover-open")) return;
+  if (e.target.closest?.(".ask-text, .settings-pop, .rec-rail, dialog, :popover-open")) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   e.preventDefault();
   const lineH = snapLineH();
@@ -3308,14 +3312,14 @@ document.addEventListener("keydown", (e) => {
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
   // Up and down glide a line onto the reading line (snap to the line); in a box that scrolls itself they scroll it.
-  else if ((k === "ArrowDown" || k === "ArrowUp") && !e.target.closest(".ask-text, .settings-pop")) {
+  else if ((k === "ArrowDown" || k === "ArrowUp") && !e.target.closest(".ask-text, .settings-pop, .rec-rail")) {
     e.preventDefault();
     handScroll();
     snapDisarm();
     snap.step(k === "ArrowDown" ? 1 : -1);
   }
   // Home and End: the browser jumps (the reader takes over from the voice) and the page settles on a line.
-  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!e.target.closest(".ask-text, .settings-pop")) snapArm(); }
+  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!e.target.closest(".ask-text, .settings-pop, .rec-rail")) snapArm(); }
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));

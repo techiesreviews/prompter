@@ -26,7 +26,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/record-light.mjs"), ["record-light"]);
   assert.deepEqual(reached("test/browser/best-mark.mjs"), ["best-mark"]);
   assert.deepEqual(reached("src/open-script.mjs"), ["page"]);
-  assert.deepEqual(reached("src/snap.mjs"), ["hand-scroll", "page", "paragraphs"], "snap to the line moves the page for every scroll by hand");
+  assert.deepEqual(reached("src/snap.mjs"), ["hand-scroll", "page", "paragraphs", "record-light"], "snap to the line moves the page for every scroll by hand, and the record light's rail keeps its own wheel");
   assert.deepEqual(reached("fonts/inter-latin.woff2"), ["hand-scroll", "page", "paragraphs", "reading-wrap", "record-light"]);
   assert.deepEqual(reached("scripts/build.mjs"), ["best-mark", "hand-scroll", "helper", "page", "paragraphs", "reading-wrap", "record-light"]);
   assert.deepEqual(reached("wrangler.jsonc"), ["page", "record-light"], "the record light suite runs the Worker for the cue box");

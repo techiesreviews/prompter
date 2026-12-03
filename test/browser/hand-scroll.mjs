@@ -808,6 +808,81 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // TOOLS-491 step 5 (Lex, 2026-12-03: "make that the default"): snap to the line. A wheel click or an arrow
+  // press glides one line onto the reading line, a flick several, and each line lands in the same place.
+  // Sideways (Shift) wheel turns and a wheel over Settings keep the browser's own scroll.
+  {
+    const { context, page } = await start();
+    try {
+      // How far the line at the reading line sits from it (px): the same for every line a glide lands on.
+      const gap = () => page.evaluate(() => {
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4).getBoundingClientRect().top - y;
+      });
+      const step = async (how, lines, why) => {
+        const from = index(await atLine(page));
+        const g = await gap();
+        await how();
+        await settle(page);
+        assert.equal(index(await atLine(page)), from + lines, `${why}: ${lines} line(s) on`);
+        const now = await gap();
+        assert.ok(Math.abs(now - g) <= 2, `${why}: lands on the line as the one before did (${g.toFixed(1)} → ${now.toFixed(1)} px)`);
+      };
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      await step(() => page.mouse.wheel(0, 100), 1, "one wheel click");
+      await step(() => page.keyboard.press("ArrowDown"), 1, "Arrow Down");
+      await step(() => page.keyboard.press("ArrowUp"), -1, "Arrow Up");
+      await step(() => page.mouse.wheel(0, -100), -1, "one wheel click up");
+      await step(async () => { await page.mouse.wheel(0, 100); await page.waitForTimeout(130); await page.mouse.wheel(0, 100); }, 2, "two calm wheel clicks");
+      // A flick: many quick small signs move several lines and still land on one.
+      const flickFrom = index(await atLine(page));
+      const flickGap = await gap();
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 60); await page.waitForTimeout(16); }
+      await settle(page);
+      assert.ok(index(await atLine(page)) - flickFrom >= 3, `a flick moves several lines (${flickFrom} → ${index(await atLine(page))})`);
+      assert.ok(Math.abs(await gap() - flickGap) <= 2, "a flick still lands on a line");
+      // Shift turns the wheel sideways: nothing scrolls up or down.
+      const y = await page.evaluate(() => scrollY);
+      await page.keyboard.down("Shift");
+      await page.mouse.wheel(0, 100);
+      await page.keyboard.up("Shift");
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => scrollY), y, "a Shift wheel turn leaves the script where it is");
+      // Over Settings the wheel scrolls Settings, never the script.
+      await page.locator(".dock .settings-btn").click();
+      await page.locator("#settings:popover-open").waitFor();
+      const box = await page.locator("#settings").boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => scrollY), y, "a wheel turn over Settings leaves the script where it is");
+      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift and a wheel over Settings leave the script alone");
+    } finally { await context.close(); }
+  }
+
+  // Snap to the line with reduced motion: the same one line, as an instant jump; Follow my voice goes on from there.
+  {
+    const { context, page } = await start({ reducedMotion: "reduce" });
+    try {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      const from = index(await atLine(page));
+      const y0 = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, 100);
+      const y1 = await page.evaluate(() => scrollY);
+      assert.notEqual(y1, y0, "the wheel click jumps at once");
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), y1, "nothing glides after the jump");
+      assert.equal(index(await atLine(page)), from + 1, "the jump is one line");
+      await goesOnFromHere(page, LINES[from + 1], "reduced motion, a wheel click");
+      ok("Snap to the line with reduced motion: a wheel click jumps one line at once, and Follow my voice goes on from that line");
+    } finally { await context.close(); }
+  }
+
   // TOOLS-493 (Lex, 2026-11-27: "It also sometimes jumps to different sections"): two sections share a phrase.
   // Three words of it are not enough to jump into the other section while reading; four in a row are.
   {
