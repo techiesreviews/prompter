@@ -2156,7 +2156,7 @@ function setObsAddress(text) {
     obsAddressBox.removeAttribute("aria-describedby");
   }
   obsAddressHint.hidden = !bad;
-  // Focus has left the box by now (this runs on change), so the status line reads the reason out.
+  // Usually focus has left the box by now (Tab or a click away), so the status line reads the reason out.
   if (bad) { setStatus("OBS address not used: type an address like 192.168.1.20:4455."); return; }
   if (typed === (store.get(STORED.obsAddress) || "")) return;
   if (typed) store.set(STORED.obsAddress, typed); else store.del(STORED.obsAddress);
