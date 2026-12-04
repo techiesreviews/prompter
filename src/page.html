@@ -614,8 +614,8 @@
   .rec > * { pointer-events: auto; }
   .rec-row { display: flex; gap: 4px; align-items: center; }
   .rec > .rec-row { position: relative; z-index: 1; }
-  /* OBS off: only its dot shows. */
-  .rec[data-off] > :not(.rec-row), .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
+  /* OBS off: only its dot shows; while CamFrame is on, Saves to still comes under it, as CamFrame's switch is in the files popover (TOOLS-541). */
+  .rec[data-off] > :not(.rec-row, .saves), .rec[data-off]:not([data-camframe]) > .saves, .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
   /* The link to OBS: a dot (grey off, blinking while it connects, green on) that opens OBS's popover. */
   .obs-dot { position: relative; display: grid; place-items: center; inline-size: 24px; block-size: 40px; padding: 0; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
   .obs-dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
@@ -946,7 +946,8 @@
   <div class="edge" id="edge-l" role="slider" tabindex="0" aria-label="Text width, left edge" aria-valuemin="20" aria-valuemax="100"></div>
   <div class="edge" id="edge-r" role="slider" tabindex="0" aria-label="Text width, right edge" aria-valuemin="20" aria-valuemax="100"></div>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
-  <!-- With OBS off only its dot shows (data-off): the record light, the star and where takes save come with OBS. -->
+  <!-- With OBS off only its dot shows (data-off): the record light, the star and where takes save come with OBS.
+       While CamFrame is on (data-camframe), where takes save still comes, as it opens CamFrame's switch (TOOLS-541). -->
   <div class="rec" id="rec" role="group" aria-label="Record light" data-off>
     <div class="rec-row">
       <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>

@@ -404,7 +404,7 @@ export async function run({ browser, base, mode, dist, out }) {
   };
   // Each control has its own home in the v10 bar (TOOLS-499): Follow my voice is a bar button, the main
   // screen's switch sits in its popover, OBS's in the popover by the record light, CamFrame's in the files
-  // popover under Saves to (TOOLS-541; it shows with OBS on), the reading look (sliders, width steps,
+  // popover under Saves to (TOOLS-541; it shows with OBS on, or with CamFrame on), the reading look (sliders, width steps,
   // layout, Show) in Look's. openPop opens one; viaPop presses a control there, then closes the popover
   // as a click outside would.
   const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#files-pop" };
@@ -1321,6 +1321,45 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
   ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
+
+  // CamFrame on with OBS off (TOOLS-541, Lex: keep the switch visible): the Saves to line still comes
+  // under OBS's dot while CamFrame is on, so CamFrame's switch in the files popover can turn it off.
+  // Once it is off, OBS off shows only the dot again.
+  const cfCtx = await browser.newContext(DESKTOP);
+  await cfCtx.addInitScript(NO_SPEECH);
+  await cfCtx.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
+  const cf = await cfCtx.newPage();
+  cf.on("pageerror", (e) => errors.push(`CamFrame on, OBS off pageerror: ${e.message}`));
+  cf.on("console", (m) => {
+    // No CamFrame runs here, so its address refuses the connection: expected while it looks. And as in watch:
+    // a static server has no Worker, so Wait for MCP's token request gets a 404 there.
+    if (mode === "static" && m.location()?.url?.includes("/api/")) return;
+    if (m.type() === "error" && !/ERR_CONNECTION_REFUSED/.test(m.text())) errors.push(`CamFrame on, OBS off console: ${m.text()} (${m.location()?.url})`);
+  });
+  await cf.goto(`${base}/#demo`);
+  await cf.locator(".section").first().waitFor();
+  assert.equal(await cf.locator(".rec-light").isVisible(), false, "OBS off: no record light");
+  await (await dock(cf, ".open-btn")).click();
+  await cf.locator('#open-menu [data-action="paste"]').click();
+  await cf.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, use Saves to, under the dot at the top.", "OBS off: the line names a way to the switch that can be seen");
+  await cf.keyboard.press("Escape");
+  await cf.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  await cf.locator(".rec-row .obs-dot").hover();
+  await cf.locator("#saves-btn").waitFor({ state: "visible" });
+  await cf.locator("#saves-btn").click();
+  await cf.locator("#files-pop:popover-open").waitFor();
+  const cfSwitch = cf.locator("#files-pop .camframe");
+  assert.deepEqual([await cfSwitch.getAttribute("aria-pressed"), await cfSwitch.textContent()], ["true", "Turn off"], "CamFrame's switch shows it on");
+  await cfSwitch.click();
+  assert.deepEqual([await cfSwitch.getAttribute("aria-pressed"), await cfSwitch.textContent()], ["false", "Turn on"], "the switch shows it off");
+  assert.equal(await cf.evaluate(() => localStorage.getItem("prompter-camframe")), null, "and the device forgets it");
+  await cf.keyboard.press("Escape");
+  await cf.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  await cf.locator(".rec-row .obs-dot").hover();
+  assert.deepEqual(await cf.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "CamFrame off, OBS off: only the dot again");
+  await cfCtx.close();
+  ok("CamFrame on with OBS off: Saves to still shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), then only the dot shows; the paste window's line names that way");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
