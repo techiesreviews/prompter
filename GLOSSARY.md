@@ -42,7 +42,7 @@ A list line that starts with `-` or `*`, shown with an orange dot.
 _Avoid_: bullet (in screens and messages to Lex)
 
 **Reminder**:
-A line in square brackets, `[like this]`, meant for the reader and not said aloud; small and muted on screen. Still open for Lex: reminder or note (see the open questions at the end).
+A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, three quarters of the text size and never under 28px (TOOLS-543). Still open for Lex: reminder or note (see the open questions at the end).
 _Avoid_: note (on screen, until Lex decides)
 
 **Camera cue**:
