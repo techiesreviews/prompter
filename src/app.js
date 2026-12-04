@@ -3083,7 +3083,8 @@ function placeNext() {
     const note = noteBox();
     const pillAbove = !askPill.hidden && askPill.dataset.place === "above";
     const limit = Math.min(reading.y, pillAbove ? askPill.getBoundingClientRect().top : Infinity, note && !note.low ? note.top : Infinity);
-    const below = reading.y + parseFloat(getComputedStyle(main).lineHeight);
+    // Low, it also starts under the record light or Saves to (a phone with OBS off lets the line sit under Saves to).
+    const below = Math.max(reading.y + parseFloat(getComputedStyle(main).lineHeight), recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 0);
     const shown = [...nextList.children].filter((li) => getComputedStyle(li).display !== "none");
     const over = (low) => {
       nextUp.toggleAttribute("data-low", low);
