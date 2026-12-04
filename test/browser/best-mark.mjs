@@ -266,7 +266,17 @@ export async function run({ browser, base, out }) {
 
     // The recordings folder gone (deleted or its drive unplugged): the files popover says so, with one button to pick it.
     await closeFiles(page);
-    await page.evaluate(async () => { await (await navigator.storage.getDirectory()).removeEntry("Stream", { recursive: true }); });
+    // The Prompter may still be writing best-takes.md there after putting the files right, and the browser
+    // refuses to remove a folder with a file open for writing, so this tries again until that write is done.
+    await page.evaluate(async () => {
+      const root = await navigator.storage.getDirectory();
+      for (const end = Date.now() + 5000; ;) {
+        try { return await root.removeEntry("Stream", { recursive: true }); } catch (error) {
+          if (error?.name !== "NoModificationAllowedError" || Date.now() > end) throw error;
+          await new Promise((r) => setTimeout(r, 100)); // retried only while that write holds the folder
+        }
+      }
+    });
     await page.mouse.move(4, 450);
     await until(page, () => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
     await page.locator('.rail-take[data-take="2"]').click();
