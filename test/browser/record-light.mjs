@@ -1739,7 +1739,7 @@ export async function run({ browser, base, mode, out }) {
       await page.locator("#obs-address").fill("not an address:");
       await page.keyboard.press("Tab");
       await until(page, () => window.said.includes("OBS address not used: type an address like 192.168.1.20:4455."));
-      await page.waitForTimeout(300);
+      await page.waitForTimeout(300); // fixed wait on purpose: a second read-out would show nothing to wait for, so give it time to come
       assert.equal(await page.evaluate(() => window.said.filter((t) => t.startsWith("OBS address not used")).length), 1, "read out once");
       assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), "true", "an address that does not read is marked");
       assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "and not used");
@@ -1831,7 +1831,7 @@ export async function run({ browser, base, mode, out }) {
       await until(lp, () => window.said.includes("OBS link: OBS not found."));
       await lp.evaluate(() => { for (const status of window.access) { status.state = "denied"; status.onchange?.(); } });
       await until(lp, () => window.said.includes("OBS link: the browser blocked it."));
-      await lp.waitForTimeout(300);
+      await lp.waitForTimeout(300); // fixed wait on purpose: a second read-out would show nothing to wait for, so give it time to come
       assert.equal(await lp.evaluate(() => window.said.filter((t) => t === "OBS link: the browser blocked it.").length), 1, "read out once");
       await obsPop(lp);
       assert.equal(await lp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
