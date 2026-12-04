@@ -489,12 +489,14 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let turns = 0; // counts turn(): a start begun before the link started over leaves nothing behind
   // Another Prompter tab in this browser (the same profile) may be starting a take, its name in OBS for now: before putting
   // OBS's own name back over a take name it did not set, a tab asks the others (BroadcastChannel; nothing
-  // is stored) and leaves the name alone when one answers that a take of its own is under way.
+  // is stored) and leaves the name alone when one answers that a take of its own is under way. The channel and the
+  // naming turns below keep one fixed name whatever the OBS address (TOOLS-541): the same OBS may be reached as
+  // localhost or 127.0.0.1, and a tab may still be on the address from before it was changed.
   let peers = null;
   let peerBusy = false;
   function openPeers() {
     if (peers || !Channel) return;
-    try { peers = new Channel(`prompter-obs-takes ${url}`); } catch { return; }
+    try { peers = new Channel(`prompter-obs-takes ${OBS_URL}`); } catch { return; }
     peers.onmessage = ({ data }) => {
       if (data === "busy?" && ours()) peers.postMessage("busy");
       else if (data === "busy") peerBusy = true;
@@ -523,7 +525,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         return run.then(async () => { await renaming; await hold?.(Boolean(lock)); }, () => renaming);
       };
       let asked;
-      try { asked = locks.request(`prompter-obs-name ${url}`, signal ? { signal } : {}, turn); } catch (error) { asked = Promise.reject(error); }
+      try { asked = locks.request(`prompter-obs-name ${OBS_URL}`, signal ? { signal } : {}, turn); } catch (error) { asked = Promise.reject(error); }
       Promise.resolve(asked).catch(() => {
         if (ran) return;
         if (signal?.aborted) fail(new Error("Called off."));
@@ -542,8 +544,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     link.on = on;
     link.blocked = false;
     turns++;
-    // Another address is another OBS: the other tabs and the naming turns are counted per address.
-    if (to !== url) { closePeers(); url = to; }
+    url = to;
     if (on) openPeers(); else closePeers();
     close();
     cancel(timer);

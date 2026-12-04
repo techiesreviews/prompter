@@ -1260,6 +1260,14 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
   assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
   await page.keyboard.press("Escape");
+  // The paste window's camera cue line leads the way there: Saves to shows only once OBS is on.
+  await (await dock(page, ".open-btn")).click();
+  await page.locator("#open-menu:popover-open").waitFor();
+  await page.locator('#open-menu [data-action="paste"]').click();
+  await page.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on OBS by the dot at the top, then CamFrame under Saves to, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch starts at OBS's dot");
+  await page.keyboard.press("Escape");
+  await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
   ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
 

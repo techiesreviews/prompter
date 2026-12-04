@@ -1725,10 +1725,28 @@ export async function run({ browser, base, mode, out }) {
       assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), "true", "an address that does not read is marked");
       assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "and not used");
       assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-state"), "on", "the link stays where it was");
+      // Why, in words under the box (not only in a hint on hover), tied to the box for screen readers; marked by a
+      // tinted fill, never a ring.
+      const hint = page.locator("#obs-address-hint");
+      assert.equal(await hint.isVisible(), true, "the reason shows under the box");
+      assert.equal(await hint.textContent(), "Not used: type an address like 192.168.1.20:4455");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-describedby"), "obs-address-hint", "the box points to it");
+      const look = await page.locator("#obs-address").evaluate((el) => {
+        const s = getComputedStyle(el);
+        const plain = document.createElement("input");
+        el.after(plain);
+        const base = getComputedStyle(plain).backgroundColor;
+        plain.remove();
+        return { ring: s.boxShadow, fill: s.backgroundColor, base };
+      });
+      assert.equal(look.ring, "none", "no ring around a bad address");
+      assert.notEqual(look.fill, look.base, "a tinted fill marks it instead");
+      await shot(page, "record-obs-address-invalid");
 
       await page.locator("#obs-address").fill(`127.0.0.1:${free}`);
       await page.keyboard.press("Tab");
       assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), null, "a good address clears the mark");
+      assert.equal(await page.locator("#obs-address-hint").isVisible(), false, "and its reason");
       await obsUntil(() => elsewhere.clients() === 0, "the old connection is let go");
       await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
       assert.equal(await status(), `Not found at 127.0.0.1:${free}`, "not found, with the address");
@@ -1770,6 +1788,36 @@ export async function run({ browser, base, mode, out }) {
       assert.ok((await dp.locator(".rec-light").getAttribute("title")).startsWith("Browser blocked OBS"), "the light says the browser blocked it");
     } finally {
       await denied.close();
+    }
+
+    // The browser's answer changes while the page is open (asked, then said no): not found turns into blocked,
+    // and that is read out once.
+    const later = await browser.newContext(DESKTOP);
+    await later.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+      window.access = [];
+      navigator.permissions.query = async () => { const status = { state: "prompt", onchange: null }; window.access.push(status); return status; };
+      window.said = [];
+      addEventListener("DOMContentLoaded", () => {
+        const el = document.querySelector(".status");
+        new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+    }, free);
+    const lp = await later.newPage();
+    watch(lp);
+    try {
+      await open(lp);
+      await until(lp, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      await until(lp, () => window.said.includes("OBS link: OBS not found."));
+      await lp.evaluate(() => { for (const status of window.access) { status.state = "denied"; status.onchange?.(); } });
+      await until(lp, () => window.said.includes("OBS link: the browser blocked it."));
+      await lp.waitForTimeout(300);
+      assert.equal(await lp.evaluate(() => window.said.filter((t) => t === "OBS link: the browser blocked it.").length), 1, "read out once");
+      await obsPop(lp);
+      assert.equal(await lp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+    } finally {
+      await later.close();
     }
   }
   ok("OBS on another address: the address typed by the OBS dot is kept on this device and the link connects there afresh; a bad address is marked and not used; nothing at the address says Not found at that address; an empty box is this computer again; a browser refusal says Blocked by the browser; CamFrame's switch is under Saves to");

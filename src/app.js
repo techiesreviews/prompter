@@ -65,6 +65,7 @@ const camframeBtn = $("#files-pop .camframe"); // in the files popover, under "S
 const obsBtn = $("#obs-pop .obs");
 const obsAddr = $(".obs-addr"); // the OBS address row in OBS's popover: OBS on another computer or port (TOOLS-541)
 const obsAddressBox = $("#obs-address");
+const obsAddressHint = $("#obs-address-hint");
 const obsPass = $(".obs-pass"); // the OBS password row in OBS's popover
 const obsPassword = $(".obs-password");
 const markRow = $(".obs-mark"); // the 0- mark's folder (TOOLS-500), in the files popover
@@ -1409,17 +1410,18 @@ function drawRecord() {
   obsDot.setAttribute("aria-label", name);
   drawMark();
   // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
-  // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
+  // and the password troubles. A fresh connect (turned on, a password typed) says connected again. The reason
+  // can change with the same state (the browser says no while OBS is not found): that is read out too, once.
   if (was !== state) {
     if (state === "on") askObsDir();
     if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
-    if (obsTold !== why && ["on", "lost", "password", "wrong", "blocked"].includes(why)) {
-      obsTold = why;
-      obsJustSaid = `${name}.`;
-      setTimeout(() => { obsJustSaid = ""; }, 0);
-      setStatus(obsJustSaid);
-    }
+  }
+  if ((was !== state || obsTold) && obsTold !== why && ["on", "lost", "password", "wrong", "blocked"].includes(why)) {
+    obsTold = why;
+    obsJustSaid = `${name}.`;
+    setTimeout(() => { obsJustSaid = ""; }, 0);
+    setStatus(obsJustSaid);
   }
 
   if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
@@ -2144,13 +2146,17 @@ function setObsPassword(value) {
 // the page cannot use is marked on the box and kept out, so the link goes on as it was.
 function setObsAddress(text) {
   const typed = String(text).trim();
-  if (!obsAddress(typed)) {
+  const bad = !obsAddress(typed);
+  // The reason shows under the box and is tied to it only while it applies (a hidden one would still be read).
+  if (bad) {
     obsAddressBox.setAttribute("aria-invalid", "true");
-    obsAddressBox.title = "Type an address like 192.168.1.20:4455";
-    return;
+    obsAddressBox.setAttribute("aria-describedby", obsAddressHint.id);
+  } else {
+    obsAddressBox.removeAttribute("aria-invalid");
+    obsAddressBox.removeAttribute("aria-describedby");
   }
-  obsAddressBox.removeAttribute("aria-invalid");
-  obsAddressBox.title = "";
+  obsAddressHint.hidden = !bad;
+  if (bad) return;
   if (typed === (store.get(STORED.obsAddress) || "")) return;
   if (typed) store.set(STORED.obsAddress, typed); else store.del(STORED.obsAddress);
   watchObsAccess();
@@ -3594,7 +3600,9 @@ function showCueMenu() {
   off.hidden = live;
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on."
-    : "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on.";
+    : obs.on
+      ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
+      : "Camera cues show here when CamFrame is connected: turn on OBS by the dot at the top, then CamFrame under Saves to, and open CamFrame with its Prompter link on.";
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {

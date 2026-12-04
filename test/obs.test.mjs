@@ -56,6 +56,9 @@ test("TOOLS-541: the OBS address box reads an IP or host name, with or without a
   assert.deepEqual(obsAddress("ws://10.0.0.5:4455/"), at("10.0.0.5", 4455), "copied from OBS's connect info, ws:// and all");
   assert.deepEqual(obsAddress("wss://obs.example.com:443"), { host: "obs.example.com", port: 443, url: "wss://obs.example.com:443" }, "a secure address stays secure");
   assert.deepEqual(obsAddress("[::1]:4455"), at("[::1]", 4455), "an IPv6 address in brackets");
+  assert.deepEqual(obsAddress("[::1]"), at("[::1]", 4455), "an IPv6 address with no port: OBS's own 4455");
+  assert.deepEqual(obsAddress("WS://10.0.0.5:4455"), at("10.0.0.5", 4455), "ws:// in capitals");
+  assert.deepEqual(obsAddress("wss://obs.example.com"), { host: "obs.example.com", port: 4455, url: "wss://obs.example.com:4455" }, "a secure address with no port: OBS's own 4455");
   for (const bad of ["http://192.168.1.20:4455", "192.168.1.20:99999", "192.168.1.20:0", "192.168.1.20:", "user:pw@192.168.1.20", "192.168.1.20/path", "192.168.1.20?x=1", "192.168.1.20#x", "a b", "::1", "ws://", "javascript:alert(1)"]) {
     assert.equal(obsAddress(bad), null, bad);
   }
@@ -1546,14 +1549,16 @@ test("without Web Locks (a file:// copy) a take records under its own name, and 
   l.turn(false);
 });
 
-test("R while another tab has its turn at OBS's name calls the take off at once, and its name never goes to OBS", async (t) => {
+// The turn's name is the same whatever the OBS address (TOOLS-541): a tab that reaches OBS as localhost and one
+// that reaches it as 127.0.0.1, or one still on the address from before it was changed, take turns all the same.
+for (const host of ["127.0.0.1", "localhost"]) test(`R while another tab has its turn at OBS's name calls the take off at once, and its name never goes to OBS (OBS at ${host})`, async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
-  const { l } = link(obs);
+  const { l } = link(obs, { url: `ws://${host}:${obs.port}` });
   await until(() => l.state === "on");
   let free;
   const held = new Promise((done) => { free = done; });
-  navigator.locks.request(`prompter-obs-name ws://127.0.0.1:${obs.port}`, () => held); // another tab's turn
+  navigator.locks.request(`prompter-obs-name ${OBS_URL}`, () => held); // another tab's turn, by its one fixed name
   await sleep(20);
   const one = takeName(sceneOf("2 · Waiting turn"), 1);
   const started = l.start(one);
