@@ -1465,9 +1465,13 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(cfp, ".open-btn")).click();
   await cfp.locator('#open-menu [data-action="paste"]').click();
   await cfp.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await cfp.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, open Saves to under the dot at the top.", "phone: the way to CamFrame's switch needs no pointing or tabbing");
+  assert.equal(await cfp.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, tap the folder line under the dot at the top.", "phone: the way to CamFrame's switch needs no pointing or tabbing");
   await cfp.keyboard.press("Escape");
   await cfp.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  assert.deepEqual(await cfp.evaluate(() => {
+    const b = document.querySelector("#saves-btn");
+    return [b.checkVisibility({ visibilityProperty: true, opacityProperty: true }), b.innerText.includes("Saves to"), /[\\/]/.test(b.innerText)];
+  }), [true, false, true], "phone: the folder line the sentence names is on screen, a folder with no words before it");
   await cfp.locator("#saves-btn").click();
   await cfp.locator("#files-pop:popover-open").waitFor();
   await cfp.locator("#files-pop .camframe").click();
@@ -1477,6 +1481,25 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await cfp.locator("#saves-btn").isVisible(), true, "CamFrame off: Saves to stays, to turn it on again");
   assert.deepEqual([await lineAt(), await below()], [[heldAt, highest], { card: true, line: true }], "CamFrame off: the card and the line still stay below Saves to");
   await cfPhone.close();
+  // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
+  // on one line and nothing scrolls sideways.
+  const tiny = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 700 } });
+  await tiny.addInitScript(NO_SPEECH);
+  const tp = await tiny.newPage();
+  cfWatch(tp, "OBS off, 320px phone");
+  await tp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await tp.locator(".section").first().waitFor();
+  await tp.locator("#saves-btn").click();
+  await tp.locator("#files-pop:popover-open").waitFor();
+  await tp.locator("#folder-name").fill("a-very-long-project-folder-name-for-tests");
+  await tp.keyboard.press("Escape");
+  await tp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  const tinyFits = await tp.evaluate(() => {
+    const b = document.querySelector("#saves-btn"), v = document.querySelector("#saves-v");
+    return { sideways: document.documentElement.scrollWidth <= innerWidth, inside: b.getBoundingClientRect().right <= innerWidth - 16, cut: v.scrollWidth > v.clientWidth, oneLine: v.getClientRects().length === 1 && v.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(v).lineHeight || "20"), named: v.textContent.startsWith("a-very-long-project-folder-name") };
+  });
+  assert.deepEqual(tinyFits, { sideways: true, inside: true, cut: true, oneLine: true, named: true }, "320px phone, OBS off: the folder line is cut short on one line, inside the page, and nothing scrolls sideways");
+  await tiny.close();
   ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it, also once CamFrame is off");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
