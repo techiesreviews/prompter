@@ -31,7 +31,7 @@ import { voiceStart } from "./follow.mjs";
  *   not go there: no main screen, cut off, or held back; "" when none);
  * - `prepared`: the pre-open run's word on each page it opened (by the address the main screen loads):
  *   "opening" while it loads, "ready" once it had its time, "failed" when it could not open; `prepWhy`
- *   holds a failed page's reason in plain words ("Pop-up blocked", "The helper did not answer", ...);
+ *   holds a failed page's reason in plain words ("Pop-ups blocked: allow pop-ups for this site", "The helper did not answer", ...);
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
  *   there); a script opened before that link lands takes the entry over;
  * - `spots` (the spotlights by data-spot: { start, end, words }, the spoken lines, by data-k, they stay on

@@ -2254,6 +2254,7 @@ function drawScreen() {
   $("#screen-helper").hidden = !offer || failLink;
 }
 let rowsDrawn = "", failsDrawn = "";
+for (const id of ["#fail-helper", "#screen-helper"]) $(id).href = HELPER_ZIP; // the zip's address lives in src/helper.mjs only
 // Show pages, in the Main screen popover: the script's full list of pages, folded away by default.
 function showPages(on) {
   $("#page-group").hidden = !on;
@@ -2772,6 +2773,8 @@ function showLink(si, li, fromUser, opens = fromUser) {
     script.shownUrl = url;
     sent = { url, site: hostOf(s.links[li].url), at: Date.now() };
     skip = { url: "", site: "" };
+    // A page that did not pre-open has now shown at its line: it no longer counts as failed (as with the helper).
+    if (script.prepared.get(url) === "failed") { script.prepared.set(url, "ready"); script.prepWhy.delete(url); drawScreen(); }
   }
   script.missedKey = "";
   script.ownUrl = "";
@@ -2815,6 +2818,8 @@ function dropPrep() {
   prepRun = null;
   if (run) {
     clearTimeout(run.timer);
+    // The old script's page windows close too: they cover the main screen's area, which may be recorded.
+    for (const { win } of run.wins) try { win.close(); } catch { /* gone already */ }
     if (connected() && !placing) screenWaits();
   }
   drawScreen(); // the new script's pages

@@ -853,7 +853,7 @@
   .pop .dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--dim); margin-block-start: 1px; }
   .pop .row.ok .dot { background: var(--ok); }
   .pop .row.busy .dot { background: var(--muted); animation: blink 1s infinite; }
-  .pop .row b { display: block; font-weight: 600; font-size: 14px; }
+  .pop .row b { display: block; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
   .pop .row .s { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   /* The main screen's row: "Open on" names the screen as the system calls it, which can be long. The button wraps
      at 9em, and goes under the words when they would have less than 7em beside it (a narrow window), rather than squeezing them. */
@@ -1123,12 +1123,12 @@
   <div class="rows">
     <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
   </div>
-  <div class="group" id="page-fails" hidden>
+  <div class="group" id="page-fails" role="group" aria-label="Pages that did not open" hidden>
     <div class="rows" id="fail-rows"></div>
-    <div class="actions"><a class="helper-link" id="fail-helper" href="/helper/prompter-helper.zip" download hidden>Install the helper</a><button class="btn" type="button" data-action="retry-pages">Retry</button></div>
+    <div class="actions"><a class="helper-link" id="fail-helper" download hidden>Install the helper</a><button class="btn" type="button" data-action="retry-pages">Retry</button></div>
   </div>
   <div class="actions pages-foot">
-    <a class="helper-link" id="screen-helper" href="/helper/prompter-helper.zip" download>Install the helper</a>
+    <a class="helper-link" id="screen-helper" download>Install the helper</a>
     <button class="btn" id="pages-toggle" type="button" data-action="toggle-pages" aria-expanded="false" aria-controls="page-group" hidden>Show pages</button>
   </div>
   <div class="group" id="page-group" hidden>

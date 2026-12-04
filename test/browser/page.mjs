@@ -3093,6 +3093,22 @@ export async function run({ browser, base, mode, dist, out }) {
   await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
   assert.equal(await PW.locator('.section[data-i="4"] .link[data-shown="true"]').count(), 1, "the end puts back the page at the reading line");
   await PW.keyboard.press("Escape");
+  // A fresh load where the browser refuses every page window (pop-ups not allowed; the main screen is the
+  // one window the click may open): every page is named as failed. A page that then shows on the main
+  // screen at its line no longer counts as failed, so the bar's dot clears once all of them have shown.
+  await PW.reload();
+  await PW.locator(".section").first().waitFor();
+  await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
+  await viaPop(PW, ".screen");
+  await ended(1);
+  assert.deepEqual(await opening(), ["3 of 3 pages did not open."], "every page window refused: all named, nothing loading first");
+  for (const [i, path] of [[0, "plain"], [1, "after"], [4, "extra"]]) {
+    await scrollToSection(PW, i);
+    await prepWin.waitForURL(`${site}/${path}`, { timeout: 5000 });
+  }
+  await PW.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on", null, { timeout: 5000 });
+  assert.equal(await PW.locator("#screen-btn").getAttribute("aria-label"), "Main screen: on, all pages open", "every page has shown at its line: nothing counts as failed any more");
+  await PW.evaluate(() => { window.__noPopups = false; });
   // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
   const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
