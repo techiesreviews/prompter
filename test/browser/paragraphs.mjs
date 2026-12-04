@@ -159,12 +159,13 @@ export async function run({ browser, base, out }) {
     ok("colours: the words are white in every section (Next: lines plain); reminders, camera cues and link lines smaller than the words and dimmed");
     await shot(page, "lines-desktop");
 
-    // TOOLS-543 (Lex, 2026-12-04: "this text is way too small for me to read ... set a minimum size"):
-    // reminder, camera cue and spotlight lines are three quarters of the text size, never under 28px.
+    // TOOLS-543 (Lex, 2026-12-04: "this text is way too small for me to read ... set a minimum size") and
+    // TOOLS-552 (Lex, 2026-12-05: "here it's way too big. The minimum size should be 18 pixels"):
+    // reminder, camera cue and spotlight lines are half the text size, never under 18px.
     const noteSizes = () => page.evaluate(() => [".note:not(.cue):not(.spot)", ".cue", ".spot"].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize)));
-    assert.deepEqual(await noteSizes(), [39, 39, 39], "at 52px text, reminders, cue and spotlight lines are 39px");
+    assert.deepEqual(await noteSizes(), [26, 26, 26], "at 52px text, reminders, cue and spotlight lines are 26px");
     await settings(page);
-    for (const [px, want] of [["10", 28], ["32", 28], ["120", 90]]) {
+    for (const [px, want] of [["10", 18], ["32", 18], ["120", 60]]) {
       await page.locator(".size-val").fill(px);
       await page.locator(".size-val").press("Enter");
       assert.deepEqual(await noteSizes(), [want, want, want], `at ${px}px text, reminders, cue and spotlight lines are ${want}px`);
@@ -177,7 +178,7 @@ export async function run({ browser, base, out }) {
     await page.locator(".size-val").fill("52");
     await page.locator(".size-val").press("Enter");
     await page.keyboard.press("Escape");
-    ok("reminder, camera cue and spotlight lines: three quarters of the text size (39px at 52px), never under 28px at any text size, same muted colour");
+    ok("reminder, camera cue and spotlight lines: half the text size (26px at 52px), never under 18px at any text size, same muted colour");
 
     // Reading look: the two sliders and the layout change the page at once and are remembered.
     await settings(page);

@@ -422,8 +422,8 @@ export async function run({ browser, base, mode, dist, out }) {
     await page.locator(`${pop} ${sel}`).click();
     await page.evaluate((pop) => { const el = document.querySelector(pop); if (el.matches(":popover-open")) el.hidePopover(); }, pop);
   };
-  // While the main screen is open its own button closes it (v10), so a Connect pressed again while it
-  // is open comes from the note above the bar ("Connect main screen").
+  // While the main screen is open its popover has no button (TOOLS-552), so a Connect pressed again while
+  // it is open comes from the note above the bar ("Connect main screen").
   const connectAgain = (page) => page.locator('.screen-hint [data-action="connect"]').dispatchEvent("click");
   // Connect main screen opens every page of the script by itself, all at once in windows of their own
   // (closed again after PREOPEN_MS); a check about what the reading line sends waits that run out
@@ -1217,7 +1217,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Follow my voice as their own buttons. No Settings popover, no Prepare dialog, no voice notice.
   assert.deepEqual(await page.locator(".dock").evaluate((el) => [...el.querySelectorAll("button")].filter((b) => !b.hidden)
     .map((b) => b.id || [...b.classList].find((c) => c !== "dock-btn"))),
-  ["open-btn", "prev", "auto", "next", "clock", "look-btn", "screen-btn"], "the bar's buttons in order (no Follow my voice without the speech API)");
+  ["open-btn", "prev", "auto", "next", "clock", "look-btn", "screen-btn", "camframe-btn"], "the bar's buttons in order (no Follow my voice without the speech API; CamFrame last, TOOLS-552)");
   assert.equal(await page.locator(".settings-btn, .prep-btn, .voice-notice, dialog.prep, #settings").count(), 0, "Settings and Prepare are gone");
   // Look: the reading controls in one popover, above its button.
   await (await dock(page, "#look-btn")).click();
@@ -2692,15 +2692,15 @@ export async function run({ browser, base, mode, dist, out }) {
   await passMark(L, lastMark, 2);
   await L.waitForFunction(() => window.__screen.visits.at(-1) === "https://docs.example.com", null, { timeout: 2000 });
   ok("a link on a section's last line opens once the reading line passes it");
-  // Without the helper, the popover's button says Close; pressing it closes the main screen.
+  // TOOLS-552 (Lex, 2026-12-05: "just say main screen and then connected ... Because then we know it's
+  // working. When the helper is not installed, show the helper link."): once connected the popover says
+  // only Main screen and Connected, with no Close, Open again or Show pages; without the helper its link shows.
   await openPop(L, "#screen-pop");
-  assert.equal(await L.locator("#screen-toggle").textContent(), "Close");
-  await L.locator("#screen-toggle").click();
-  assert.deepEqual([await L.locator("#screen-s").textContent(), await L.locator("#screen-toggle").textContent(), await L.locator("#screen-toggle").getAttribute("data-on"), await L.locator("#screen-btn").getAttribute("data-state")],
-    ["Not open", "Open", "false", "off"], "Close: the popover says Not open and offers Open, the bar's button is off");
-  assert.match(await L.locator(".status").textContent(), /The main screen was closed\./);
-  assert.equal(await L.evaluate(() => window.__screen.closed), true, "the main screen's window really closed");
-  ok("Close in the Main screen popover closes the main screen (no helper)");
+  assert.deepEqual([await L.locator("#screen-row b").textContent(), await L.locator("#screen-s").textContent()], ["Main screen", "Connected"]);
+  assert.equal(await L.locator("#screen-pop button:visible").count(), 0, "no buttons once connected");
+  assert.ok(await L.locator("#page-group").isHidden(), "no list of pages once connected");
+  assert.equal(await L.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible').count(), 1, "without the helper, its link shows");
+  ok("connected: the Main screen popover says Main screen, Connected, with no buttons, and the helper's link (no helper)");
   await linked.close();
 
   // The demo's inline link opens on the main screen when the reading line passes it.
@@ -3269,9 +3269,9 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(pageWins().length, 0, "the pages' own windows close again once they are open");
   assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen shows the page at the reading line, marked as showing");
   assert.equal(await PW.locator(".note-row:not([hidden]), dialog[open]").count(), 0, "nothing pops up on screen");
-  assert.equal(await PW.locator("#screen-s").textContent(), "All 3 open", "the main screen's own line says so");
+  assert.equal(await PW.locator("#screen-s").textContent(), "Connected", "the main screen's own line says it is connected (TOOLS-552)");
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
-  // (While connected, the main screen's button closes it: v10. With the helper it opens it again: helper.mjs.)
+  // (While connected the popover has no button: TOOLS-552.)
   // A fresh load (nothing opened yet). The browser blocks the pages' windows (pop-ups not allowed for the
   // site): each page that did not open is named with why, a Retry and the helper's link, on the main
   // screen's own control. The main screen stays open (closed within 30 s of a page, it would count as cut
@@ -4310,7 +4310,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(cueLook.what, "oklch(0.763 0.027 282)", "the camera words are dimmed like a reminder (TOOLS-486)");
   assert.equal(cueLook.weight, "700", "and bold, so they still read as an instruction");
   assert.equal(cueLook.rest, "oklch(0.763 0.027 282)", "the line's other words stay muted");
-  assert.ok(Math.abs(cueLook.size - 0.75) < 0.01, "three quarters of the text size, like a reminder (TOOLS-543)");
+  assert.ok(Math.abs(cueLook.size - 0.5) < 0.01, "half the text size, like a reminder (TOOLS-552)");
   await passCue(0);
   await C.waitForTimeout(700);
   assert.deepEqual(cam.seen, [], "off by default: nothing is sent, not even a status check");
@@ -4327,6 +4327,12 @@ export async function run({ browser, base, mode, dist, out }) {
   const camOff = await camLook();
   assert.deepEqual([camOff.state, camOff.pressed, camOff.label, camOff.title, camOff.text, camOff.words, camOff.ok, camOff.animation],
     ["off", "false", "CamFrame link: off", "CamFrame link: off", "Turn on", "Off", false, "none"], "off: a quiet dot, Off and Turn on");
+  // TOOLS-552 (Lex, 2026-12-05: "I'd like to see the cam frame option to connect it at the bottom bar, where you can
+  // also connect the voice"): the bar has a CamFrame button right after Follow my voice, with the same dot on itself.
+  const camBar = C.locator(".dock #camframe-btn");
+  const barLook = () => camBar.evaluate((el) => [el.dataset.state, el.getAttribute("aria-pressed"), el.getAttribute("aria-label"), el.dataset.tip]);
+  assert.equal(await camBar.evaluate((el) => el.previousElementSibling.id), "voice-btn", "the bar's CamFrame button sits right after Follow my voice");
+  assert.deepEqual(await barLook(), ["off", "false", "CamFrame link: off", "CamFrame link: off"], "the bar's CamFrame button: off, no dot");
   // Turned on from the keyboard (Enter), as a button: the dot blinks while it looks for CamFrame.
   let holdFirst = true;
   cam.answer = (path) => (path === "/camframe/status" && holdFirst ? { delay: 1500 } : null);
@@ -4335,6 +4341,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const camLooking = await camLook();
   assert.deepEqual([camLooking.state, camLooking.pressed, camLooking.label, camLooking.text, camLooking.words, camLooking.animation],
     ["looking", "true", "CamFrame link: looking for CamFrame", "Turn off", "Looking…", "blink"], "looking: a blinking dot and Looking…");
+  assert.deepEqual(await barLook(), ["busy", "true", "CamFrame link: looking for CamFrame", "CamFrame link: looking for CamFrame"], "the bar's button blinks while it looks");
   await C.emulateMedia({ reducedMotion: "reduce" });
   assert.equal((await camLook()).animation, "none", "reduced motion: no blinking");
   await C.emulateMedia({ reducedMotion: "no-preference" });
@@ -4343,6 +4350,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const camOn = await camLook();
   assert.deepEqual([camOn.pressed, camOn.label, camOn.title, camOn.text, camOn.words, camOn.ok, camOn.animation],
     ["true", "CamFrame link: connected", "CamFrame link: connected", "Turn off", "Connected", true, "none"], "connected: a steady green dot and Connected");
+  assert.deepEqual(await barLook(), ["on", "true", "CamFrame link: connected", "CamFrame link: connected"], "the bar's button has a green dot when connected");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: connected.", "connected is read out once");
   await shot(C, "camframe-on-desktop");
   // A check with the same answer does not say it again.
@@ -4367,6 +4375,15 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.keyboard.press(" ");
   assert.deepEqual([(await camLook()).state, (await camLook()).pressed], ["off", "false"]);
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null, "off is remembered too");
+  // The bar's button turns the same setting on and off.
+  await (await dock(C, "#camframe-btn")).click();
+  assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "the bar's button turns the same setting on");
+  assert.equal(await camBtn.getAttribute("aria-pressed"), "true", "and the switch in the files popover follows");
+  await camBar.click();
+  assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null, "and off again");
+  assert.deepEqual(await barLook(), ["off", "false", "CamFrame link: off", "CamFrame link: off"]);
+  await C.mouse.move(700, 300);
+  if (!(await C.locator("#files-pop").evaluate((el) => el.matches(":popover-open")))) await openPop(C, "#files-pop");
   // An older check answering late is dropped: on, off and on again while CamFrame stops answering.
   let slowFirst = true;
   cam.answer = (path) => {
@@ -4565,6 +4582,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([camLost.pressed, camLost.label, camLost.text, camLost.words, camLost.ok, camLost.animation], ["true", "CamFrame link: not found", "Turn off", "Not found", false, "none"], "not found: a quiet dot and Not found, no blinking");
   assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", "CamFrame link: not found"], "the bar's button has an orange dot when not found");
   await shot(C, "camframe-lost-desktop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
   await C.keyboard.press("Escape");
