@@ -198,15 +198,15 @@
     border: 2px solid var(--ql); border-radius: 0.3em; background: var(--panel);
   }
   .ql small { display: block; margin-block-end: 0.3em; font: 500 max(12px, 0.28em)/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
-  .note { color: var(--muted); font-size: 0.5em; font-weight: 500; }
-  /* A camera cue line reads as an instruction, link on or off, small and
-     dimmed: a camera mark and "Camera: face small" in bold, its other words plain. */
-  .cue { font-size: 0.56em; }
+  /* Reminder, camera cue and spotlight lines (TOOLS-543, Lex: "way too small for me to read ... set a
+     minimum size"): three quarters of the text size, never under 28px, so they read from the recording spot. */
+  .note { color: var(--muted); font-size: max(28px, 0.75em); font-weight: 500; }
+  /* A camera cue line reads as an instruction, link on or off, dimmed like a
+     reminder: a camera mark and "Camera: face small" in bold, its other words plain. */
   .cue-icon { margin-inline-end: 0.35em; vertical-align: -0.12em; }
   .cue-what { font-weight: 700; }
   /* A spotlight line (TOOLS-491 step 5) reads like a cue: a zoom mark, "Spotlight:" in bold and the words.
      When the main screen could not spotlight them it says so on the line itself, like Text only's Missed. */
-  .spot { font-size: 0.56em; }
   .spot-state { font-weight: 700; color: var(--accent); }
   .spot-state:empty { display: none; }
   /* Paragraphs. In the Lines layout each row of a paragraph (it ends after a
