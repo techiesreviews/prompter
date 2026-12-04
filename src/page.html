@@ -311,8 +311,8 @@
     }
     /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
     :root:has(.rec:not([hidden], [data-off])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
-    /* Without hover, Saves to always shows under OBS's dot while CamFrame is on with OBS off (TOOLS-541): the same room. */
-    @media (hover: none) { :root:has(.rec[data-off][data-camframe]:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); } }
+    /* Without hover, Saves to always shows under OBS's dot with OBS off (TOOLS-541): the same room. */
+    @media (hover: none) { :root:has(.rec[data-off]:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); } }
     .next-up[data-low] { inset-block: auto calc(var(--dock-h, 88px) + 8px); } /* above the control bar and any note over it */
     :root:has(.ask-pill[data-place="low"]:not([hidden])) .next-up[data-low] { inset-block-end: max(calc(var(--dock-h, 88px) + 56px), calc(136px + env(safe-area-inset-bottom, 0px))); } /* and above the low cue pill (the speech note, when low too: placeNext) */
     .next-up-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
@@ -394,8 +394,8 @@
     :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
       inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
     }
-    @media (hover: none) { /* and below Saves to, shown under OBS's dot while CamFrame is on with OBS off (TOOLS-541) */
-      :root:not([data-view="empty"]):has(.rec[data-off][data-camframe]:not([hidden])) .ask-box {
+    @media (hover: none) { /* and below Saves to, which always shows under OBS's dot with OBS off (TOOLS-541) */
+      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box {
         inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
       }
     }
@@ -621,8 +621,8 @@
   .rec > * { pointer-events: auto; }
   .rec-row { display: flex; gap: 4px; align-items: center; }
   .rec > .rec-row { position: relative; z-index: 1; }
-  /* OBS off: only its dot shows; while CamFrame is on, Saves to still comes under it, as CamFrame's switch is in the files popover (TOOLS-541). */
-  .rec[data-off] > :not(.rec-row, .saves), .rec[data-off]:not([data-camframe]) > .saves, .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
+  /* OBS off: only its dot shows, with Saves to under it, as CamFrame's switch is in the files popover (TOOLS-541). */
+  .rec[data-off] > :not(.rec-row, .saves), .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
   /* The link to OBS: a dot (grey off, blinking while it connects, green on) that opens OBS's popover. */
   .obs-dot { position: relative; display: grid; place-items: center; inline-size: 24px; block-size: 40px; padding: 0; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
   .obs-dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
@@ -777,8 +777,9 @@
   .obs-addr input[aria-invalid="true"] { background: color-mix(in oklch, var(--accent) 22%, var(--chip)); } /* an address that does not read: kept, not used */
   .obs-addr-hint { margin: 0; font-size: 13px; color: var(--muted); }
   .obs-addr-hint[hidden] { display: none; }
-  /* CamFrame's link, in the folder popover under the 0- mark (TOOLS-541). */
+  /* CamFrame's link, in the folder popover under the 0- mark; first with OBS off (TOOLS-541). */
   .camframe-rows { margin-block-start: 12px; }
+  .camframe-rows:first-child { margin-block: 0 12px; }
   /* The 0- mark (TOOLS-500): where the takes go, and whether the best take's files get 0- in front. */
   .obs-mark[hidden] { display: none; }
   .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -953,8 +954,8 @@
   <div class="edge" id="edge-l" role="slider" tabindex="0" aria-label="Text width, left edge" aria-valuemin="20" aria-valuemax="100"></div>
   <div class="edge" id="edge-r" role="slider" tabindex="0" aria-label="Text width, right edge" aria-valuemin="20" aria-valuemax="100"></div>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
-  <!-- With OBS off only its dot shows (data-off): the record light, the star and where takes save come with OBS.
-       While CamFrame is on (data-camframe), where takes save still comes, as it opens CamFrame's switch (TOOLS-541). -->
+  <!-- With OBS off only its dot shows (data-off), with where takes save under it, as that opens CamFrame's switch
+       (TOOLS-541): the record light and the star come with OBS. -->
   <div class="rec" id="rec" role="group" aria-label="Record light" data-off>
     <div class="rec-row">
       <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>
@@ -1066,7 +1067,7 @@
     <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
     <button class="btn obs-mark-fix" type="button" hidden></button>
   </fieldset>
-  <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light). -->
+  <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light; app.js puts it first with OBS off). -->
   <div class="rows camframe-rows">
     <div class="row camframe-row"><span class="dot"></span><span><b>CamFrame</b><span class="s camframe-s">Off</span></span><button class="btn switch camframe" type="button" aria-pressed="false" data-state="off" aria-label="CamFrame link: off">Turn on</button></div>
   </div>

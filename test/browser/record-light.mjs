@@ -971,7 +971,8 @@ export async function run({ browser, base, mode, out }) {
   ok("phone: the light fits at the top, nothing scrolls sideways; with a browser that will not keep the take book, two takes still get their own names (take-01, take-02); the light, star, saves line, rail scenes and dots, and the files popover's stars are 44px targets; the rail opens by a tap, never by hover, and closes back to its strip once a scene is picked; the strip never lies over the script's words");
 
   // The reading line dragged to the very top (8%) on a phone held sideways: the record light never
-  // covers it; the line sits just under the light while OBS is on, and goes back up once it is off.
+  // covers it; the line sits just under the light while OBS is on, and goes back up once it is off, as far as
+  // just below Saves to, which a touch screen shows under OBS's dot (TOOLS-541).
   obs = await startObsStandin({ port: 4455 });
   const low = await browser.newContext(SIDEWAYS);
   await low.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-line", "0.08"); });
@@ -1001,12 +1002,16 @@ export async function run({ browser, base, mode, out }) {
     await s.locator("#obs-pop .obs").click(); // OBS off
     await until(s, () => document.querySelector(".rec").hasAttribute("data-off")); // only the OBS dot is left
     at = await where();
-    assert.equal(at.line, Math.round(390 * 0.08), `with OBS off the line goes back to where it was put: ${JSON.stringify(at)}`);
+    // A touch screen shows Saves to under OBS's dot with OBS off, so the line goes back up only as far as just
+    // below it (TOOLS-541); the line put at 8% would sit under Saves to.
+    const room = await s.evaluate(() => ({ room: Math.ceil(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--rec-room")) || 0), saves: document.querySelector("#saves-btn").getBoundingClientRect().bottom }));
+    assert.ok(room.room > Math.round(390 * 0.08) && room.saves <= room.room, `Saves to shows above the room it takes: ${JSON.stringify(room)}`);
+    assert.equal(at.line, Math.max(Math.round(390 * 0.08), room.room), `with OBS off the line goes back up, to just below Saves to: ${JSON.stringify(at)}`);
   } finally {
     await low.close();
     await obs.stop();
   }
-  ok("a phone held sideways with the reading line dragged to the top: the record light never covers the line, which sits just under it while OBS is on and goes back up once OBS is off");
+  ok("a phone held sideways with the reading line dragged to the top: the record light never covers the line, which sits just under it while OBS is on and goes back up, to just below Saves to, once OBS is off");
 
   // The same on an upright phone with a notch (a 59px safe area at the top): the light sits lower,
   // and the line still waits just below it.
