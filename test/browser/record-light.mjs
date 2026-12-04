@@ -1367,6 +1367,36 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(await pp.evaluate(() => window.__screen.openPages.length), 0, "the pages' own windows closed when the take started");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
+    // Retry during a take opens nothing either, and says why: the pages failed before the take (their
+    // windows refused), then a take started.
+    await pp.reload();
+    await open(pp, linked);
+    await toSection(pp, 2);
+    await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
+    await pp.evaluate(() => {
+      const real = window.open;
+      window.__refuse = true;
+      window.open = (url, name, ...rest) => (window.__refuse && name?.startsWith("prompter-main-screen-page") ? null : real(url, name, ...rest));
+    });
+    await connectNow();
+    await until(pp, () => document.querySelector("#screen-btn").dataset.state === "warn");
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await pp.evaluate(() => {
+      window.__refuse = false;
+      const status = document.querySelector(".status");
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+    });
+    await pp.mouse.move(DESKTOP.viewport.width / 2, DESKTOP.viewport.height - 20);
+    await pp.locator("#screen-btn").click();
+    await pp.locator('#page-fails [data-action="retry-pages"]').click();
+    await pp.waitForTimeout(800);
+    assert.equal(await pp.evaluate(() => window.__screen.pages.length), 0, "Retry during a take opens no page window");
+    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "Retry during a take says why nothing opened");
+    await closePops(pp);
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
     // OBS has taken a take's start and not begun it yet: Connect in that gap only connects too, as the
     // recording may begin any moment.
     await pp.reload();
@@ -1393,7 +1423,7 @@ export async function run({ browser, base, mode, out }) {
     await prep.close();
     await obs.stop();
   }
-  ok("pages never pre-open while OBS records: Connect during a take only connects (the status line says so), a take started while the pages open stops the run, and none pre-open while OBS has taken a take's start and not begun it");
+  ok("pages never pre-open while OBS records: Connect during a take only connects (the status line says so), a take started while the pages open stops the run, Retry during a take opens nothing and says why, and none pre-open while OBS has taken a take's start and not begun it");
   }
 
   // Two tabs of this browser (one device, one take book) on the same scene both show take 1. The first

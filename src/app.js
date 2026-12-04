@@ -2219,10 +2219,12 @@ function drawScreen() {
   const running = on && Boolean(prepRun);
   const n = (k) => `${k} ${k === 1 ? "page" : "pages"}`;
   screenBtn.dataset.state = !on ? (opening ? "busy" : "off") : fails.length && !running ? "warn" : "on";
-  screenBtn.setAttribute("aria-label", !on ? (opening ? "Main screen: opening" : "Main screen: off")
+  const label = !on ? (opening ? "Main screen: opening" : "Main screen: off")
     : running ? `Main screen: on, opening ${n(prepRun.of)}`
     : fails.length ? `Main screen: on, ${n(fails.length)} did not open`
-    : of.length && open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
+    : of.length && open === of.length ? "Main screen: on, all pages open" : "Main screen: on";
+  screenBtn.setAttribute("aria-label", label);
+  screenBtn.dataset.tip = label; // the tooltip says it too, not only the dot's colour
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
   const says = running ? prepWords(prepRun.of, 0, true)
     : fails.length ? `${n(fails.length)} did not open`
@@ -2244,10 +2246,12 @@ function drawScreen() {
   // A script with no pages has no list to show; the list stays as it was folded or shown.
   pagesToggle.hidden = !pages.length;
   if (!pages.length) showPages(false);
-  // The helper's link once: beside the failures when there are any, else at the foot of the popover.
-  const failLink = !helper.linked && !$("#page-fails").hidden;
+  // The helper's link once, only where the browser can take it: beside the failures when there are any,
+  // else at the foot of the popover.
+  const offer = !helper.linked && helperInstallable(navigator.userAgentData);
+  const failLink = offer && !$("#page-fails").hidden;
   $("#fail-helper").hidden = !failLink;
-  $("#screen-helper").hidden = helper.linked || failLink;
+  $("#screen-helper").hidden = !offer || failLink;
 }
 let rowsDrawn = "", failsDrawn = "";
 // Show pages, in the Main screen popover: the script's full list of pages, folded away by default.
@@ -2793,11 +2797,12 @@ function markShown() {
 // opens every page the script opens at the same time, so logins, cookie banners and slow sites are seen
 // to before the take. With the helper each page gets its tab in the main screen's window, one ask after
 // the other with no wait (the tabs stay and keep loading). Without it each page opens in a window of its
-// own, all at once, that closes again after PREOPEN_MS; a browser lets a page open only one window per
-// click unless pop-ups are allowed for the site, so a window that does not open counts as failed (Pop-up
-// blocked). A page whose window cuts itself off (Cross-Origin-Opener-Policy) is remembered as a site
-// that opens in a window of its own from then on; a site already known for that is left for its line or
-// its link button. Afterwards the main screen goes back to the page at the reading line, or to its own
+// own, all at once, that closes again after prepWait (3 s for up to three pages); a browser lets a page
+// open only one window per click unless pop-ups are allowed for the site, so a window that does not open
+// counts as failed (Pop-ups blocked: allow pop-ups for this site). A page whose window cuts itself off
+// (Cross-Origin-Opener-Policy) counts as failed too (the Prompter can no longer close that window) and is
+// remembered as a site that opens in a window of its own from then on; a site already known for that is
+// left for its line or its link button. Afterwards the main screen goes back to the page at the reading line, or to its own
 // waiting page while none is above it yet, so no page shows early on a screen that may be recorded.
 // The status line reads out how many open, then only what failed; the failures, with why and a Retry,
 // are in the Main screen popover.
@@ -2816,7 +2821,9 @@ function dropPrep() {
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
-  if (said === "ready") return said;
+  // A page whose window cut itself off in this run stays named as failed until the next run, which leaves
+  // its site for its own window.
+  if (said === "ready" || said === "failed") return said;
   if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
@@ -2828,7 +2835,7 @@ const takeRuns = () => obs.on && Boolean(obs.recording || obs.starting || obs.pe
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
   // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
-  if (takeRuns()) { connect(); setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording."); return; }
+  if (takeRuns()) { connect(); notDuringTake(); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
   // A page that didn’t open is not marked opened, so this run tries it once more.
   clearFailed();
@@ -2844,9 +2851,14 @@ function clearFailed() {
   for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
   scripts.now.prepWhy.clear();
 }
-// The popover's Retry: the pages that failed open again, on the main screen that is open now.
+// A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
+const notDuringTake = () => setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording.");
+// The popover's Retry: the pages that failed open again, on the main screen that is open now. The list of
+// failures hides while they open, so the keys move to the popover's main button first.
 function retryPages() {
-  if (prepRun || !connected() || takeRuns()) return;
+  if (prepRun || !connected()) return;
+  if (takeRuns()) { notDuringTake(); return; }
+  if ($("#page-fails").contains(document.activeElement)) connectBtn.focus();
   clearFailed();
   const of = pagesHere().filter((p) => prepState(p) === "wait").length;
   if (!of) { drawScreen(); return; }
@@ -2879,20 +2891,21 @@ async function prepByHelper(run, pages) {
     const reply = await helper.ask(HELPER_ASKS.show, { url: p.url, area: screenArea(), click: false });
     if (prepRun !== run) return; // stopped meanwhile (a take began, the main screen closed, another script)
     if (reply.ok) script.prepared.set(p.url, "ready");
-    else failPage(script, p.url, reply.error === "no answer" ? "The helper did not answer" : reply.error === "no main screen" ? "The main screen closed" : "The page did not open");
+    else failPage(script, p.url, reply.error === "no answer" || reply.error === "helper not answering" ? "The helper did not answer" : reply.error === "no main screen" ? "The main screen closed" : "The page did not open");
     drawScreen();
   }
   script.shownUrl = ""; // the main screen shows the last of them: the reading line's page is sent again
   finishPrep(run);
 }
-// Without the helper: a window of its own for each page, all at once, closed again after PREOPEN_MS.
+// Without the helper: a window of its own for each page, all at once, closed again after prepWait (a few
+// seconds, a little longer when many load together).
 function prepByWindows(run, pages) {
   const script = run.script;
   pages.forEach((p, i) => {
     let win = null;
     try { win = window.open(p.url, `${WINDOW_NAME}-page-${i}`, mainScreenFeatures(screenArea())); } catch { /* blocked */ }
     if (win) run.wins.push({ win, page: p });
-    else failPage(script, p.url, "Pop-up blocked");
+    else failPage(script, p.url, "Pop-ups blocked: allow pop-ups for this site");
   });
   try { window.focus(); } catch { /* the keys stay where they are */ }
   drawScreen();
@@ -2900,16 +2913,17 @@ function prepByWindows(run, pages) {
   run.timer = setTimeout(() => {
     for (const { win, page } of run.wins) {
       // A window that reads as closed before its time cut itself off from the Prompter: its site would
-      // cut the main screen off too, so it opens in a window of its own from then on.
+      // cut the main screen off too, so it opens in a window of its own from then on. The Prompter can
+      // no longer close that window either, so it is named as failed with what to do.
       if (win.closed) {
         const host = hostOf(page.url);
         const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
         if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
-      }
-      script.prepared.set(page.url, "ready");
+        failPage(script, page.url, "The site cut its window off: close that window by hand");
+      } else script.prepared.set(page.url, "ready");
     }
     finishPrep(run);
-  }, PREOPEN_MS);
+  }, prepWait(run.wins.length));
 }
 function failPage(script, url, why) {
   script.prepared.set(url, "failed");
