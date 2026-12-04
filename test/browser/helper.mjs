@@ -256,14 +256,21 @@ export async function run({ browser, base, out }) {
     ok("after the window was closed by hand, a click on Missed's Open button opens the main screen again with that page");
 
     // Closed by hand again, then connected while the helper never answers about one page: that page is
-    // named with why on the main screen's control, without the helper's link (it is here), and Retry
-    // opens it.
+    // named with why on the main screen's control, without the helper's link (it is here). The first
+    // Retry gets the helper tab's own "helper not answering" reply, named the same; the next one opens it.
     await Promise.all(screenTabs().map((p) => p.close()));
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
     await P.evaluate((url) => {
       const real = window.postMessage;
-      let drop = url;
-      window.postMessage = (m, target) => { if (m?.type === "show" && m.url === drop) { drop = ""; return; } real(m, target); };
+      let asks = 0;
+      window.postMessage = (m, target) => {
+        if (m?.type === "show" && m.url === url && asks < 2) {
+          asks++;
+          if (asks === 2) real({ "techies-prompter-helper": "helper", type: "reply", id: m.id, ok: false, error: "helper not answering" }, location.origin);
+          return;
+        }
+        real(m, target);
+      };
       window.__said.length = 0;
     }, `${host}/extra`);
     await connectNow();
@@ -277,9 +284,14 @@ export async function run({ browser, base, out }) {
     await P.evaluate(() => { window.__said.length = 0; });
     await P.locator('#page-fails [data-action="retry-pages"]').click();
     await preopened();
+    assert.deepEqual(await opening(), ["Opening 1 page…", "The page did not open."], "the helper tab's own failed reply");
+    assert.deepEqual(await P.locator("#page-fails .row .s").allTextContents(), ["The helper did not answer"], "\"helper not answering\" reads the same");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await P.locator('#page-fails [data-action="retry-pages"]').click();
+    await preopened();
     assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."], "Retry opens it through the helper");
     await P.keyboard.press("Escape");
-    ok("a page the helper does not answer about: named with why on the main screen's control (no helper link, it is here), and Retry opens it");
+    ok("a page the helper does not answer about, or whose helper tab says it is not answering: named with why on the main screen's control (no helper link, it is here), and Retry opens it");
 
     // Closed by hand again, for the next check.
     await Promise.all(screenTabs().map((p) => p.close()));
