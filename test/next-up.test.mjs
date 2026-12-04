@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { INLINED } from "../scripts/build.mjs";
 import { classify, parse } from "../src/core.mjs";
-import { NEXT_UP, nextUpRows, pagesToOpen, PREOPEN_MS, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
+import { NEXT_UP, nextUpRows, pagesToOpen, PREOPEN_MS, prepWords, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
 
 test("the page inlines the strip's logic after the camera words it uses", () => {
   assert.ok(INLINED.includes("src/next-up.mjs"));
@@ -84,4 +84,13 @@ test("before recording, each page the script opens is listed once, in reading or
   assert.equal(viaPlayer.at(-1).url, "player", "the address the main screen really loads, so two links to one page are one row");
   assert.deepEqual(pagesToOpen(parse("### **INTRO**\n\nJust words.\n")), [], "no links, no pages");
   assert.ok(PREOPEN_MS >= 2000 && PREOPEN_MS <= 5000, "each page has a few seconds to load");
+});
+
+test("opening the pages says how many, then only what failed", () => {
+  assert.equal(prepWords(3, 0, true), "Opening 3 pages…");
+  assert.equal(prepWords(1, 0, true), "Opening 1 page…");
+  assert.equal(prepWords(3, 0, false), "All 3 open");
+  assert.equal(prepWords(1, 0, false), "The page is open");
+  assert.equal(prepWords(3, 2, false), "2 of 3 pages did not open");
+  assert.equal(prepWords(1, 1, false), "The page did not open");
 });

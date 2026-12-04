@@ -46,8 +46,20 @@ export function nextUpRows(switches, passed, missedKey = "") {
   return rows;
 }
 
-/** How long each page stays on the main screen while Before recording opens them, so it can load. */
+/** How long the pages stay open while Before recording opens them all at once, so they can load. */
 export const PREOPEN_MS = 3000;
+
+/**
+ * The words for a run that opens `of` pages: while it runs, when some did not open, and when all are
+ * open. One page reads as "the page". The status line adds the full stop; the main screen's own line
+ * says only how many failed.
+ */
+export function prepWords(of, failed, running) {
+  const pages = (n) => `${n} ${n === 1 ? "page" : "pages"}`;
+  if (running) return `Opening ${pages(of)}…`;
+  if (failed) return of === 1 ? "The page did not open" : `${failed} of ${pages(of)} did not open`;
+  return of === 1 ? "The page is open" : `All ${of} open`;
+}
 
 /**
  * Before recording: every page the script opens, once each, in reading order. `toUrl` turns a link's
