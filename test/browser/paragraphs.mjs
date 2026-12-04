@@ -142,7 +142,7 @@ export async function run({ browser, base, out }) {
     ok("points: no box, border or ring; an orange dot hangs left of each; only the row leading into them is bolder (700), also when it is two script lines; the rows before it stay 600");
 
     // Colours: words white in every section (Next: lines too, plain); reminders, cues and links dimmed.
-    const colours = await page.evaluate(() => {
+    const colours = await page.evaluate((size) => {
       const c = (sel) => getComputedStyle(document.querySelector(sel)).color;
       return {
         other: c(".section:not(.active) [data-k]"),
@@ -151,12 +151,32 @@ export async function run({ browser, base, out }) {
         cue: [c(".cue-what"), c(".cue-icon"), c(".cue")],
         note: c(".note:not(.cue)"),
         mark: c(".mark"),
-        small: ["note", "cue", "mark"].map((k) => parseFloat(getComputedStyle(document.querySelector(`.${k}`)).fontSize) < 32),
+        small: ["note", "cue", "mark"].map((k) => parseFloat(getComputedStyle(document.querySelector(`.${k}`)).fontSize) < size),
       };
-    });
+    }, size);
     assert.deepEqual(colours, { other: TEXT, next: TEXT, nextBold: 0, cue: [MUTED, MUTED, MUTED], note: MUTED, mark: MUTED, small: [true, true, true] });
-    ok("colours: the words are white in every section (Next: lines plain); reminders, camera cues and link lines small and dimmed");
+    ok("colours: the words are white in every section (Next: lines plain); reminders, camera cues and link lines smaller than the words and dimmed");
     await shot(page, "lines-desktop");
+
+    // TOOLS-543 (Lex, 2026-12-04: "this text is way too small for me to read ... set a minimum size"):
+    // reminder, camera cue and spotlight lines are three quarters of the text size, never under 28px.
+    const noteSizes = () => page.evaluate(() => [".note:not(.cue)", ".cue"].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize)));
+    assert.deepEqual(await noteSizes(), [39, 39], "at 52px text, reminders and cue lines are 39px");
+    await settings(page);
+    for (const [px, want] of [["10", 28], ["32", 28], ["120", 90]]) {
+      await page.locator(".size-val").fill(px);
+      await page.locator(".size-val").press("Enter");
+      assert.deepEqual(await noteSizes(), [want, want], `at ${px}px text, reminders and cue lines are ${want}px`);
+    }
+    await page.locator(".size-val").fill("10");
+    await page.locator(".size-val").press("Enter");
+    await page.keyboard.press("Escape");
+    await shot(page, "notes-smallest");
+    await settings(page);
+    await page.locator(".size-val").fill("52");
+    await page.locator(".size-val").press("Enter");
+    await page.keyboard.press("Escape");
+    ok("reminder and camera cue lines: three quarters of the text size (39px at 52px), never under 28px at any text size, same muted colour");
 
     // Reading look: the two sliders and the layout change the page at once and are remembered.
     await settings(page);
