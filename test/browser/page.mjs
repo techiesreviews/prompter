@@ -3096,14 +3096,18 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await PW.locator('.section[data-i="4"] .link[data-shown="true"]').count(), 1, "the end puts back the page at the reading line");
   await PW.keyboard.press("Escape");
   // A fresh load where the browser refuses every page window (pop-ups not allowed; the main screen is the
-  // one window the click may open): every page is named as failed. A page that then shows on the main
-  // screen at its line no longer counts as failed, so the bar's dot clears once all of them have shown.
+  // one window the click may open): every page window fails, but the reading line's page then shows on the
+  // main screen, so it is not counted or listed. A page that shows on the main screen at its line no longer
+  // counts as failed, so the bar's dot clears once all of them have shown.
   await PW.reload();
   await PW.locator(".section").first().waitFor();
+  await scrollToSection(PW, 0); // the reading line at Plain
   await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
   await viaPop(PW, ".screen");
   await ended(1);
-  assert.deepEqual(await opening(), ["3 of 3 pages did not open."], "every page window refused: all named, nothing loading first");
+  assert.deepEqual(await opening(), ["2 of 3 pages did not open."], "every page window refused: the reading line's page shows anyway, nothing loading first");
+  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["After", "Extra"], "the list names as many as the status line, without the reading line's page");
   for (const [i, path] of [[0, "plain"], [1, "after"], [4, "extra"]]) {
     await scrollToSection(PW, i);
     await prepWin.waitForURL(`${site}/${path}`, { timeout: 5000 });
