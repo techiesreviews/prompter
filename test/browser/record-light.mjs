@@ -1718,6 +1718,9 @@ export async function run({ browser, base, mode, out }) {
       await page.keyboard.press("Escape");
       await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
       await open(page);
+      await page.locator(".rec-light").hover();
+      await page.locator("#saves-btn").waitFor({ state: "visible" }); // the Saves to line it names shows by the record light
+      await page.mouse.move(700, 300);
       await obsPop(page);
       assert.equal(await page.locator(".obs-addr").isHidden(), false, "the address box shows while OBS is on");
       await page.locator("#obs-address").fill(`127.0.0.1:${elsewhere.port}`);
