@@ -112,10 +112,10 @@ _Avoid_: Settings
 Opens from the control bar's Main screen button: opens or closes the main screen, and lists the script's pages and where each one is.
 
 **OBS popover**:
-Opens from the dot by the record light: the OBS link, its password and the CamFrame link.
+Opens from the dot by the record light: the OBS link, its address and its password.
 
 **Files popover**:
-Opens from the saves line under the record light: the project folder, each scene's takes with their star, and best-takes.md.
+Opens from the saves line under the record light: the project folder, each scene's takes with their star, best-takes.md and the CamFrame link.
 
 **Width**:
 How wide the script column is, from 20 to 100 % of the window, with the steps **Narrow**, **Medium** and **Full**.
@@ -204,7 +204,10 @@ The connection to CamFrame on the person's computer, which moves the camera for 
 One of the two CamFrame Scenes the Prompter can make: "Live small corner" and "Live right large".
 
 **OBS link**:
-The connection to OBS on the person's computer, to start and stop recording.
+The connection to OBS, on this computer or another one at the OBS address, to start and stop recording.
+
+**OBS address**:
+Where the OBS link finds OBS: the IP and port from OBS's Show Connect Info, such as 192.168.1.20:4455. Empty means this computer, 127.0.0.1:4455.
 
 **Record light**:
 The small light at the top centre that shows the scene and take ("S2 · T1") and whether OBS is recording; R, Enter or a click starts and stops a take.
