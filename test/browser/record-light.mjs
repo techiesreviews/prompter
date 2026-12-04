@@ -1289,6 +1289,33 @@ export async function run({ browser, base, mode, out }) {
       }
     }
     ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
+
+    // With OBS off, a phone shows Saves to under OBS's dot all the time (TOOLS-541): the long cue's box starts
+    // below it there too, so Saves to (and CamFrame's switch in it) is never under the box.
+    const off = await browser.newContext(SIDEWAYS);
+    const q = await off.newPage();
+    watch(q);
+    try {
+      await open(q);
+      const agent = await linkAgent(q);
+      await toSection(q, 1);
+      assert.equal(await q.locator(".rec").getAttribute("data-off"), "", "OBS is off");
+      await agent("tools/call", { name: "push_suggestions", arguments: { items: [{ kind: "question", text: LONG }] } });
+      const at = await q.locator(".ask-pill").boundingBox();
+      await q.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+      await q.locator(".ask-box").waitFor();
+      const meet = await q.evaluate(() => {
+        const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const saves = r("#saves-btn"), box = r(".ask-box"), use = r(".ask-foot .btn:last-child"), dock = r(".dock");
+        return { saves: saves.bottom, savesShown: saves.height > 0, box: box.top, inView: box.bottom <= innerHeight && use.bottom <= box.bottom, clearOfDock: box.bottom <= dock.top };
+      });
+      assert.ok(meet.savesShown && meet.box >= meet.saves, `OBS off, phone sideways: the cue's box starts below Saves to: ${JSON.stringify(meet)}`);
+      assert.ok(meet.inView && meet.clearOfDock, `OBS off, phone sideways: the box, with Skip and Use, stays on the screen above the control bar: ${JSON.stringify(meet)}`);
+      await shot(q, "record-light-long-cue-sideways-obs-off");
+    } finally {
+      await off.close();
+    }
+    ok("with OBS off on a phone held sideways, the longest cue's box starts below Saves to, which shows under OBS's dot, and Skip and Use stay in view above the control bar");
   }
 
   // A password typed again while OBS has taken a take's start and not begun it: the take is given up and read

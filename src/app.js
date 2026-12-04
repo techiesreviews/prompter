@@ -3721,12 +3721,15 @@ function showCueMenu() {
   const pick = pasteDialog.querySelector(".cue-pick");
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
-  // CamFrame's switch is under Saves to: by the record light with OBS on, under OBS's dot with OBS off (TOOLS-541).
-  const where = obs.on ? "by the record light" : "under the dot at the top";
+  // CamFrame's switch is under Saves to: by the record light with OBS on; with OBS off, under OBS's dot, where on a
+  // computer Saves to shows only once the dot is pointed at or tabbed to (TOOLS-541).
+  const dot = "point at the dot at the top (or tab to it) and open Saves to under it";
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
-      (obs.on ? "" : ` To turn CamFrame off, use Saves to, ${where}.`)
-    : `Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, ${where}, and open CamFrame with its Prompter link on.`;
+      (obs.on ? "" : ` To turn CamFrame off, ${dot}.`)
+    : obs.on
+      ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
+      : `Camera cues show here when CamFrame is connected: ${dot}, turn on CamFrame there, and open CamFrame with its Prompter link on.`;
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {
