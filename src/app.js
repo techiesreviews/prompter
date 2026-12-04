@@ -2941,8 +2941,9 @@ function failPage(script, url, why) {
 // All pages had their go: one line says how it went.
 function finishPrep(run) {
   if (prepRun !== run) return;
-  const failed = pagesHere().filter((p) => prepState(p) === "failed").length;
+  // Counted after the main screen goes back: the reading line's page then shows, and no longer counts as failed.
   endPrep();
+  const failed = pagesHere().filter((p) => prepState(p) === "failed").length;
   setStatus(`${prepWords(run.of, failed, false)}.`);
 }
 // The run ends (all had their go, stopped, or the main screen gone): a page still loading is not ready,
