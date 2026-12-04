@@ -347,16 +347,16 @@ const sentencesOf = (note) => String(note ?? "").split(/(?<=[.;!?])\s+/).map((t)
 const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
 // A page's words may hold stops ("Yahoo! Finance", "the U.S. plan"), so a spotlight goes on past one,
 // up to a Face sentence, another Spotlight one, or a full stop before a capital letter: the next note
-// starts there, unless the words are in quotes and the quote is still open.
+// starts there. While the words are in quotes and the quote is still open, none of these ends them.
 const quoteOpen = (spot) => /^spotlight\s*:\s*(“[^”]*|"[^"]*)$/i.test(spot);
-const nextNote = (spot, t) => spot.endsWith(".") && /^\p{Lu}/u.test(t) && !quoteOpen(spot);
+const nextNote = (spot, t) => /^face\b/i.test(t) || (spot.endsWith(".") && /^\p{Lu}/u.test(t));
 const spotParts = (note) => {
   const spots = [];
   const rest = [];
   let open = false;
   for (const t of sentencesOf(note)) {
     if (isSpot(t)) { spots.push(t); open = true; }
-    else if (open && !/^face\b/i.test(t) && !nextNote(spots.at(-1), t)) spots[spots.length - 1] += ` ${t}`;
+    else if (open && (quoteOpen(spots.at(-1)) || !nextNote(spots.at(-1), t))) spots[spots.length - 1] += ` ${t}`;
     else { rest.push(t); open = false; }
   }
   return { spots, rest };
