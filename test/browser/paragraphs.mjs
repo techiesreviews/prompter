@@ -3,7 +3,7 @@
 // the lines of one thought flow together. Line height (165%) and paragraph spacing (200%) are sliders in
 // Reading look. Text still to be read is white in every section. Bullet points hang under an orange dot with
 // no box, the sentence that leads into them is bolder and sits close. Reminders, camera cues and link
-// lines stay, small and dimmed.
+// lines stay, smaller than the words and dimmed.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
@@ -31,6 +31,7 @@ Next: the next section.
 ### **1 · MORE · 01:00**
 
 The other section is white too.
+[Spotlight: the plugin list]
 `;
 
 const TEXT = "oklch(0.975 0.012 282)";
@@ -160,13 +161,13 @@ export async function run({ browser, base, out }) {
 
     // TOOLS-543 (Lex, 2026-12-04: "this text is way too small for me to read ... set a minimum size"):
     // reminder, camera cue and spotlight lines are three quarters of the text size, never under 28px.
-    const noteSizes = () => page.evaluate(() => [".note:not(.cue)", ".cue"].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize)));
-    assert.deepEqual(await noteSizes(), [39, 39], "at 52px text, reminders and cue lines are 39px");
+    const noteSizes = () => page.evaluate(() => [".note:not(.cue):not(.spot)", ".cue", ".spot"].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize)));
+    assert.deepEqual(await noteSizes(), [39, 39, 39], "at 52px text, reminders, cue and spotlight lines are 39px");
     await settings(page);
     for (const [px, want] of [["10", 28], ["32", 28], ["120", 90]]) {
       await page.locator(".size-val").fill(px);
       await page.locator(".size-val").press("Enter");
-      assert.deepEqual(await noteSizes(), [want, want], `at ${px}px text, reminders and cue lines are ${want}px`);
+      assert.deepEqual(await noteSizes(), [want, want, want], `at ${px}px text, reminders, cue and spotlight lines are ${want}px`);
     }
     await page.locator(".size-val").fill("10");
     await page.locator(".size-val").press("Enter");
@@ -176,7 +177,7 @@ export async function run({ browser, base, out }) {
     await page.locator(".size-val").fill("52");
     await page.locator(".size-val").press("Enter");
     await page.keyboard.press("Escape");
-    ok("reminder and camera cue lines: three quarters of the text size (39px at 52px), never under 28px at any text size, same muted colour");
+    ok("reminder, camera cue and spotlight lines: three quarters of the text size (39px at 52px), never under 28px at any text size, same muted colour");
 
     // Reading look: the two sliders and the layout change the page at once and are remembered.
     await settings(page);
