@@ -84,6 +84,9 @@ const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
 const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off)
 const recOn = () => !recWrap.hasAttribute("data-off");
+// Whether the group takes room at the top: with OBS on, or without hover while CamFrame is on with OBS off, as Saves to
+// then always shows under OBS's dot (TOOLS-541).
+const recRoom = () => recOn() || (recWrap.hasAttribute("data-camframe") && matchMedia("(hover: none)").matches);
 const recLight = $(".rec-light");
 const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
@@ -731,7 +734,7 @@ function drawAsk() {
 // corner, clear of the start card.
 function placePill() {
   const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  const top = recOn() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light
+  const top = recRoom() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
     const room = document.documentElement.clientWidth - right;
@@ -1049,7 +1052,7 @@ function setLine(frac, keepText = false) {
   lineFrac = settingValue("line", frac);
   // Never under the record light: dragged above it (a phone held sideways), the line waits just below it.
   // (--rec-room, the room the light takes at the top with a notch's safe area; read from the style, as the light is not laid out on the start screen)
-  const y = Math.max(Math.round(viewHeight() * lineFrac), !recOn() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
+  const y = Math.max(Math.round(viewHeight() * lineFrac), !recRoom() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
   const delta = reading.place(y);
   root.style.setProperty("--line", `${y}px`);
   placePill(); // dragged high, the pill goes low (and Text only's card on a phone goes above the control bar)
@@ -1282,7 +1285,12 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
-  recWrap.toggleAttribute("data-camframe", camframe.on); // with OBS off, Saves to (the way to this switch) stays while CamFrame is on
+  // With OBS off, Saves to (the way to this switch) stays while CamFrame is on; without hover the line then makes room for it.
+  if (recWrap.hasAttribute("data-camframe") !== camframe.on) {
+    const room = recRoom();
+    recWrap.toggleAttribute("data-camframe", camframe.on);
+    if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
+  }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).

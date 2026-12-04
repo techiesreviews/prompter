@@ -1329,13 +1329,16 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfCtx.addInitScript(NO_SPEECH);
   await cfCtx.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
   const cf = await cfCtx.newPage();
-  cf.on("pageerror", (e) => errors.push(`CamFrame on, OBS off pageerror: ${e.message}`));
-  cf.on("console", (m) => {
-    // No CamFrame runs here, so its address refuses the connection: expected while it looks. And as in watch:
-    // a static server has no Worker, so Wait for MCP's token request gets a 404 there.
-    if (mode === "static" && m.location()?.url?.includes("/api/")) return;
-    if (m.type() === "error" && !/ERR_CONNECTION_REFUSED/.test(m.text())) errors.push(`CamFrame on, OBS off console: ${m.text()} (${m.location()?.url})`);
-  });
+  const cfWatch = (p, label) => {
+    p.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
+    p.on("console", (m) => {
+      // No CamFrame runs here, so its address refuses the connection: expected while it looks. And as in watch:
+      // a static server has no Worker, so Wait for MCP's token request gets a 404 there.
+      if (mode === "static" && m.location()?.url?.includes("/api/")) return;
+      if (m.type() === "error" && !/ERR_CONNECTION_REFUSED/.test(m.text())) errors.push(`${label} console: ${m.text()} (${m.location()?.url})`);
+    });
+  };
+  cfWatch(cf, "CamFrame on, OBS off");
   await cf.goto(`${base}/#demo`);
   await cf.locator(".section").first().waitFor();
   assert.equal(await cf.locator(".rec-light").isVisible(), false, "OBS off: no record light");
@@ -1345,6 +1348,14 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, use Saves to, under the dot at the top.", "OBS off: the line names a way to the switch that can be seen");
   await cf.keyboard.press("Escape");
   await cf.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  // By keyboard: Tab from the dot reaches Saves to, and Enter opens the files popover.
+  await cf.locator(".rec-row .obs-dot").focus();
+  await cf.keyboard.press("Tab");
+  assert.deepEqual(await cf.evaluate(() => [document.activeElement.id, document.activeElement.checkVisibility({ visibilityProperty: true })]), ["saves-btn", true], "keyboard: Tab from the dot reaches Saves to, shown");
+  await cf.keyboard.press("Enter");
+  await cf.locator("#files-pop:popover-open").waitFor();
+  await cf.keyboard.press("Escape");
+  await cf.locator("#files-pop:popover-open").waitFor({ state: "detached" });
   await cf.locator(".rec-row .obs-dot").hover();
   await cf.locator("#saves-btn").waitFor({ state: "visible" });
   await cf.locator("#saves-btn").click();
@@ -1360,6 +1371,46 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await cf.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "CamFrame off, OBS off: only the dot again");
   await cfCtx.close();
   ok("CamFrame on with OBS off: Saves to still shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), then only the dot shows; the paste window's line names that way");
+
+  // The same on a phone (no hover, so Saves to always shows): Text only's card and the reading line,
+  // dragged to the top, stay below it, and once CamFrame is off the line goes back up.
+  const cfPhone = await browser.newContext(MOBILE);
+  await cfPhone.addInitScript(NO_SPEECH);
+  await cfPhone.addInitScript(() => {
+    localStorage.setItem("prompter-camframe", "on");
+    localStorage.setItem("prompter-text-only", "on");
+    localStorage.setItem("prompter-line", "0.01");
+  });
+  const cfp = await cfPhone.newPage();
+  cfWatch(cfp, "CamFrame on, OBS off, phone");
+  await cfp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await cfp.locator(".section").first().waitFor();
+  await scrollToSection(cfp, 1);
+  await cfp.locator(".next-up").waitFor();
+  await cfp.locator("#saves-btn").waitFor({ state: "visible" });
+  await cfp.waitForTimeout(400);
+  const below = () => cfp.evaluate(() => {
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    const card = document.querySelector(".next-up");
+    return {
+      card: card.hasAttribute("data-low") || card.getBoundingClientRect().top >= saves.bottom,
+      line: document.querySelector(".reading-line").getBoundingClientRect().top >= saves.bottom,
+    };
+  });
+  assert.deepEqual(await below(), { card: true, line: true }, "phone: the card and the line dragged to the top stay below Saves to");
+  // Where the line is drawn (--line), and where it would be with nothing above it (the highest it may go).
+  const lineAt = () => cfp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]);
+  const [heldAt, highest] = await lineAt();
+  assert.equal(heldAt > highest, true, "the line waits lower than it would without Saves to");
+  await cfp.locator("#saves-btn").click();
+  await cfp.locator("#files-pop:popover-open").waitFor();
+  await cfp.locator("#files-pop .camframe").click();
+  await cfp.keyboard.press("Escape");
+  await cfp.locator("#saves-btn").waitFor({ state: "hidden" });
+  await cfp.waitForTimeout(400);
+  assert.deepEqual(await lineAt(), [highest, highest], "CamFrame off: the line goes back up as high as it may");
+  await cfPhone.close();
+  ok("CamFrame on with OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it; once CamFrame is off the line goes back up");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
