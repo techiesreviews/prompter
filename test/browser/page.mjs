@@ -1509,8 +1509,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await pp.evaluate(() => {
     const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line"));
     const saves = document.querySelector("#saves-btn").getBoundingClientRect();
-    return { left: document.elementFromPoint(8, y)?.className, right: document.elementFromPoint(innerWidth - 8, y)?.className, bands: saves.left >= 16 && innerWidth - saves.right >= 16 };
-  }), { left: "line-handle", right: "line-handle", bands: true }, "phone, a long folder name: at least 16px of the line beside Saves to on each side still takes a drag");
+    return { typed: document.querySelector("#saves-btn").textContent.includes("a-very-long"), left: document.elementFromPoint(8, y)?.className, right: document.elementFromPoint(innerWidth - 8, y)?.className, bands: saves.left >= 16 && innerWidth - saves.right >= 16 };
+  }), { typed: true, left: "line-handle", right: "line-handle", bands: true }, "phone, a long folder name: at least 16px of the line beside Saves to on each side still takes a drag");
   await plainPhone.close();
   // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
   // on one line and nothing scrolls sideways.
@@ -5298,7 +5298,7 @@ export async function run({ browser, base, mode, dist, out }) {
     const tinyPhone = await browser.newContext({ viewport: { width: 320, height: 240 } });
     await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
     const TT = await tinyPhone.newPage();
-    watch(TT, "text only, tiny phone");
+    watch(TT, "text only, tiny window");
     await TT.goto(await makeLink(longRows, "lex", base));
     await TT.locator(".next-up").waitFor();
     await TT.waitForTimeout(300);
@@ -5355,6 +5355,14 @@ export async function run({ browser, base, mode, dist, out }) {
     await SP.setViewportSize({ width: 844, height: 390 });
     await SP.waitForTimeout(300);
     assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "phone held sideways, OBS off: the card's first row on screen, never under Saves to");
+    // The line dragged up under Saves to on a small phone held sideways: the card goes low, and low still starts below Saves to.
+    await SP.evaluate(() => localStorage.setItem("prompter-line", "0.04"));
+    await SP.setViewportSize({ width: 568, height: 320 });
+    await SP.reload();
+    await SP.locator(".next-up").waitFor();
+    await SP.locator("#saves-btn").waitFor({ state: "visible" });
+    await SP.waitForTimeout(300);
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "568×320 phone, line under Saves to: the low card's first row on screen, never under Saves to");
     await savesPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
     // run into the note, so it goes low, clear of the note and of the line being read. (The line sits just
@@ -5410,6 +5418,12 @@ export async function run({ browser, base, mode, dist, out }) {
         return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60, underSaves: pill.top >= box("#saves-btn").bottom };
       });
       assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true, underSaves: true }, "the pill just above the line and below Saves to, the card clear of both");
+      // A shorter phone brings the line up to where the pill would fit above it only by sliding under Saves to: it goes elsewhere.
+      await TQ.setViewportSize({ width: 390, height: 640 });
+      await TQ.waitForTimeout(300);
+      assert.equal((await apart()).underSaves, true, "with the line just under Saves to, the pill never goes above it under Saves to");
+      await TQ.setViewportSize({ width: 390, height: 844 });
+      await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
       // The cue box covers the card: the keyboard cannot reach it behind the box.
       await TQ.locator(".ask-pill").click();
       await TQ.locator(".ask-box").waitFor();
