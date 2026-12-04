@@ -1,6 +1,6 @@
 // OBS link: starts and stops a take in OBS from the record light. It talks only to OBS's own
-// WebSocket server on this computer (obs-websocket protocol v5, built into OBS 28 and later), never a
-// server, and sends OBS only the take's file name and the start and stop: never the script. The OBS
+// WebSocket server (obs-websocket protocol v5, built into OBS 28 and later): on this computer, or at the
+// address typed by the OBS dot for OBS on another computer or port (TOOLS-541), never a server, and sends OBS only the take's file name and the start and stop: never the script. The OBS
 // password stays on this device; only OBS's answer to its challenge goes over the wire. Off until the
 // user turns it on by the record light. Inlined into the page by scripts/build.mjs, so keep it import-free and
 // use only `export function`/`export const` forms.
@@ -364,6 +364,49 @@ export function obsAfterMiss(state, misses) {
 }
 
 /**
+ * The address typed in OBS's box (TOOLS-541): an IP or host name, with or without a port, also pasted
+ * as ws://… from OBS's connect info. Empty is OBS on this computer (OBS_URL). Gives the host, the port
+ * (OBS's own 4455 when none is typed) and the WebSocket address, or null when it is not an address:
+ * only ws:// and wss://, with no name, password, path, query or fragment.
+ */
+export function obsAddress(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return { host: "127.0.0.1", port: 4455, url: OBS_URL };
+  if (/[\s?#@]/.test(raw)) return null;
+  let at;
+  try { at = new URL(raw.includes("://") ? raw : `ws://${raw}`); } catch { return null; }
+  if ((at.protocol !== "ws:" && at.protocol !== "wss:") || !at.hostname || at.pathname !== "/" || at.username || at.password) return null;
+  // The URL drops a port that is its scheme's default (80, 443): the typed one is read from the text itself.
+  const rest = raw.replace(/^wss?:\/\//i, "").replace(/\/$/, "");
+  const typed = rest.match(/^(\[[^\]]*\]|[^:\]]+)(?::(\d*))?$/);
+  if (!typed || typed[2] === "") return null;
+  const port = typed[2] === undefined ? 4455 : Number(typed[2]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
+  const host = at.hostname.toLowerCase();
+  const scheme = at.protocol.slice(0, -1);
+  return { host, port, url: `${scheme}://${host}:${port}` };
+}
+
+/**
+ * Why the link is where it is, in the words the page shows: "blocked" when OBS was not found because the
+ * browser kept the page from reaching it (Chrome's local network permission `access` is "denied", or the
+ * browser refused to open the connection at all), else the link's own state.
+ */
+export function obsReason(link, access) {
+  return link.state === "lost" && (link.blocked || access === "denied") ? "blocked" : link.state;
+}
+
+/**
+ * The names of Chrome's local network permissions an OBS address needs (Chrome 142 and later): on this
+ * computer, "apps on this device" (loopback-network); elsewhere on the network, local-network. The
+ * older single name, local-network-access, covers both.
+ */
+export function obsAccess(host) {
+  const here = host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host);
+  return [here ? "loopback-network" : "local-network", "local-network-access"];
+}
+
+/**
  * The link to OBS. States: off, connecting, on, reconnecting (also once connected again while a
  * recording from before the drop waits for OBS to say whether it still records), lost (not found; it keeps looking),
  * password (OBS asks for one and none is typed) and wrong (OBS refused the password; tried again
@@ -387,10 +430,14 @@ export function obsAfterMiss(state, misses) {
  * started it, or never answered), always before `ended` for that take, so the page counts it and never uses the name again; `ended(name, recorded)` once when a
  * take started here has stopped (`recorded` false: OBS never said it began that take). Nothing here ever throws into the page or waits on it: scrolling goes on
  * whatever OBS does.
+ * `url` is OBS's address (from `obsAddress`); `turn(on, password, url)` may move the link to another
+ * one, and then starts over there. `blocked` says the browser refused to even open a socket to it (a
+ * SecurityError, as Firefox gives for ws:// from an https page); it is cleared on each turn.
  */
-export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.crypto?.subtle, clock = globalThis, now = () => Date.now(), changed = () => {}, began = () => {}, ended = () => {}, url = OBS_URL, delays = OBS_DELAYS, Channel = globalThis.BroadcastChannel, locks = globalThis.navigator?.locks } = {}) {
+export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.crypto?.subtle, clock = globalThis, now = () => Date.now(), changed = () => {}, began = () => {}, ended = () => {}, url: first = OBS_URL, delays = OBS_DELAYS, Channel = globalThis.BroadcastChannel, locks = globalThis.navigator?.locks } = {}) {
   const { setTimeout: later, clearTimeout: cancel } = clock;
-  const link = { on: false, state: "off", misses: 0, recording: false, pending: "", stopping: false, take: null, maybe: "", since: 0, problem: "", starting: "", calledOff: false };
+  let url = first;
+  const link = { on: false, state: "off", misses: 0, recording: false, pending: "", stopping: false, take: null, maybe: "", since: 0, problem: "", starting: "", calledOff: false, blocked: false };
   let password = "";
   let sock = null;
   let ready = null; // the connection OBS has let in (identified); requests go only to that one
@@ -490,10 +537,13 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   }
   const set = (patch) => { Object.assign(link, patch); changed(); };
 
-  function turn(on, pass = password) {
+  function turn(on, pass = password, to = url) {
     password = String(pass ?? "");
     link.on = on;
+    link.blocked = false;
     turns++;
+    // Another address is another OBS: the other tabs and the naming turns are counted per address.
+    if (to !== url) { closePeers(); url = to; }
     if (on) openPeers(); else closePeers();
     close();
     cancel(timer);
@@ -549,7 +599,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
 
   function connect() {
     let s;
-    try { s = new WebSocket(url, OBS_PROTOCOL); } catch { miss(); return; }
+    try { s = new WebSocket(url, OBS_PROTOCOL); } catch (error) { if (error?.name === "SecurityError") link.blocked = true; miss(); return; }
     sock = s;
     const mine = () => sock === s;
     let identified = false;
