@@ -1282,6 +1282,7 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
+  recWrap.toggleAttribute("data-camframe", camframe.on); // with OBS off, Saves to (the way to this switch) stays while CamFrame is on
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
@@ -3712,8 +3713,10 @@ function showCueMenu() {
   const pick = pasteDialog.querySelector(".cue-pick");
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
+  // With OBS off the record light is gone, so the line says where CamFrame's switch still is (TOOLS-541).
   off.textContent = camframe.on
-    ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on."
+    ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
+      (obs.on ? "" : " To turn CamFrame off, use Saves to, under the dot at the top.")
     : obs.on
       ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
       : "Camera cues show here when CamFrame is connected: turn on OBS by the dot at the top, then CamFrame under Saves to, and open CamFrame with its Prompter link on.";
