@@ -56,7 +56,7 @@ export async function run({ browser, base, mode, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").first().waitFor();
   };
-  // OBS's switch, its password box and CamFrame's switch sit in the OBS popover, opened from the dot beside the record light (TOOLS-499).
+  // OBS's switch, its address and password boxes sit in the OBS popover, opened from the dot beside the record light (TOOLS-499, TOOLS-541).
   const obsPop = async (page) => {
     if (!(await page.locator("#obs-pop:popover-open").count())) await page.locator(".obs-dot").click();
     await page.locator("#obs-pop:popover-open").waitFor();
@@ -1710,6 +1710,13 @@ export async function run({ browser, base, mode, out }) {
     watch(page);
     const status = () => page.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent);
     try {
+      // With OBS on, the paste window's camera cue line leads to CamFrame's switch under Saves to.
+      await page.goto(base);
+      await page.locator('.empty [data-action="paste"]').click();
+      await page.locator(".paste-dialog[open]").waitFor();
+      assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on.", "OBS on: the way to CamFrame's switch starts at Saves to");
+      await page.keyboard.press("Escape");
+      await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
       await open(page);
       await obsPop(page);
       assert.equal(await page.locator(".obs-addr").isHidden(), false, "the address box shows while OBS is on");
@@ -1720,8 +1727,17 @@ export async function run({ browser, base, mode, out }) {
       assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "the address is kept on this device");
       assert.equal(await status(), "Connected");
 
+      // Focus has left the box by the time it is turned down, so the status line reads the reason out, once.
+      await page.evaluate(() => {
+        window.said = [];
+        const el = document.querySelector(".status");
+        new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+      });
       await page.locator("#obs-address").fill("not an address:");
       await page.keyboard.press("Tab");
+      await until(page, () => window.said.includes("OBS address not used: type an address like 192.168.1.20:4455."));
+      await page.waitForTimeout(300);
+      assert.equal(await page.evaluate(() => window.said.filter((t) => t.startsWith("OBS address not used")).length), 1, "read out once");
       assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), "true", "an address that does not read is marked");
       assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "and not used");
       assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-state"), "on", "the link stays where it was");
