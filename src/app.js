@@ -82,11 +82,13 @@ const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
 const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
-const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off) and Saves to under it
+const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off) and Saves to under it; data-camframe while CamFrame is on
 const recOn = () => !recWrap.hasAttribute("data-off");
-// Whether the group takes room at the top: with OBS on, or without hover with OBS off, as Saves to then always shows
-// under OBS's dot, the way to CamFrame's switch (TOOLS-541).
-const recRoom = () => recOn() || matchMedia("(hover: none)").matches;
+// Whether the group takes room at the top: with OBS on, or without hover with OBS off while CamFrame is on. Without
+// hover Saves to always shows under OBS's dot with OBS off, the way to CamFrame's switch, but it takes room only while
+// CamFrame is on, so a reader who uses neither keeps the whole screen (TOOLS-541).
+const noHover = matchMedia("(hover: none)");
+const recRoom = () => recOn() || (recWrap.hasAttribute("data-camframe") && noHover.matches);
 // With OBS off, CamFrame's row comes first in the files popover, as it is then what Saves to is opened for (TOOLS-541).
 const placeCamframeRow = () => {
   const rows = $("#files-pop .camframe-rows");
@@ -1291,6 +1293,12 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
+  // With OBS off, Saves to takes room on a touch screen only while CamFrame is on: the line makes room or takes it back.
+  if (recWrap.hasAttribute("data-camframe") !== camframe.on) {
+    const room = recRoom();
+    recWrap.toggleAttribute("data-camframe", camframe.on);
+    if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
+  }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
@@ -1640,6 +1648,8 @@ function drawFiles() {
   savesV.textContent = scene ? `${project}${sep}${scene.base}` : project;
   savesSrc.textContent = mine ? "· changed by you" : "· from your agent";
   savesSrc.classList.toggle("mine", mine);
+  // A narrow window shows only the folder: its name for screen readers still says what it is.
+  $("#saves-btn").setAttribute("aria-label", `Saves to ${savesV.textContent} ${savesSrc.textContent}`);
   if (!filesPop.matches(":popover-open")) return;
   const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? `${markDir.name}${sep}${project}` : ""; // the picked folder holds the project folder
   fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(folderHere(scene), scene.base, next))}` : ""}`;
@@ -3722,11 +3732,11 @@ function showCueMenu() {
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
   // CamFrame's switch is under Saves to: by the record light with OBS on; with OBS off, under OBS's dot, where on a
-  // computer Saves to shows only once the dot is pointed at or tabbed to, and on a touch screen always, where a phone
-  // shows only its folder, not the words "Saves to" (TOOLS-541).
-  const dot = matchMedia("(hover: none)").matches
+  // computer Saves to shows only once the dot is pointed at or tabbed to, and on a touch screen always. A phone or a
+  // narrow window (640px and less, as the page's style has it) shows only its folder, not the words "Saves to" (TOOLS-541).
+  const dot = noHover.matches
     ? "tap the folder line under the dot at the top"
-    : "point at the dot at the top (or tab to it) and open Saves to under it";
+    : `point at the dot at the top (or tab to it) and open ${matchMedia("(max-width: 640px)").matches ? "the folder line" : "Saves to"} under it`;
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
       (obs.on ? "" : ` To turn CamFrame off, ${dot}.`)
@@ -3891,7 +3901,8 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
+window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); });
+noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); }); // a touch screen may give Saves to room at the top // a step sits elsewhere on the slider
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as

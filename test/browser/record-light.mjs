@@ -45,8 +45,9 @@ export async function run({ browser, base, mode, out }) {
     page.on("pageerror", (e) => errors.push(`record-light pageerror: ${e.message}`));
     page.on("console", (m) => {
       // OBS closed or quit: the browser logs the refused connection, as expected while "not found"
-      // (on OBS's own port or, for the address box, on another one on this computer).
-      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:\d+|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
+      // (on OBS's own port or, for the address box, on another one on this computer). The same for CamFrame's
+      // address where a test turns CamFrame on and no CamFrame runs.
+      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:\d+|127\.0\.0\.1:47833|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
     });
   };
   const open = async (page, script = SCRIPT) => {
@@ -971,8 +972,7 @@ export async function run({ browser, base, mode, out }) {
   ok("phone: the light fits at the top, nothing scrolls sideways; with a browser that will not keep the take book, two takes still get their own names (take-01, take-02); the light, star, saves line, rail scenes and dots, and the files popover's stars are 44px targets; the rail opens by a tap, never by hover, and closes back to its strip once a scene is picked; the strip never lies over the script's words");
 
   // The reading line dragged to the very top (8%) on a phone held sideways: the record light never
-  // covers it; the line sits just under the light while OBS is on, and goes back up once it is off, as far as
-  // just below Saves to, which a touch screen shows under OBS's dot (TOOLS-541).
+  // covers it; the line sits just under the light while OBS is on, and goes back up once it is off.
   obs = await startObsStandin({ port: 4455 });
   const low = await browser.newContext(SIDEWAYS);
   await low.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-line", "0.08"); });
@@ -1002,16 +1002,14 @@ export async function run({ browser, base, mode, out }) {
     await s.locator("#obs-pop .obs").click(); // OBS off
     await until(s, () => document.querySelector(".rec").hasAttribute("data-off")); // only the OBS dot is left
     at = await where();
-    // A touch screen shows Saves to under OBS's dot with OBS off, so the line goes back up only as far as just
-    // below it (TOOLS-541); the line put at 8% would sit under Saves to.
-    const room = await s.evaluate(() => ({ room: Math.ceil(parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--rec-room")) || 0), saves: document.querySelector("#saves-btn").getBoundingClientRect().bottom }));
-    assert.ok(room.room > Math.round(390 * 0.08) && room.saves <= room.room, `Saves to shows above the room it takes: ${JSON.stringify(room)}`);
-    assert.equal(at.line, Math.max(Math.round(390 * 0.08), room.room), `with OBS off the line goes back up, to just below Saves to: ${JSON.stringify(at)}`);
+    // A touch screen shows Saves to under OBS's dot with OBS off, but it takes room only while CamFrame is on
+    // (TOOLS-541), so the line goes back to where it was put.
+    assert.equal(at.line, Math.round(390 * 0.08), `with OBS off the line goes back to where it was put: ${JSON.stringify(at)}`);
   } finally {
     await low.close();
     await obs.stop();
   }
-  ok("a phone held sideways with the reading line dragged to the top: the record light never covers the line, which sits just under it while OBS is on and goes back up, to just below Saves to, once OBS is off");
+  ok("a phone held sideways with the reading line dragged to the top: the record light never covers the line, which sits just under it while OBS is on and goes back up once OBS is off");
 
   // The same on an upright phone with a notch (a 59px safe area at the top): the light sits lower,
   // and the line still waits just below it.
@@ -1290,9 +1288,10 @@ export async function run({ browser, base, mode, out }) {
     }
     ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
 
-    // With OBS off, a phone shows Saves to under OBS's dot all the time (TOOLS-541): the long cue's box starts
-    // below it there too, so Saves to (and CamFrame's switch in it) is never under the box.
+    // With OBS off, a phone shows Saves to under OBS's dot all the time (TOOLS-541), and it takes room while
+    // CamFrame is on: the long cue's box starts below it then, so Saves to (and CamFrame's switch in it) is never under the box.
     const off = await browser.newContext(SIDEWAYS);
+    await off.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
     const q = await off.newPage();
     watch(q);
     try {
@@ -1310,13 +1309,13 @@ export async function run({ browser, base, mode, out }) {
         const look = getComputedStyle(document.querySelector("#saves-btn"));
         return { saves: saves.bottom, savesShown: saves.height > 0 && look.visibility === "visible" && look.opacity === "1", box: box.top, inView: box.bottom <= innerHeight && use.bottom <= box.bottom, clearOfDock: box.bottom <= dock.top };
       });
-      assert.ok(meet.savesShown && meet.box >= meet.saves, `OBS off, phone sideways: the cue's box starts below Saves to: ${JSON.stringify(meet)}`);
+      assert.ok(meet.savesShown && meet.box >= meet.saves, `OBS off, CamFrame on, phone sideways: the cue's box starts below Saves to: ${JSON.stringify(meet)}`);
       assert.ok(meet.inView && meet.clearOfDock, `OBS off, phone sideways: the box, with Skip and Use, stays on the screen above the control bar: ${JSON.stringify(meet)}`);
       await shot(q, "record-light-long-cue-sideways-obs-off");
     } finally {
       await off.close();
     }
-    ok("with OBS off on a phone held sideways, the longest cue's box starts below Saves to, which shows under OBS's dot, and Skip and Use stay in view above the control bar");
+    ok("with OBS off and CamFrame on, on a phone held sideways, the longest cue's box starts below Saves to, which shows under OBS's dot, and Skip and Use stay in view above the control bar");
   }
 
   // A password typed again while OBS has taken a take's start and not begun it: the take is given up and read

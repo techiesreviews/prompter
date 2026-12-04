@@ -1433,7 +1433,8 @@ export async function run({ browser, base, mode, dist, out }) {
   ok("CamFrame off with OBS off: Saves to shows under OBS's dot on hover or focus, CamFrame's row comes first in its popover, and CamFrame turns on by mouse and by keyboard; OBS on puts the row back at the end, OBS off first again");
 
   // The same on a phone (no hover, so Saves to always shows with OBS off): Text only's card and the reading line,
-  // dragged to the top, stay below it, also once CamFrame is off, as Saves to stays to turn it on again.
+  // dragged to the top, stay below it while CamFrame is on. Once CamFrame is off, Saves to stays to turn it on again,
+  // but takes no room: the line goes back up as high as it may.
   const cfPhone = await browser.newContext(MOBILE);
   await cfPhone.addInitScript(NO_SPEECH);
   await cfPhone.addInitScript(() => {
@@ -1479,8 +1480,20 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfp.keyboard.press("Escape");
   await cfp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
   assert.equal(await cfp.locator("#saves-btn").isVisible(), true, "CamFrame off: Saves to stays, to turn it on again");
-  assert.deepEqual([await lineAt(), await below()], [[heldAt, highest], { card: true, line: true }], "CamFrame off: the card and the line still stay below Saves to");
+  assert.deepEqual(await lineAt(), [highest, highest], "CamFrame off: Saves to stays, and the line goes back up as high as it may");
   await cfPhone.close();
+  // A phone with OBS and CamFrame off: Saves to shows, but the reading line put near the top stays where it was put
+  // (TOOLS-541 release fix 2: a phone reader keeps the whole screen).
+  const plainPhone = await browser.newContext(MOBILE);
+  await plainPhone.addInitScript(NO_SPEECH);
+  await plainPhone.addInitScript(() => localStorage.setItem("prompter-line", "0.08"));
+  const pp = await plainPhone.newPage();
+  cfWatch(pp, "OBS and CamFrame off, phone");
+  await pp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await pp.locator(".section").first().waitFor();
+  await pp.locator("#saves-btn").waitFor({ state: "visible" });
+  assert.deepEqual(await pp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]).then(([at, put]) => at === put), true, "phone, OBS and CamFrame off: the line put at 8% sits at 8%, not below Saves to");
+  await plainPhone.close();
   // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
   // on one line and nothing scrolls sideways.
   const tiny = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 700 } });
@@ -1500,7 +1513,24 @@ export async function run({ browser, base, mode, dist, out }) {
   });
   assert.deepEqual(tinyFits, { sideways: true, inside: true, cut: true, oneLine: true, named: true }, "320px phone, OBS off: the folder line is cut short on one line, inside the page, and nothing scrolls sideways");
   await tiny.close();
-  ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it, also once CamFrame is off");
+  // A narrow window with a mouse (600px): Saves to's words are hidden there, so the paste window names the folder line,
+  // and the folder line's name for screen readers still says Saves to.
+  const narrow = await browser.newContext({ viewport: { width: 600, height: 800 }, hasTouch: false });
+  await narrow.addInitScript(NO_SPEECH);
+  const np = await narrow.newPage();
+  cfWatch(np, "OBS off, 600px window with a mouse");
+  await np.goto(`${base}/#demo`);
+  await np.locator(".section").first().waitFor();
+  await (await dock(np, ".open-btn")).click();
+  await np.locator('#open-menu [data-action="paste"]').click();
+  await np.locator(".paste-dialog[open]").waitFor();
+  const narrowCue = await np.locator(".cue-off").textContent();
+  assert.deepEqual([narrowCue.includes("folder line"), narrowCue.includes("Saves to")], [true, false], `600px with a mouse: the sentence names the folder line, as Saves to's words are hidden: ${narrowCue}`);
+  await np.keyboard.press("Escape");
+  await np.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  assert.deepEqual(await np.evaluate(() => { const b = document.querySelector("#saves-btn"); return [b.innerText.includes("Saves to"), (b.getAttribute("aria-label") || "").includes("Saves to")]; }), [false, true], "600px: no Saves to on screen, but its name for screen readers says Saves to");
+  await narrow.close();
+  ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it while CamFrame is on; with CamFrame off the line keeps its place; a narrow window with a mouse names the folder line");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
@@ -4174,12 +4204,11 @@ export async function run({ browser, base, mode, dist, out }) {
   await shot(TL, "line-moved-mobile");
   await TL.evaluate(() => window.scrollBy(0, 500));
   await shot(TL, "fade-read-text-mobile");
-  // A new window height keeps the line at the same share of it (and remembered). The height leaves that share
-  // below Saves to, which a phone shows under OBS's dot with OBS off (TOOLS-541), so the line is not held lower.
-  await TL.setViewportSize({ width: 390, height: 760 });
+  // A new window height keeps the line at the same share of it (and remembered).
+  await TL.setViewportSize({ width: 390, height: 700 });
   await settle(TL);
   const resized = await lineOf(TL);
-  assert.deepEqual([resized.top, resized.css, resized.now, resized.stored], [Math.round(760 * moved.stored), `${Math.round(760 * moved.stored)}px`, "15", moved.stored], "after a resize the line keeps its share of the window");
+  assert.deepEqual([resized.top, resized.css, resized.now, resized.stored], [Math.round(700 * moved.stored), `${Math.round(700 * moved.stored)}px`, "15", moved.stored], "after a resize the line keeps its share of the window");
   await TL.setViewportSize({ width: 390, height: 844 });
   await settle(TL);
   // Two quick taps on the tab put the line back at 34%.
@@ -5212,11 +5241,9 @@ export async function run({ browser, base, mode, dist, out }) {
     await TP.waitForTimeout(900);
     const card = await TP.evaluate(() => {
       const r = document.querySelector(".next-up").getBoundingClientRect();
-      // With OBS off a phone shows Saves to under OBS's dot (TOOLS-541): the card starts just below it.
-      const saves = document.querySelector("#saves-btn").getBoundingClientRect().bottom;
-      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top >= saves && r.top < saves + 40, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
+      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    assert.deepEqual([card.fits, card.top, card.aboveLine], [true, true, true], "a card at the top, just below Saves to, above the reading line, nothing scrolls sideways");
+    assert.deepEqual([card.fits, card.top < 40, card.aboveLine], [true, true, true], "a card at the top, above the reading line, nothing scrolls sideways");
     assert.equal((await stripRows(TP)).length, 2, "the switch that just happened and the next one");
     assert.equal(await TP.evaluate(() => { const cs = getComputedStyle(document.querySelector(".script")); return cs.paddingLeft === cs.paddingRight; }), true, "the column's sides stay even");
     await shot(TP, "text-only-mobile");
@@ -5245,9 +5272,8 @@ export async function run({ browser, base, mode, dist, out }) {
     await shot(TH, "text-only-mobile-high-line");
     await highPhone.close();
     // A very small phone window with two long reminders next: too tall at the top and too tall above the
-    // control bar, so the row further ahead waits and the card keeps clear of the line being read. The height
-    // leaves one row room under the line, which a phone holds below Saves to with OBS off (TOOLS-541).
-    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 300 } });
+    // control bar, so the row further ahead waits and the card keeps clear of the line being read.
+    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
     await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
     const TT = await tinyPhone.newPage();
     watch(TT, "text only, tiny phone");
@@ -5286,11 +5312,10 @@ export async function run({ browser, base, mode, dist, out }) {
     }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
-    // run into the note, so it goes low, clear of the note and of the line being read. The line is low enough
-    // for the note to fit between it and Saves to, which a phone shows under OBS's dot with OBS off (TOOLS-541).
+    // run into the note, so it goes low, clear of the note and of the line being read.
     const notePhone = await browser.newContext(MOBILE);
     await notePhone.addInitScript(SPEECH_STUB);
-    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.2"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.15"); localStorage.setItem("prompter-voice-ok", "yes"); });
     const TN = await notePhone.newPage();
     watch(TN, "text only phone, speech note");
     await TN.goto(await makeLink(longRows, "lex", base));
