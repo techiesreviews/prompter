@@ -1500,6 +1500,17 @@ export async function run({ browser, base, mode, dist, out }) {
     return [document.elementFromPoint(Math.max(4, saves.left / 2), y)?.className, document.elementFromPoint(Math.min(innerWidth - 4, (saves.right + innerWidth) / 2), y)?.className];
   }), ["line-handle", "line-handle"], "phone, OBS and CamFrame off: the line at 8% can still be dragged beside Saves to");
   assert.equal(await pp.evaluate(() => document.querySelector(".toast").hasAttribute("data-low")), true, "phone, OBS and CamFrame off: with the line under Saves to, the speech note goes low, never over Saves to");
+  // A long typed folder name widens Saves to as far as it goes: the line still takes a drag at both edges.
+  await pp.locator("#saves-btn").click();
+  await pp.locator("#files-pop:popover-open").waitFor();
+  await pp.locator("#folder-name").fill("a-very-long-project-folder-name-for-the-tests");
+  await pp.keyboard.press("Escape");
+  await pp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  assert.deepEqual(await pp.evaluate(() => {
+    const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line"));
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    return { left: document.elementFromPoint(8, y)?.className, right: document.elementFromPoint(innerWidth - 8, y)?.className, bands: saves.left >= 16 && innerWidth - saves.right >= 16 };
+  }), { left: "line-handle", right: "line-handle", bands: true }, "phone, a long folder name: at least 16px of the line beside Saves to on each side still takes a drag");
   await plainPhone.close();
   // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
   // on one line and nothing scrolls sideways.
@@ -5280,9 +5291,11 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(high, { open: true, missed: true, clear: true, hint: true, uncovered: true }, "Missed and Open in view; the card clear of the reading line and above the main screen note");
     await shot(TH, "text-only-mobile-high-line");
     await highPhone.close();
-    // A very small phone window with two long reminders next: too tall at the top and too tall above the
+    // A very small window with two long reminders next: too tall at the top and too tall above the
     // control bar, so the row further ahead waits and the card keeps clear of the line being read.
-    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    // (A mouse window: on a touch screen with OBS off the card starts below Saves to and the line may sit
+    // under it, so a 240px phone cannot keep both clear; that case is checked just below.)
+    const tinyPhone = await browser.newContext({ viewport: { width: 320, height: 240 } });
     await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
     const TT = await tinyPhone.newPage();
     watch(TT, "text only, tiny phone");
@@ -5320,6 +5333,29 @@ export async function run({ browser, base, mode, dist, out }) {
       return { rows: rows.length, inView: card.top >= 0 && card.bottom <= innerHeight, clear: card.bottom < y || card.top >= y + row };
     }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
+    // A tiny phone with OBS and CamFrame off (TOOLS-541 release fix 2): the card never slides under Saves to,
+    // stays on screen with its first row, upright and held sideways.
+    const savesPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    await savesPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const SP = await savesPhone.newPage();
+    watch(SP, "text only, tiny phone, Saves to");
+    await SP.goto(await makeLink(longRows, "lex", base));
+    await SP.locator(".next-up").waitFor();
+    await SP.locator("#saves-btn").waitFor({ state: "visible" });
+    const besideSaves = () => SP.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      return { apart: card.bottom <= saves.top || card.top >= saves.bottom || card.right <= saves.left || card.left >= saves.right,
+        first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight };
+    });
+    await SP.waitForTimeout(300);
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "320×240 phone, OBS off: the card's first row on screen, never under Saves to");
+    await shot(SP, "text-only-tiny-phone-saves");
+    await SP.setViewportSize({ width: 844, height: 390 });
+    await SP.waitForTimeout(300);
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "phone held sideways, OBS off: the card's first row on screen, never under Saves to");
+    await savesPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
     // run into the note, so it goes low, clear of the note and of the line being read. (The line sits just
     // low enough for the note to fit under Saves to, which shows at the top on a phone: TOOLS-541.)
@@ -5354,7 +5390,7 @@ export async function run({ browser, base, mode, dist, out }) {
       const pillPhone = await browser.newContext(MOBILE);
       await pillPhone.addInitScript(([t]) => {
         localStorage.setItem("prompter-text-only", "on");
-        localStorage.setItem("prompter-line", "0.12");
+        localStorage.setItem("prompter-line", "0.2"); // just under Saves to, which shows at the top on a phone with OBS off (TOOLS-541)
         if (!localStorage.getItem("prompter-agent")) localStorage.setItem("prompter-agent", JSON.stringify({ token: t, createdAt: Date.now() }));
       }, [stripToken]);
       const TQ = await pillPhone.newPage();
@@ -5371,9 +5407,9 @@ export async function run({ browser, base, mode, dist, out }) {
         const pill = box(".ask-pill");
         const y = box(".reading-line").top;
         const overlap = !(card.bottom <= pill.top || card.top >= pill.bottom || card.right <= pill.left || card.left >= pill.right);
-        return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60 };
+        return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60, underSaves: pill.top >= box("#saves-btn").bottom };
       });
-      assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true }, "the pill just above the line, the card clear of both");
+      assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true, underSaves: true }, "the pill just above the line and below Saves to, the card clear of both");
       // The cue box covers the card: the keyboard cannot reach it behind the box.
       await TQ.locator(".ask-pill").click();
       await TQ.locator(".ask-box").waitFor();
@@ -5389,7 +5425,7 @@ export async function run({ browser, base, mode, dist, out }) {
       await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
       await TQ.setViewportSize({ width: 390, height: 440 });
       await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "low");
-      assert.deepEqual(await apart(), { place: "low", overlap: false, clear: true }, "on a short screen the pill goes low, and the card above it");
+      assert.deepEqual(await apart(), { place: "low", overlap: false, clear: true, underSaves: true }, "on a short screen the pill goes low, and the card above it");
       await pillPhone.close();
     }
     // A script with nothing hidden: Text only draws the column exactly where Everything does.

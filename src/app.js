@@ -3073,7 +3073,6 @@ function placeNext() {
   if (nextUp.hidden) return;
   const narrow = matchMedia("(width < 1240px)").matches;
   nextUp.removeAttribute("data-low");
-  nextUp.removeAttribute("data-tight");
   nextUp.removeAttribute("data-up");
   nextUp.style.removeProperty("inset-block-end");
   for (const li of nextList.children) li.hidden = false;
@@ -3086,32 +3085,25 @@ function placeNext() {
     const limit = Math.min(reading.y, pillAbove ? askPill.getBoundingClientRect().top : Infinity, note && !note.low ? note.top : Infinity);
     const below = reading.y + parseFloat(getComputedStyle(main).lineHeight);
     const shown = [...nextList.children].filter((li) => getComputedStyle(li).display !== "none");
-    // "tight": the top of the window, under Saves to (which stays above the card and usable), only when
-    // without hover and with OBS off neither place below Saves to nor low fits.
-    const over = (place) => {
-      const low = place === "low";
+    const over = (low) => {
       nextUp.toggleAttribute("data-low", low);
-      nextUp.toggleAttribute("data-tight", place === "tight");
       nextUp.style.removeProperty("inset-block-end");
       if (low && note?.low) nextUp.style.insetBlockEnd = `${Math.max(parseFloat(getComputedStyle(nextUp).insetBlockEnd), innerHeight - note.top + 8)}px`;
       const r = nextUp.getBoundingClientRect();
       return Math.max(0, low ? below - r.top : r.bottom + 12 - limit);
     };
     let best = null;
-    const places = [["top", "low"], ...(noHover.matches && !recOn() ? [["tight"]] : [])];
-    for (const tries of places) {
-      for (let n = shown.length; n > 0; n--) {
-        shown.forEach((li, i) => { li.hidden = i >= n; });
-        for (const place of tries) {
-          const o = over(place);
-          if (!o) return;
-          if (!best || o < best.o) best = { n, place, o };
-        }
+    for (let n = shown.length; n > 0; n--) {
+      shown.forEach((li, i) => { li.hidden = i >= n; });
+      for (const low of [false, true]) {
+        const o = over(low);
+        if (!o) return;
+        if (!best || o < best.o) best = { n, low, o };
       }
     }
     if (!best) return;
     shown.forEach((li, i) => { li.hidden = i >= best.n; });
-    over(best.place);
+    over(best.low);
     return;
   }
   // The Reconnecting note keeps its room: low, the strip stays above it; above the line, a strip moved up stays under it.
