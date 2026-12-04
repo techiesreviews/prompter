@@ -311,6 +311,8 @@
     }
     /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
     :root:has(.rec:not([hidden], [data-off])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
+    /* Without hover, Saves to always shows under OBS's dot while CamFrame is on with OBS off (TOOLS-541): the same room. */
+    @media (hover: none) { :root:has(.rec[data-off][data-camframe]:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); } }
     .next-up[data-low] { inset-block: auto calc(var(--dock-h, 88px) + 8px); } /* above the control bar and any note over it */
     :root:has(.ask-pill[data-place="low"]:not([hidden])) .next-up[data-low] { inset-block-end: max(calc(var(--dock-h, 88px) + 56px), calc(136px + env(safe-area-inset-bottom, 0px))); } /* and above the low cue pill (the speech note, when low too: placeNext) */
     .next-up-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
@@ -391,6 +393,11 @@
        cue never covers the light, so a take can still be stopped. */
     :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
       inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
+    }
+    @media (hover: none) { /* and below Saves to, shown under OBS's dot while CamFrame is on with OBS off (TOOLS-541) */
+      :root:not([data-view="empty"]):has(.rec[data-off][data-camframe]:not([hidden])) .ask-box {
+        inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
+      }
     }
   }
   .ask-box:focus { outline: none; } /* no ring or edge on the box (Lex, 2026-11-25); its buttons keep theirs */
