@@ -848,8 +848,12 @@
   .pop .row.busy .dot { background: var(--muted); animation: blink 1s infinite; }
   .pop .row b { display: block; font-weight: 600; font-size: 14px; }
   .pop .row .s { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
-  /* "Open on" names the screen as the system calls it, which can be long: the button wraps rather than squeezing the row's words. */
-  .pop .row .btn.screen { max-inline-size: 9em; overflow-wrap: anywhere; }
+  /* The main screen's row: "Open on" names the screen as the system calls it, which can be long. The button wraps
+     at 9em, and goes under the words when they would have less than 7em beside it (a narrow window), rather than squeezing them. */
+  #screen-row { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 8px; }
+  #screen-row .dot { flex: none; margin-inline-end: 9px; } /* with the gap, the 18px column of the other rows */
+  #screen-row > span:not(.dot) { flex: 1 1 7em; min-inline-size: 0; }
+  #screen-row .btn.screen { max-inline-size: 9em; overflow-wrap: anywhere; margin-inline-start: auto; }
   .pop .row.ok .s { color: var(--muted); }
   .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
   .pop p { margin: 0 0 12px; color: var(--muted); }

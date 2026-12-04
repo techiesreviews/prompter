@@ -3068,17 +3068,32 @@ export async function run({ browser, base, mode, dist, out }) {
   await LN.waitForFunction(() => document.querySelector("#screen-s").textContent.startsWith("Open on DELL"), null, { timeout: 3000 });
   await longWin.close();
   await LN.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
-  await openPop(LN, "#screen-pop");
-  const longRow = await LN.evaluate(() => {
-    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
-    const words = box("#screen-row b"), button = box("#screen-toggle"), row = box("#screen-row");
-    return { label: document.querySelector("#screen-toggle").textContent, words: words.width, gap: button.left - words.right, inside: button.right <= row.right + 0.5 };
-  });
-  assert.equal(longRow.label, "Open on DELL U2723QE (DisplayPort 1) Extended", "the button still names the screen");
-  assert.ok(longRow.words >= 80 && longRow.gap >= 0 && longRow.inside, `Main screen keeps its room and the button stays in the row: ${JSON.stringify(longRow)}`);
-  await shot(LN, "main-screen-long-name-desktop");
+  // At a desktop width the button sits beside the words; in a narrow window it may go under them.
+  // The control bar is wider than a 195px window, so there the popover is opened without its button.
+  for (const width of [1366, 320, 195]) {
+    await LN.keyboard.press("Escape");
+    await LN.setViewportSize({ width, height: 800 });
+    if (width >= 320) await openPop(LN, "#screen-pop");
+    else await LN.evaluate(() => document.querySelector("#screen-pop").showPopover());
+    const longRow = await LN.evaluate(() => {
+      const button = document.querySelector("#screen-toggle"), title = document.querySelector("#screen-row b");
+      const lines = document.createRange();
+      lines.selectNodeContents(title);
+      const words = title.getBoundingClientRect(), btn = button.getBoundingClientRect(), row = document.querySelector("#screen-row").getBoundingClientRect();
+      return {
+        label: button.textContent, words: words.width, titleLines: lines.getClientRects().length,
+        beside: btn.left >= words.right - 0.5, below: btn.top >= words.bottom - 0.5,
+        inside: btn.left >= row.left - 0.5 && btn.right <= row.right + 0.5, fits: button.scrollWidth <= button.clientWidth + 1,
+      };
+    });
+    assert.equal(longRow.label, "Open on DELL U2723QE (DisplayPort 1) Extended", "the button still names the screen");
+    assert.ok(longRow.words >= 80 && longRow.titleLines === 1 && (longRow.beside || longRow.below) && longRow.inside && longRow.fits,
+      `at ${width}px Main screen keeps its room and the whole button stays in the row: ${JSON.stringify(longRow)}`);
+    if (width === 1366) assert.ok(longRow.beside, `at a desktop width the button sits beside the words: ${JSON.stringify(longRow)}`);
+    await shot(LN, `main-screen-long-name-${width}`);
+  }
   await longCtx.close();
-  ok("a screen with a long name: the popover's Open on button wraps inside the row and the Main screen words keep their room");
+  ok("a screen with a long name: the popover's Open on button wraps inside the row, and goes under the Main screen words in a narrow window, so they keep their room");
   // The first Connect with a page at the reading line: the window waits on its own page until the
   // permission is answered, moves to the other screen, and only then gets the page (a window showing
   // another site can no longer be moved).
