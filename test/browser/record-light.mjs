@@ -1367,6 +1367,16 @@ export async function run({ browser, base, mode, out }) {
     assert.equal(await pp.evaluate(() => window.__screen.openPages.length), 0, "the pages' own windows closed when the take started");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
+    // Back to the start screen (as another script does) while the pages' windows are open: they close at
+    // once, well before the run's own wait (3 s) would close them, so the old script's pages never stay on
+    // the main screen's area.
+    await pp.reload();
+    await open(pp, linked);
+    await connectNow();
+    await until(pp, () => window.__screen.openPages.length > 0);
+    await pp.evaluate(() => document.querySelector('#open-menu [data-action="start"]').click());
+    await until(pp, () => window.__screen.openPages.length === 0, undefined, 1500);
+    await pp.locator('.empty [data-action="paste"]').waitFor();
     // Retry during a take opens nothing either, and says why: the pages failed before the take (their
     // windows refused), then a take started.
     await pp.reload();

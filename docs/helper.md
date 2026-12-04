@@ -4,7 +4,8 @@ The helper is a small add-on for Chrome or Edge on the computer you record with.
 your script opens gets a tab of its own on the main screen. The Prompter brings the right tab to the
 front at its line, so pages never load again (the Playground keeps its state), and scrolling back
 brings the earlier page back. Without it, opening the main screen opens every page at once in a
-window of its own (allow pop-ups for the site), then the main screen loads each page in turn.
+window of its own (allow pop-ups for the site), then the main screen shows each page when the reading
+reaches it.
 
 It only works on the Prompter's own site, its test copy and this computer (for testing). It does not
 send anything anywhere, or keep anything after you close the browser, except the sites you said

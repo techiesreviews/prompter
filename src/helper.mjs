@@ -3,7 +3,7 @@
 // served as HELPER_ZIP) that keeps one main screen window of its own with a real tab per page: the
 // Prompter brings the right tab to the front at its line, so a page opened once (the Playground) never
 // loads again. Without the helper each page opens in a window of its own when the main screen opens,
-// then the main screen loads each page in turn.
+// then the main screen shows each page when the reading reaches it.
 // The helper's content script runs only on this site, its preview and localhost (helper/manifest.json)
 // and talks with the page through window.postMessage in this tab only; the page asks it to open its
 // window, show a page or show its own waiting page, spotlight words on a page, or ask about the
