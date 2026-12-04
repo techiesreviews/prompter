@@ -475,6 +475,8 @@
     font: 500 13px/1.2 var(--font-body); color: var(--text); background: var(--chip); box-shadow: var(--shadow);
     opacity: 0; visibility: hidden;
   }
+  /* The Main screen tip says its state, which can be long: it wraps instead of running off a narrow window. */
+  .screen-btn::after { white-space: normal; inline-size: max-content; max-inline-size: min(200px, 80vw); text-align: center; }
   .dock-btn:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) and (pointer: fine) { .dock-btn:hover::after { opacity: 1; visibility: visible; transition-delay: 300ms; } }
   .dock-btn[aria-expanded="true"]::after { display: none; }
@@ -1119,7 +1121,7 @@
 <!-- The main screen; the script's pages open by themselves once it is on (prepRun in app.js). -->
 <div class="pop screen-pop" id="screen-pop" popover aria-label="Main screen">
   <div class="rows">
-    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
+    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
   </div>
   <div class="group" id="page-fails" hidden>
     <div class="rows" id="fail-rows"></div>

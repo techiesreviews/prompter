@@ -3127,14 +3127,22 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await opening(), ["Opening 2 pages…", "1 of 2 pages did not open."], "a window that cut itself off is not counted as open");
   await openPop(PW, "#screen-pop");
   assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["More rules"]);
-  assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), ["The site cut its window off: close that window by hand"], "why, and what to do");
+  assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), ["Its window closed or cut itself off: close it by hand if it is still open"], "why, and what to do");
   assert.ok((await PW.evaluate(() => JSON.parse(localStorage.getItem("prompter-cut-sites")))).includes("cut2.localhost"), "the site is remembered");
   const cutWin = wins.slice(before).find((w) => !w.isClosed() && w.url().startsWith(cut2));
   assert.ok(cutWin, "its window is still open: the Prompter cannot close it");
+  // Its Retry opens nothing (the site now opens in a window of its own at its line) and says so.
+  await PW.evaluate(() => { window.__said.length = 0; });
+  const beforeRetry = wins.length;
+  await PW.locator('#page-fails [data-action="retry-pages"]').click();
+  await PW.waitForTimeout(500);
+  assert.equal(await PW.locator("#page-fails").isHidden(), true, "the failure is gone from the popover");
+  assert.ok((await PW.evaluate(() => window.__said)).includes("Those pages open in a window of their own at their line."), "the status line says what happens instead");
+  assert.equal(wins.length, beforeRetry, "no page window opens");
   await cutWin.close(); // by hand
   await PW.keyboard.press("Escape");
   await prepCtx.close();
-  ok("pre-open (TOOLS-540): opening the main screen opens every page the script opens by itself, all at the same time in windows of their own that close again (about 3 s for three pages, before about 10 s), once each, the keys staying with the Prompter; then the main screen shows the page at the reading line (or its own waiting page); a site that cuts the main screen off is left for its own window, and a new one that cuts its window off is named as failed (close that window by hand) and remembered; one short line says how it goes (Opening 3 pages…, All 3 open), nothing pops up; a blocked page is named on the main screen's control with why (Pop-ups blocked: allow pop-ups for this site), a Retry and the helper's link, and the bar's button and its tooltip show it; Retry from the keyboard keeps the keys in the popover; while it runs the reading line sends nothing; no Before recording button or popup");
+  ok("pre-open (TOOLS-540): opening the main screen opens every page the script opens by itself, all at the same time in windows of their own that close again (about 3 s for three pages, before about 10 s), once each, the keys staying with the Prompter; then the main screen shows the page at the reading line (or its own waiting page); a site that cuts the main screen off is left for its own window, and a new one that cuts its window off is named as failed (close it by hand if it is still open) and remembered, its Retry opening nothing and saying it opens in a window of its own at its line; one short line says how it goes (Opening 3 pages…, All 3 open), nothing pops up; a blocked page is named on the main screen's control with why (Pop-ups blocked: allow pop-ups for this site), a Retry and the helper's link, and the bar's button and its tooltip show it; Retry from the keyboard keeps the keys in the popover; while it runs the reading line sends nothing; no Before recording button or popup");
   }
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the bar's Main screen button says off, one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");

@@ -2802,8 +2802,9 @@ function markShown() {
 // counts as failed (Pop-ups blocked: allow pop-ups for this site). A page whose window cuts itself off
 // (Cross-Origin-Opener-Policy) counts as failed too (the Prompter can no longer close that window) and is
 // remembered as a site that opens in a window of its own from then on; a site already known for that is
-// left for its line or its link button. Afterwards the main screen goes back to the page at the reading line, or to its own
-// waiting page while none is above it yet, so no page shows early on a screen that may be recorded.
+// left for its line or its link button. Afterwards the main screen goes back to the page at the reading
+// line, or to its own waiting page while none is above it yet, so no page shows early on a screen that
+// may be recorded.
 // The status line reads out how many open, then only what failed; the failures, with why and a Retry,
 // are in the Main screen popover.
 let prepRun = null; // { script, timer, of, wins } while the pages open
@@ -2854,14 +2855,16 @@ function clearFailed() {
 // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
 const notDuringTake = () => setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording.");
 // The popover's Retry: the pages that failed open again, on the main screen that is open now. The list of
-// failures hides while they open, so the keys move to the popover's main button first.
+// failures hides while they open, so the keys move to the main screen's status words first (the main
+// button would close the main screen at a second Enter). A page whose window cut itself off is not tried
+// again: it opens in a window of its own at its line, and the status line says so.
 function retryPages() {
   if (prepRun || !connected()) return;
   if (takeRuns()) { notDuringTake(); return; }
-  if ($("#page-fails").contains(document.activeElement)) connectBtn.focus();
+  if ($("#page-fails").contains(document.activeElement)) $("#screen-s").focus();
   clearFailed();
   const of = pagesHere().filter((p) => prepState(p) === "wait").length;
-  if (!of) { drawScreen(); return; }
+  if (!of) { drawScreen(); setStatus("Those pages open in a window of their own at their line."); return; }
   prepRun = { script: scripts.now, timer: 0, of, wins: [] };
   startPrep();
 }
@@ -2914,12 +2917,13 @@ function prepByWindows(run, pages) {
     for (const { win, page } of run.wins) {
       // A window that reads as closed before its time cut itself off from the Prompter: its site would
       // cut the main screen off too, so it opens in a window of its own from then on. The Prompter can
-      // no longer close that window either, so it is named as failed with what to do.
+      // no longer close that window either, so it is named as failed with what to do. A window closed by
+      // hand reads the same, so the words fit both.
       if (win.closed) {
         const host = hostOf(page.url);
         const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
         if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
-        failPage(script, page.url, "The site cut its window off: close that window by hand");
+        failPage(script, page.url, "Its window closed or cut itself off: close it by hand if it is still open");
       } else script.prepared.set(page.url, "ready");
     }
     finishPrep(run);
