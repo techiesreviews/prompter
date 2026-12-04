@@ -847,7 +847,9 @@
   .pop .row.ok .dot { background: var(--ok); }
   .pop .row.busy .dot { background: var(--muted); animation: blink 1s infinite; }
   .pop .row b { display: block; font-weight: 600; font-size: 14px; }
-  .pop .row .s { display: block; font-size: 13px; color: var(--dim); }
+  .pop .row .s { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+  /* "Open on" names the screen as the system calls it, which can be long: the button wraps rather than squeezing the row's words. */
+  .pop .row .btn.screen { max-inline-size: 9em; overflow-wrap: anywhere; }
   .pop .row.ok .s { color: var(--muted); }
   .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
   .pop p { margin: 0 0 12px; color: var(--muted); }
@@ -871,7 +873,7 @@
     .rec:is(:hover, :has(:focus-visible)) .saves, body:has(#files-pop:popover-open) .saves { transition: opacity var(--fly-in) ease-out, visibility 0s !important; }
     .rec:has(:focus-visible) .saves, .rec:has(.rec-star:focus-visible) .rec-star { transition: none !important; }
     .edge, .files .f, .md .ln, .badge, .dock-btn .state-dot { transition: none; }
-    .files .f.new, .pop .row.busy .dot, .rec-star[data-busy], .dock-btn[data-state="busy"] .state-dot { animation: none; }
+    .files .f.new, .pop .row.busy .dot, .rec-star[data-busy], .dock-btn[data-state="busy"] .state-dot, .obs-dot[data-state="busy"]::before { animation: none; }
   }
 
   @media (max-width: 760px) {
