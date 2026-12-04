@@ -4168,10 +4168,10 @@ export async function run({ browser, base, mode, dist, out }) {
     const rest = getComputedStyle(el.querySelector(".cue-rest"));
     return { what: what.color, weight: what.fontWeight, rest: rest.color, size: parseFloat(getComputedStyle(el).fontSize) / parseFloat(getComputedStyle(el.closest(".script")).fontSize) };
   });
-  assert.equal(cueLook.what, "oklch(0.763 0.027 282)", "the camera words are small and dimmed like a reminder (TOOLS-486)");
+  assert.equal(cueLook.what, "oklch(0.763 0.027 282)", "the camera words are dimmed like a reminder (TOOLS-486)");
   assert.equal(cueLook.weight, "700", "and bold, so they still read as an instruction");
   assert.equal(cueLook.rest, "oklch(0.763 0.027 282)", "the line's other words stay muted");
-  assert.ok(cueLook.size > 0.5, "a little larger than an ordinary reminder (half the text size)");
+  assert.ok(Math.abs(cueLook.size - 0.75) < 0.01, "three quarters of the text size, like a reminder (TOOLS-543)");
   await passCue(0);
   await C.waitForTimeout(700);
   assert.deepEqual(cam.seen, [], "off by default: nothing is sent, not even a status check");
