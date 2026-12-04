@@ -117,6 +117,10 @@ Opens from the dot by the record light: the OBS link, its address and its passwo
 **Files popover**:
 Opens from the saves line under the record light: the project folder, each scene's takes with their star, best-takes.md and the CamFrame link.
 
+**Saves line**:
+The line under the record light (with OBS off, under OBS's dot) that reads "Saves to" and the project folder; it opens the Files popover. On a phone or a narrow window it shows only the folder, so words on screen call it **the folder line** there.
+_Avoid_: Saves to button
+
 **Width**:
 How wide the script column is, from 20 to 100 % of the window, with the steps **Narrow**, **Medium** and **Full**.
 
