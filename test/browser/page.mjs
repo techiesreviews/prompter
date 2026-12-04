@@ -76,18 +76,41 @@ export const SPEECH_STUB = () => {
   delete window.webkitSpeechRecognition;
 };
 // Replaces window.open with a fake main-screen window that records every
-// address it is sent to: window.__screen.visits.
+// address it is sent to: window.__screen.visits. A page that opens in a
+// window of its own while the main screen opens (a name starting
+// "prompter-main-screen-page") gets a fake of its own:
+// window.__screen.pages lists their addresses, window.__screen.openPages
+// the ones not closed yet.
 export const SCREEN_STUB = () => {
   const visits = [];
-  let href = "about:blank";
-  const fake = {
-    closed: false,
-    document: { title: "", body: { style: {}, textContent: "" } },
-    location: { get href() { return href; }, set href(url) { href = url; visits.push(url); } },
-    close() { this.closed = true; },
+  const others = [];
+  const makeFake = (onVisit) => {
+    let href = "about:blank";
+    return {
+      closed: false,
+      document: { title: "", body: { style: {}, textContent: "" } },
+      location: { get href() { return href; }, set href(url) { href = url; onVisit(url); } },
+      close() { this.closed = true; },
+      focus() {},
+    };
   };
-  window.__screen = { visits, get closed() { return fake.closed; } };
-  window.open = (url) => { if (url) fake.location.href = url; return fake; };
+  const fake = makeFake((url) => visits.push(url));
+  window.__screen = {
+    visits,
+    get closed() { return fake.closed; },
+    get pages() { return others.map((w) => w.location.href); },
+    get openPages() { return others.filter((w) => !w.closed).map((w) => w.location.href); },
+  };
+  window.open = (url, name) => {
+    if (name?.startsWith("prompter-main-screen-page")) {
+      const own = makeFake(() => {});
+      if (url) own.location.href = url;
+      others.push(own);
+      return own;
+    }
+    if (url) fake.location.href = url;
+    return fake;
+  };
 };
 
 // A script with a top link and an inline link mid-section, then a section
@@ -402,11 +425,12 @@ export async function run({ browser, base, mode, dist, out }) {
   // While the main screen is open its own button closes it (v10), so a Connect pressed again while it
   // is open comes from the note above the bar ("Connect main screen").
   const connectAgain = (page) => page.locator('.screen-hint [data-action="connect"]').dispatchEvent("click");
-  // Connect main screen pre-opens every page of the script, one at a time (PREOPEN_MS each); a check
-  // about what the reading line sends waits that run out first. With the fake main screen
-  // (SCREEN_STUB) its visits start empty again, so they hold only what the reading line sends.
-  // (Before the run starts, the first Connect may still wait for the browser's window placement answer.)
-  const preopenEnd = (page) => page.waitForFunction(() => document.querySelector(".status").textContent === "All pages opened.", null, { timeout: 60000 });
+  // Connect main screen opens every page of the script by itself, all at once in windows of their own
+  // (closed again after PREOPEN_MS); a check about what the reading line sends waits that run out
+  // first. With the fake main screen (SCREEN_STUB) its visits start empty again, so they hold only
+  // what the reading line sends. (Before the run starts, the first Connect may still wait for the
+  // browser's window placement answer.)
+  const preopenEnd = (page) => page.waitForFunction(() => /^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(document.querySelector(".status").textContent), null, { timeout: 60000 });
   const connectQuiet = async (page) => {
     await viaPop(page, ".screen");
     await preopenEnd(page);
@@ -1209,10 +1233,24 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(page, "#screen-btn")).click();
   await popAbove(page, "#screen-pop", "#screen-btn", "desktop main screen");
   assert.deepEqual([await page.locator("#screen-s").textContent(), await page.locator("#screen-toggle").textContent()], ["Not open", "Open"], "no second screen known yet: a plain Open");
+  // TOOLS-540: the list of pages waits behind Show pages; the old note is a short link to install the helper.
+  assert.ok(await page.locator("#page-group").isHidden(), "the list of pages is not shown by itself");
+  const showPages = page.locator('#screen-pop [data-action="toggle-pages"]');
+  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Show pages", "false"]);
+  await showPages.click();
+  assert.ok(await page.locator("#screen-pop").isVisible(), "Show pages keeps the popover open");
+  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Hide pages", "true"]);
   assert.equal(await page.locator("#screen-pop h4").textContent(), "Pages for this script");
   assert.ok(await page.locator("#page-rows .row").count() >= 1, "the script's pages are listed");
   assert.match(await page.locator("#page-rows .row .s").first().textContent(), /Opens with the main screen$/);
-  assert.equal(await page.locator("#screen-pop .note").textContent(), "Helper and pop-up permission are set up in the Producer.");
+  assert.equal(await page.locator("#screen-pop .note").count(), 0, "the old note about the Producer is gone");
+  const helperLink = page.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible');
+  assert.equal(await helperLink.count(), 1, "one short link to the helper");
+  assert.equal((await helperLink.textContent()).trim(), "Install the helper");
+  assert.ok(await helperLink.isVisible(), "the helper link shows while the helper is not installed");
+  assert.equal(await page.locator("#page-fails").isHidden(), true, "nothing failed: no failure block");
+  await showPages.click();
+  assert.ok(await page.locator("#page-group").isHidden(), "Hide pages folds the list away again");
   await page.keyboard.press("Escape");
   // Width handles beside the column: dragging one out widens the text, the arrow keys step it.
   const edgeAt = async (id) => page.locator(id).boundingBox();
@@ -2928,18 +2966,26 @@ export async function run({ browser, base, mode, dist, out }) {
   await popups(true);
   await cutCtx.close();
 
-  // ---- Pre-open (TOOLS-491 steps 2 and 5): Connect puts every page the script opens on the main screen in turn ----
+  // ---- Pre-open (TOOLS-491 steps 2 and 5, TOOLS-540): opening the main screen opens every page the script opens, all at once ----
   // Lex, 2026-11-27: "pre-open all pages before recording"; 2026-12-03: no Before recording popup, the
-  // pages open by themselves when the main screen connects. Each page once, a few seconds each; a site
-  // known to cut the main screen off is left for its own window. Afterwards the main screen goes back
-  // to the page at the reading line. The progress is read out on the status line only.
+  // pages open by themselves when the main screen connects; 2026-12-04 (TOOLS-540): "open automatically
+  // all the pages and let me know when something fails", and faster. Without the helper each page opens
+  // in a window of its own, all at the same time, and closes again after a few seconds; the main screen
+  // itself only gets the page at the reading line at the end. A site known to cut the main screen off is
+  // left for its own window. One short line says how it goes; only a page that failed is named, with why
+  // and a Retry.
+  {
   const prepCtx = await browser.newContext(DESKTOP);
   await prepCtx.addInitScript(NO_SPEECH);
   await prepCtx.addInitScript(() => { if (!localStorage.getItem("prompter-cut-sites")) localStorage.setItem("prompter-cut-sites", JSON.stringify(["cut1.localhost"])); });
-  // window.__noPopups stands in for the browser's pop-up blocker; window.__said lists what the status line read out.
+  // window.__noPopups stands in for the browser's pop-up blocker: true blocks every window, "pages" every
+  // window but the main screen (the one the click may open); window.__said lists what the status line read out.
   await prepCtx.addInitScript(() => {
     const real = window.open;
-    window.open = function (...args) { return window.__noPopups ? null : real.apply(this, args); };
+    window.open = function (...args) {
+      const blocked = window.__noPopups === true || (window.__noPopups === "pages" && args[1] !== "prompter-main-screen");
+      return blocked ? null : real.apply(this, args);
+    };
     window.__said = [];
     addEventListener("DOMContentLoaded", () => {
       const el = document.querySelector(".status");
@@ -2948,46 +2994,78 @@ export async function run({ browser, base, mode, dist, out }) {
   });
   const PW = await prepCtx.newPage();
   watch(PW, "pre-open");
-  const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
+  const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening \d+ pages?…$|^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)));
+  const ended = (n) => PW.waitForFunction((n) => window.__said.filter((s) => /^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)).length >= n, n, { timeout: 15000 });
+  // Every window that opens, in order: the first is the main screen, the rest are pages in windows of their own.
+  const wins = [];
+  prepCtx.on("page", (p) => wins.push(p));
   const PREP_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\nIt opens here.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${site}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · RULES · 03:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window.\n\n### **4 · EXTRA · 04:00**\n\n- Extra: ${site}/extra\n\nOne more page.\nThe last one.\n`;
   await PW.goto(await makeLink(PREP_SCRIPT, "lex", base));
   await PW.locator(".section").first().waitFor();
   await scrollToSection(PW, 1); // the reading line at After: the main screen comes back to it afterwards
   await PW.mouse.wheel(0, 0);
   assert.equal(await PW.locator(".prep-btn, dialog.prep").count(), 0, "no Before recording button or popup any more");
+  const clicked = Date.now();
   const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
-  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain"], "Connect starts it by itself; the status line reads the progress");
+  // All three pages open at the same time, each in a window of its own, while the main screen waits.
+  await PW.waitForFunction(() => window.__said.includes("Opening 3 pages…"), null, { timeout: 5000 });
+  const pageWins = () => wins.slice(1).filter((w) => !w.isClosed());
+  for (let i = 0; i < 40 && pageWins().length < 3; i++) await PW.waitForTimeout(50);
+  const firstOpen = Date.now() - clicked;
+  const urls = await Promise.all(pageWins().map(async (w) => { await w.waitForURL(/\/(plain|after|extra)$/, { timeout: 5000 }); return w.url(); }));
+  assert.deepEqual(urls.sort(), [`${site}/after`, `${site}/extra`, `${site}/plain`],
+    "every page at once, each once (a page shown twice opens once); the site that cuts the main screen off is left for its own window");
+  assert.notEqual(prepWin.url(), `${site}/plain`, "the main screen does not show the pages one by one");
+  await ended(1);
+  const tookMs = Date.now() - clicked;
+  assert.deepEqual(await opening(), ["Opening 3 pages…", "All 3 open."], "one short line while they open, one when all are open");
+  assert.ok(tookMs < 6000, `all pages open in one go, not one after another (before TOOLS-540 about 9.9 s for three pages): ${tookMs} ms (first page window at ${firstOpen} ms)`);
+  console.log(`  pre-open timing (pop-up path, 3 pages): ${tookMs} ms from Connect to "All 3 open."`);
   await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 6000 });
-  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain", "Opening pages · 2 of 3: After", "Opening pages · 3 of 3: Extra", "All pages opened."],
-    "each page once, in reading order (a page shown twice opens once); the site that cuts the main screen off is left for its own window");
-  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
+  assert.equal(pageWins().length, 0, "the pages' own windows close again once they are open");
+  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen shows the page at the reading line, marked as showing");
   assert.equal(await PW.locator(".note-row:not([hidden]), dialog[open]").count(), 0, "nothing pops up on screen");
+  assert.equal(await PW.locator("#screen-s").textContent(), "All 3 open", "the main screen's own line says so");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
   // (While connected, the main screen's button closes it: v10. With the helper it opens it again: helper.mjs.)
-  // A fresh load (nothing opened yet). Blocked first: nothing runs. Then the run, where the reading line
-  // moving sends nothing; at the end the page at the reading line goes back on the main screen.
-  // The main screen stays open (closed within 30 s of a page, it would count as cut off): a reload's
-  // Connect finds the same named window.
+  // A fresh load (nothing opened yet). The browser blocks the pages' windows (pop-ups not allowed for the
+  // site): each page that did not open is named with why, a Retry and the helper's link, on the main
+  // screen's own control. The main screen stays open (closed within 30 s of a page, it would count as cut
+  // off): a reload's Connect finds the same named window.
   await PW.reload(); // the same link: a real load, not only the same address again
   await PW.locator(".section").first().waitFor();
-  await PW.evaluate(() => { window.__noPopups = true; });
+  await PW.evaluate(() => { window.__noPopups = "pages"; });
   await viaPop(PW, ".screen");
-  await PW.waitForTimeout(600);
-  assert.deepEqual(await opening(), [], "blocked: nothing runs");
-  await PW.evaluate(() => { window.__noPopups = false; });
-  await viaPop(PW, ".screen");
-  const runWin = prepWin;
-  await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await ended(1);
+  // Every window was refused at once, so nothing is loading: the failure is the only line (no "Opening…" first).
+  assert.deepEqual(await opening(), ["3 of 3 pages did not open."], "a fresh load opens every page again; blocked ones are said, once");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "warn", "the bar's Main screen button shows that something failed");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("aria-label"), "Main screen: on, 3 pages did not open");
+  await openPop(PW, "#screen-pop");
+  assert.equal(await PW.locator("#screen-s").textContent(), "3 pages did not open");
+  assert.ok(await PW.locator("#page-fails").isVisible(), "the pages that failed show by themselves, without Show pages");
+  assert.ok(await PW.locator("#page-group").isHidden(), "the full list stays folded away");
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["Plain", "After", "Extra"]);
+  assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), ["Pop-up blocked", "Pop-up blocked", "Pop-up blocked"], "why, in plain words");
+  assert.ok(await PW.locator('#page-fails a.helper-link[href="/helper/prompter-helper.zip"]').isVisible(), "the helper's link next to the failure");
+  assert.equal(await PW.locator("#screen-pop a.helper-link:visible").count(), 1, "the helper's link once");
+  const retry = PW.locator('#page-fails [data-action="retry-pages"]');
+  assert.equal(await retry.textContent(), "Retry");
+  await PW.evaluate(() => { window.__noPopups = false; window.__said.length = 0; });
+  await retry.click();
+  assert.ok(await PW.locator("#screen-pop").isVisible(), "Retry keeps the popover open");
+  // While it runs, the reading line moving sends nothing; the end puts back the page at the reading line.
+  await PW.waitForFunction(() => window.__said.includes("Opening 3 pages…"), null, { timeout: 5000 });
   await scrollToSection(PW, 4);
-  await PW.waitForTimeout(1200);
-  assert.notEqual(runWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 12000 });
-  assert.deepEqual((await opening()).slice(0, 1), ["Opening pages · 1 of 3: Plain"], "a fresh load opens every page again");
-  await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  await PW.waitForTimeout(800);
+  assert.notEqual(prepWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 3 pages…", "All 3 open."], "Retry opens the pages that failed");
+  assert.ok(await PW.locator("#page-fails").isHidden(), "nothing failed any more: the failure block goes");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
+  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
   assert.equal(await PW.locator('.section[data-i="4"] .link[data-shown="true"]').count(), 1, "the end puts back the page at the reading line");
+  await PW.keyboard.press("Escape");
   // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
   const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
@@ -2996,11 +3074,10 @@ export async function run({ browser, base, mode, dist, out }) {
   // The main screen is still open: its button closes it, then opens it for this script.
   await Promise.all([prepWin.waitForEvent("close"), viaPop(PW, ".screen")]);
   const [endWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
-  await endWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 8000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 1: After", "All pages opened."]);
-  await endWin.waitForURL("about:blank", { timeout: 5000 });
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."]);
   await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
+  assert.equal(endWin.url(), "about:blank");
   assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
   // A script that opens no page: Connect only.
   await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
@@ -3011,7 +3088,8 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.waitForTimeout(600);
   assert.deepEqual(await opening(), [], "no pages: Connect only");
   await prepCtx.close();
-  ok("pre-open: Connect main screen puts each page the script opens on the main screen by itself, once each, in reading order, a few seconds each, then the page at the reading line again (or the main screen's own waiting page); a site that cuts the main screen off is left for its own window; the status line reads the progress, nothing pops up; blocked, nothing runs; while it runs the reading line sends nothing; Reconnect while connected runs nothing again, a fresh load runs again; no Before recording button or popup");
+  ok("pre-open (TOOLS-540): opening the main screen opens every page the script opens by itself, all at the same time in windows of their own that close again (about 3 s for three pages, before about 10 s), once each; then the main screen shows the page at the reading line (or its own waiting page); a site that cuts the main screen off is left for its own window; one short line says how it goes (Opening 3 pages…, All 3 open), nothing pops up; a blocked page is named on the main screen's control with why (Pop-up blocked), a Retry and the helper's link, and the bar's button shows it; while it runs the reading line sends nothing; no Before recording button or popup");
+  }
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the bar's Main screen button says off, one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
@@ -3178,7 +3256,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(muteWin.url(), "about:blank", "still waiting: the settled scroll's page is held back");
   await preopenEnd(ML);
   await ML.waitForTimeout(800);
-  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt`, `${base}/fonts/OFL.txt?next=1`], "then the pages pre-open; the page that came during the wait comes last and stays (sent once)");
+  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt?next=1`], "then the pages pre-open in windows of their own (TOOLS-540); the page that came during the wait goes on the main screen and stays (sent once)");
   assert.deepEqual(await ML.evaluate(() => window.__moved), [], "with no answer the window stays where it is");
   await muteCtx.close();
   // A link chosen by hand during the wait is the newest choice: the page held before it is not sent
@@ -3282,7 +3360,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await GW.evaluate(() => window.__deny());
   await preopenEnd(GW);
   await GW.waitForTimeout(500);
-  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?b=1`, `${base}/fonts/OFL.txt?c=1`], "the second Connect pre-opens the pages on the new main screen when the wait ends, and it stays on the held page C (sent once)");
+  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?c=1`], "the second Connect pre-opens the pages in windows of their own when the wait ends (TOOLS-540), and the new main screen gets the held page C (sent once)");
   await goneCtx.close();
   // A page held before the waiting window closed does not go over the new main screen's page.
   const heldCtx = await browser.newContext(DESKTOP);
@@ -3356,7 +3434,8 @@ export async function run({ browser, base, mode, dist, out }) {
   await RW.waitForTimeout(1500); // page B is held now
   assert.equal(againWin.url(), "about:blank", "page B waits");
   await RW.evaluate(() => window.__deny());
-  await againWin.waitForURL(`${base}/fonts/OFL.txt?b=1`, { timeout: 3000 });
+  // The pages open in windows of their own first (TOOLS-540), for PREOPEN_MS; then page B goes to it.
+  await againWin.waitForURL(`${base}/fonts/OFL.txt?b=1`, { timeout: 6000 });
   await againCtx.close();
   // Answered once with no second screen: later Connects do not ask again, so the Prompter does not
   // jump to the front and the new window shows no waiting line.

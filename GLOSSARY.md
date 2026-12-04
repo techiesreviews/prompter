@@ -136,7 +136,7 @@ The control bar's menu for opening a script (a file or a paste), copying the ope
 The dialog where a script is pasted, with the **Camera cues** list to insert one.
 
 **Pre-open**:
-On opening the main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page.
+On opening the main screen, every page the script uses opens once by itself, all at once, before the take (a tab each in the helper's window, or a window of its own each without the helper), then the main screen goes back to the reading line's page. Only a page that did not open is named, with its reason and a **Retry** button.
 _Avoid_: Before recording (the old dialog, now on the Producer)
 
 ### Following and the main screen

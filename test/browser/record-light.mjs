@@ -1347,7 +1347,7 @@ export async function run({ browser, base, mode, out }) {
     });
     await connectNow();
     await pp.waitForTimeout(3600);
-    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "no page pre-opens while OBS records");
+    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b") || window.__screen.pages.length > 0)), "no page pre-opens while OBS records, on the main screen or in a window of its own");
     assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
@@ -1356,11 +1356,15 @@ export async function run({ browser, base, mode, out }) {
     await toSection(pp, 2);
     await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
     await connectNow();
-    await until(pp, () => window.__screen.visits.includes("https://example.com/a"));
+    // Every page opens at once in a window of its own (TOOLS-540): a take started while they are open
+    // closes them at once, before the recording shows them.
+    await until(pp, () => window.__screen.openPages.includes("https://example.com/a"));
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await until(pp, () => window.__screen.openPages.length === 0);
     await pp.waitForTimeout(3600);
     assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "a take started while the pages open stops the run");
+    assert.equal(await pp.evaluate(() => window.__screen.openPages.length), 0, "the pages' own windows closed when the take started");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
     // OBS has taken a take's start and not begun it yet: Connect in that gap only connects too, as the

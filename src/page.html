@@ -449,22 +449,21 @@
   .clock[data-running="false"] { color: var(--muted); }
   .clock[data-late="true"] { color: var(--accent); }
   /* Main screen and Follow my voice: a dot when on (green) or opening (grey, blinking); the main
-     screen counts its pages while they open (the badge). */
+     screen's dot takes the accent once a page did not open (warn). */
   .screen-btn { display: inline-flex; gap: 7px; align-items: center; }
-  .badge { font: 600 12px/1 var(--font-body); background: var(--chip-hover); color: var(--text); border-radius: 999px; padding: 3px 6px; }
-  .badge[hidden] { display: none; }
   .dock-btn .state-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--ok); display: none; }
-  .dock-btn[data-state="on"] .state-dot { display: block; }
+  .dock-btn:is([data-state="on"], [data-state="warn"]) .state-dot { display: block; }
+  .dock-btn[data-state="warn"] .state-dot { background: var(--accent); }
   .dock-btn[data-state="busy"] .state-dot { display: block; background: var(--muted); animation: blink 1s infinite; }
-  .dock-btn .state-dot, .badge {
+  .dock-btn .state-dot {
     opacity: 0; transform: scale(.95);
     transition: opacity var(--t-out-small) var(--ease-out), transform var(--t-out-small) var(--ease-out), display var(--t-out-small) allow-discrete;
   }
-  .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) {
+  .dock-btn:is([data-state="on"], [data-state="warn"], [data-state="busy"]) .state-dot {
     opacity: 1; transform: none;
     transition: opacity var(--t-in-small) var(--ease-enter), transform var(--t-in-small) var(--ease-enter), display var(--t-in-small) allow-discrete;
   }
-  @starting-style { .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) { opacity: 0; transform: scale(.95); } }
+  @starting-style { .dock-btn:is([data-state="on"], [data-state="warn"], [data-state="busy"]) .state-dot { opacity: 0; transform: scale(.95); } }
   @media (hover: hover) and (pointer: fine) {
     .dock-btn:hover { background: var(--panel-2); }
     .dock-btn.auto:hover { background: var(--accent-hover); }
@@ -863,8 +862,15 @@
   .pop .row.ok .s { color: var(--muted); }
   .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
   .pop p { margin: 0 0 12px; color: var(--muted); }
-  .pop .note { margin: 12px 0 0; font-size: 13px; color: var(--dim); }
-  .pop .actions { display: flex; gap: 8px; justify-content: flex-end; margin-block-start: 12px; }
+  .pop .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-block-start: 12px; }
+  .pop .actions:not(:has(> :not([hidden]))) { display: none; } /* nothing left to show in it */
+  /* A page that did not open: the accent dot, its reason, Retry and the helper's link (TOOLS-540). */
+  .pop .row.warn .dot { background: var(--accent); }
+  .pop .row.warn .s { color: var(--text); }
+  .pop .helper-link { margin-inline-end: auto; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+  .pop .helper-link[hidden] { display: none; }
+  .pop .helper-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (hover: hover) and (pointer: fine) { .pop .helper-link:hover { color: var(--text); } }
   @keyframes blink { 50% { opacity: 0.25; } }
 
   @media (max-width: 1000px) { .edge { display: none; } }
@@ -882,7 +888,7 @@
     .rec:is(:hover, .near, :has(:focus-visible)) .rec-star,
     .rec:is(:hover, :has(:focus-visible)) .saves, body:has(#files-pop:popover-open) .saves { transition: opacity var(--fly-in) ease-out, visibility 0s !important; }
     .rec:has(:focus-visible) .saves, .rec:has(.rec-star:focus-visible) .rec-star { transition: none !important; }
-    .edge, .files .f, .md .ln, .badge, .dock-btn .state-dot { transition: none; }
+    .edge, .files .f, .md .ln, .dock-btn .state-dot { transition: none; }
     .files .f.new, .pop .row.busy .dot, .rec-star[data-busy], .dock-btn[data-state="busy"] .state-dot, .obs-dot[data-state="busy"]::before { animation: none; }
   }
 
@@ -1001,7 +1007,6 @@
     </button>
     <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      <span class="badge" id="screen-badge" aria-hidden="true" hidden></span>
       <span class="state-dot" aria-hidden="true"></span>
     </button>
     <button class="dock-btn voice-btn" id="voice-btn" type="button" data-state="off" aria-pressed="false" aria-label="Follow my voice" data-tip="Follow my voice" hidden>
@@ -1117,11 +1122,18 @@
   <div class="rows">
     <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
   </div>
+  <div class="group" id="page-fails" hidden>
+    <div class="rows" id="fail-rows"></div>
+    <div class="actions"><a class="helper-link" id="fail-helper" href="/helper/prompter-helper.zip" download hidden>Install the helper</a><button class="btn" type="button" data-action="retry-pages">Retry</button></div>
+  </div>
+  <div class="actions pages-foot">
+    <a class="helper-link" id="screen-helper" href="/helper/prompter-helper.zip" download>Install the helper</a>
+    <button class="btn" id="pages-toggle" type="button" data-action="toggle-pages" aria-expanded="false" aria-controls="page-group" hidden>Show pages</button>
+  </div>
   <div class="group" id="page-group" hidden>
     <h4>Pages for this script</h4>
     <div class="rows" id="page-rows"></div>
   </div>
-  <p class="note">Helper and pop-up permission are set up in the Producer.</p>
 </div>
 
 <!-- Follow my voice: asked the first time only. -->
