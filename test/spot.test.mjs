@@ -29,6 +29,32 @@ test("a spotlight cue is a sentence of a reminder that starts with Spotlight:", 
   assert.equal(spotRest("Spotlight: the table"), "");
 });
 
+test("a spotlight's words keep their stops: they run past them to a Face sentence or the next note", () => {
+  assert.deepEqual(spotCue("Spotlight: Yahoo! Finance"), { spot: { words: "Yahoo! Finance" } });
+  assert.deepEqual(spotCue("Spotlight: Why pay? Because; reasons."), { spot: { words: "Why pay? Because; reasons" } });
+  assert.deepEqual(classify("[Spotlight: the U.S. plan. Face full.]"), { type: "note", text: "Spotlight: the U.S. plan. Face full.", cue: { size: "full" }, spot: { words: "the U.S. plan" } });
+  assert.equal(spotRest("Share screen. Spotlight: Yahoo! Finance. Face small."), "Share screen. Face small.", "no piece of the words is left over as a reminder");
+  assert.equal(spotRest("Spotlight: the U.S. plan"), "");
+  assert.match(spotCue("Spotlight: a! b. Spotlight: c").problem, /one spotlight per line/);
+  assert.equal(spotRest("Spotlight: the table. Point at it."), "Point at it.", "a full stop before a capital starts the next note");
+  assert.deepEqual(spotCue('Spotlight: "St. Louis plan"'), { spot: { words: "St. Louis plan" } }, "quotes keep such a stop in");
+  assert.deepEqual(spotCue("Spotlight: “St. Louis. The plan”."), { spot: { words: "St. Louis. The plan" } });
+  assert.equal(spotRest("Spotlight: “St. Louis. The plan”. Point at it."), "Point at it.", "after the closing quote a note can follow");
+});
+
+test("a spotlight with no spoken line after it in its section is a warning: it never goes on", () => {
+  const script = "### **1 · DEMO · 00:00**\n\nSome words.\n\n[Spotlight: the table]\n\n### **2 · MORE · 01:00**\n\nMore words.\n";
+  for (const preset of ["lex", "default"]) {
+    const problems = check(script, preset).problems.filter((p) => p.code === "spotlight");
+    assert.equal(problems.length, 1, preset);
+    assert.deepEqual([problems[0].severity, problems[0].line], ["warning", 5]);
+    assert.match(problems[0].message, /no spoken line after it in this section, so it never goes on/);
+  }
+  for (const spoken of ["Look here.", "- a point", "> **Next: more.**", "Right now: look."]) {
+    assert.deepEqual(check(`### **1 · DEMO · 00:00**\n\n[Spotlight: the table]\n\n${spoken}\n`, "default").problems.filter((p) => p.code === "spotlight"), [], spoken);
+  }
+});
+
 test("a reminder carries its spotlight next to its camera cue", () => {
   assert.deepEqual(classify("[Spotlight: the pricing table]"), { type: "note", text: "Spotlight: the pricing table", spot: { words: "the pricing table" } });
   assert.deepEqual(classify("[Face small. Spotlight: Face ID settings.]"), { type: "note", text: "Face small. Spotlight: Face ID settings.", cue: { size: "small" }, spot: { words: "Face ID settings" } }, "words that start with Face are no second camera cue");

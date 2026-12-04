@@ -7,7 +7,7 @@
 // and talks with the page through window.postMessage in this tab only; the page asks it to open its
 // window, show a page or show its own waiting page, spotlight words on a page, or ask about the
 // script's sites, and it answers each ask. Nothing about the script goes there but the page addresses
-// it shows, their sites and a spotlight's words.
+// it shows, their sites and a spotlight's words and turn (a number).
 // scripts/build.mjs inlines this file into the page, so keep it import-free and use only
 // `export function`/`export const` forms. helper/content.js repeats HELPER_TAG (test/helper.test.mjs
 // checks they match).
@@ -34,7 +34,7 @@ export function helperInstallable(uaData) {
 
 /**
  * The asks the page makes: open its window (Connect), show a page, show its waiting page, turn a
- * spotlight on or off on a page (`words`, `on`), and ask on the main screen about the script's sites
+ * spotlight on or off on a page (`words`, `on`, `turn`), and ask on the main screen about the script's sites
  * (`sites`, TOOLS-491 step 5: Lex, 2026-12-03, "once per site, and only for that script's sites").
  */
 export const HELPER_ASKS = { open: "open-screen", show: "show", wait: "wait", spot: "spot", sites: "sites" };

@@ -35,8 +35,8 @@ import { voiceStart } from "./follow.mjs";
  *   there); a script opened before that link lands takes the entry over;
  * - `spots` (the spotlights by data-spot: { start, end, words }, the spoken lines, by data-k, they stay on
  *   for; see activeSpot), `spotOn` (the one at the reading line, -1 when none), `spotTimer` (its wait
- *   before it goes on) and `spotLit` (the words now spotlit on the main screen and their page, { url,
- *   words }; null when none).
+ *   before it goes on) and `spotLit` (the words now spotlit on the main screen, their page and the turn
+ *   they went on in, { url, words, turn }; null when none).
  */
 export function scriptState({ text = "", saved = null, sections = [], name = "" } = {}) {
   return {
