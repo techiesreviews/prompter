@@ -1307,7 +1307,8 @@ export async function run({ browser, base, mode, out }) {
       const meet = await q.evaluate(() => {
         const r = (sel) => document.querySelector(sel).getBoundingClientRect();
         const saves = r("#saves-btn"), box = r(".ask-box"), use = r(".ask-foot .btn:last-child"), dock = r(".dock");
-        return { saves: saves.bottom, savesShown: saves.height > 0, box: box.top, inView: box.bottom <= innerHeight && use.bottom <= box.bottom, clearOfDock: box.bottom <= dock.top };
+        const look = getComputedStyle(document.querySelector("#saves-btn"));
+        return { saves: saves.bottom, savesShown: saves.height > 0 && look.visibility === "visible" && look.opacity === "1", box: box.top, inView: box.bottom <= innerHeight && use.bottom <= box.bottom, clearOfDock: box.bottom <= dock.top };
       });
       assert.ok(meet.savesShown && meet.box >= meet.saves, `OBS off, phone sideways: the cue's box starts below Saves to: ${JSON.stringify(meet)}`);
       assert.ok(meet.inView && meet.clearOfDock, `OBS off, phone sideways: the box, with Skip and Use, stays on the screen above the control bar: ${JSON.stringify(meet)}`);

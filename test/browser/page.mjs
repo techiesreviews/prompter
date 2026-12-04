@@ -1462,6 +1462,12 @@ export async function run({ browser, base, mode, dist, out }) {
   const lineAt = () => cfp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]);
   const [heldAt, highest] = await lineAt();
   assert.equal(heldAt > highest, true, "the line waits lower than it would without Saves to");
+  await (await dock(cfp, ".open-btn")).click();
+  await cfp.locator('#open-menu [data-action="paste"]').click();
+  await cfp.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await cfp.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, open Saves to under the dot at the top.", "phone: the way to CamFrame's switch needs no pointing or tabbing");
+  await cfp.keyboard.press("Escape");
+  await cfp.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await cfp.locator("#saves-btn").click();
   await cfp.locator("#files-pop:popover-open").waitFor();
   await cfp.locator("#files-pop .camframe").click();
