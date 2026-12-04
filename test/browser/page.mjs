@@ -3052,6 +3052,33 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await nextWin.evaluate(() => document.querySelector("[data-note]").textContent), "Main screen. Pages will open here.", "no drag-me message");
   assert.deepEqual(await fullLine(nextWin).then((l) => [l.text, l.shown]), ["Press F11 for full screen", true], "a later main screen says it too");
   await placeCtx.close();
+  // A screen with a long name (the name is whatever the system calls it): its Open button wraps
+  // and leaves the Main screen words their room, rather than squeezing them over the dot.
+  const longCtx = await browser.newContext(DESKTOP);
+  await longCtx.addInitScript(NO_SPEECH);
+  await longCtx.addInitScript(() => {
+    const screens = [{ isPrimary: false, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }, { isPrimary: true, availLeft: 1366, availTop: 0, availWidth: 1920, availHeight: 1040, label: "DELL U2723QE (DisplayPort 1) Extended" }];
+    window.getScreenDetails = () => Promise.resolve({ screens, currentScreen: screens[0] });
+  });
+  const LN = await longCtx.newPage();
+  watch(LN, "main screen with a long name");
+  await LN.goto(await makeLink("### **WORDS · 00:00**\n\nJust words here.\n", "lex", base));
+  await LN.locator(".section").first().waitFor();
+  const [longWin] = await Promise.all([longCtx.waitForEvent("page"), viaPop(LN, ".screen")]);
+  await LN.waitForFunction(() => document.querySelector("#screen-s").textContent.startsWith("Open on DELL"), null, { timeout: 3000 });
+  await longWin.close();
+  await LN.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
+  await openPop(LN, "#screen-pop");
+  const longRow = await LN.evaluate(() => {
+    const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+    const words = box("#screen-row b"), button = box("#screen-toggle"), row = box("#screen-row");
+    return { label: document.querySelector("#screen-toggle").textContent, words: words.width, gap: button.left - words.right, inside: button.right <= row.right + 0.5 };
+  });
+  assert.equal(longRow.label, "Open on DELL U2723QE (DisplayPort 1) Extended", "the button still names the screen");
+  assert.ok(longRow.words >= 80 && longRow.gap >= 0 && longRow.inside, `Main screen keeps its room and the button stays in the row: ${JSON.stringify(longRow)}`);
+  await shot(LN, "main-screen-long-name-desktop");
+  await longCtx.close();
+  ok("a screen with a long name: the popover's Open on button wraps inside the row and the Main screen words keep their room");
   // The first Connect with a page at the reading line: the window waits on its own page until the
   // permission is answered, moves to the other screen, and only then gets the page (a window showing
   // another site can no longer be moved).
