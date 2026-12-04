@@ -44,8 +44,9 @@ export async function run({ browser, base, mode, out }) {
   const watch = (page) => {
     page.on("pageerror", (e) => errors.push(`record-light pageerror: ${e.message}`));
     page.on("console", (m) => {
-      // OBS closed or quit: the browser logs the refused connection, as expected while "not found".
-      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:4455|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
+      // OBS closed or quit: the browser logs the refused connection, as expected while "not found"
+      // (on OBS's own port or, for the address box, on another one on this computer).
+      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:\d+|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
     });
   };
   const open = async (page, script = SCRIPT) => {
@@ -136,10 +137,16 @@ export async function run({ browser, base, mode, out }) {
     const obsBtn = page.locator("#obs-pop .obs");
     assert.equal(await obsBtn.getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), false, "no password box while the link is off");
+    assert.equal(await page.locator("#obs-pop .obs-addr").isVisible(), false, "no address box while the link is off");
+    assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover: it is in the folder settings (TOOLS-541)");
+    assert.equal(await page.locator("#obs-pop").getAttribute("aria-label"), "OBS");
     await obsBtn.click();
     await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
     assert.equal(await obsBtn.getAttribute("aria-label"), "OBS link: connected");
     assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), true);
+    assert.equal(await page.locator("#obs-pop .obs-addr").isVisible(), true, "the address box shows with the link on");
+    assert.equal(await page.locator("#obs-address").inputValue(), "", "empty: OBS on this computer, as before");
+    assert.equal(await page.locator("#obs-address").getAttribute("placeholder"), "127.0.0.1:4455");
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".obs-password"), "::placeholder").color), await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--muted)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }), "the password hint is the muted text colour (AA on its box)");
     await shot(page, "record-obs-pop-desktop", await page.locator("#obs-pop").boundingBox());
     await closePops(page);
@@ -1688,6 +1695,84 @@ export async function run({ browser, base, mode, out }) {
     await obs.stop();
   }
   ok("the Scenes page fits a phone (no sideways scroll, a long name cut, a scene with no number shown whole), its rows, Close and All scenes are 44px targets, and a tap on a row goes there");
+
+  // OBS on another computer or port (TOOLS-541): the address typed by the OBS dot is kept on this device and
+  // the link connects there afresh; an address that does not read is kept in the box, marked, and not used;
+  // an address where nothing answers says so, with the address; the browser's refusal says so too.
+  {
+    const elsewhere = await startObsStandin({ port: 0 });
+    const gone = await startObsStandin({ port: 0 });
+    const free = gone.port;
+    await gone.stop(); // nothing answers on this port any more
+    const ctx = await browser.newContext(DESKTOP);
+    await ctx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
+    const page = await ctx.newPage();
+    watch(page);
+    const status = () => page.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent);
+    try {
+      await open(page);
+      await obsPop(page);
+      assert.equal(await page.locator(".obs-addr").isHidden(), false, "the address box shows while OBS is on");
+      await page.locator("#obs-address").fill(`127.0.0.1:${elsewhere.port}`);
+      await page.keyboard.press("Tab");
+      await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on", undefined, 10_000);
+      await obsUntil(() => elsewhere.clients() === 1, "the page reaches OBS at the address typed");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "the address is kept on this device");
+      assert.equal(await status(), "Connected");
+
+      await page.locator("#obs-address").fill("not an address:");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), "true", "an address that does not read is marked");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "and not used");
+      assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-state"), "on", "the link stays where it was");
+
+      await page.locator("#obs-address").fill(`127.0.0.1:${free}`);
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), null, "a good address clears the mark");
+      await obsUntil(() => elsewhere.clients() === 0, "the old connection is let go");
+      await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      assert.equal(await status(), `Not found at 127.0.0.1:${free}`, "not found, with the address");
+      assert.ok((await page.locator(".rec-light").getAttribute("title")).includes(`127.0.0.1:${free}`), "the light's hint names the address");
+      await shot(page, "record-obs-address-not-found");
+
+      await page.locator("#obs-address").fill("");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), null, "an empty box is this computer again");
+      assert.equal(await page.locator("#obs-address").getAttribute("placeholder"), "127.0.0.1:4455");
+
+      // CamFrame's switch is in the files popover now, under Saves to (Lex: OBS's popover is for recording).
+      await closePops(page);
+      assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
+      await page.locator(".saves").click();
+      await page.locator("#files-pop:popover-open .camframe").waitFor();
+      assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false");
+    } finally {
+      await ctx.close();
+      await elsewhere.stop();
+    }
+
+    // The browser refused this page's local network access: the link says so in place of "not found".
+    const denied = await browser.newContext(DESKTOP);
+    await denied.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+      navigator.permissions.query = async () => ({ state: "denied", onchange: null });
+    }, free);
+    const dp = await denied.newPage();
+    watch(dp);
+    try {
+      await open(dp);
+      await until(dp, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      await obsPop(dp);
+      assert.equal(await dp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+      assert.equal(await dp.locator("#obs-address").inputValue(), `127.0.0.1:${free}`, "the kept address is shown in the box");
+      await closePops(dp);
+      assert.ok((await dp.locator(".rec-light").getAttribute("title")).startsWith("Browser blocked OBS"), "the light says the browser blocked it");
+    } finally {
+      await denied.close();
+    }
+  }
+  ok("OBS on another address: the address typed by the OBS dot is kept on this device and the link connects there afresh; a bad address is marked and not used; nothing at the address says Not found at that address; an empty box is this computer again; a browser refusal says Blocked by the browser; CamFrame's switch is under Saves to");
 
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");

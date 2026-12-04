@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT, makeLink, parse } from "../../src/core.mjs";
+import { startObsStandin } from "../obs-standin.mjs";
 
 const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
@@ -379,13 +380,15 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(sw <= iw + 1, `${label}: page is ${sw}px wide in a ${iw}px viewport`);
   };
   // Each control has its own home in the v10 bar (TOOLS-499): Follow my voice is a bar button, the main
-  // screen's switch sits in its popover, OBS and CamFrame in the popover by the record light, the
-  // reading look (sliders, width steps, layout, Show) in Look's. openPop opens one; viaPop presses a
-  // control there, then closes the popover as a click outside would.
-  const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#obs-pop" };
+  // screen's switch sits in its popover, OBS's in the popover by the record light, CamFrame's in the files
+  // popover under Saves to (TOOLS-541; it shows with OBS on), the reading look (sliders, width steps,
+  // layout, Show) in Look's. openPop opens one; viaPop presses a control there, then closes the popover
+  // as a click outside would.
+  const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#files-pop" };
   const openPop = async (page, pop) => {
     if (await page.locator(`${pop}:popover-open`).count()) return;
     if (pop === "#obs-pop") await page.locator(".rec-row .obs-dot").click();
+    else if (pop === "#files-pop") { await page.locator(".rec-light").hover(); await page.locator("#saves-btn").click(); }
     else await (await dock(page, pop === "#screen-pop" ? "#screen-btn" : "#look-btn")).click();
     await page.locator(`${pop}:popover-open`).waitFor();
   };
@@ -1249,15 +1252,16 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator('#look-pop [data-width-step="medium"]').click();
   await page.keyboard.press("Escape");
   // OBS off: only a small dot shows where the record button sits (the takes folder line and its
-  // popover come with OBS: best-mark.mjs); the dot opens the OBS and CamFrame switches.
+  // popover come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the files popover (TOOLS-541).
   assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "OBS off: only the dot");
   await page.locator(".rec-row .obs-dot").click();
   await page.locator("#obs-pop:popover-open").waitFor();
   assert.equal(await page.locator("#obs-pop .obs").count(), 1, "the OBS switch");
-  assert.equal(await page.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, off by default");
+  assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
   await page.keyboard.press("Escape");
   await page.mouse.move(700, 300);
-  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens the OBS switches");
+  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
@@ -1265,7 +1269,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
   assert.deepEqual(await page.locator("#look-pop").evaluate((el) => [...el.querySelectorAll(".setting:not([hidden])")].map((row) => row.querySelector("label, span[id]").textContent.trim())),
     ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing", "Layout", "Show"], "the sliders, then layout and show");
-  assert.equal(await page.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
   assert.equal(await page.locator("#look-pop").locator("input, select, button, textarea").count(), 17, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, nothing else");
   // Sliders: range fields (src/ui/). Their own behaviour and close-ups: range-field.mjs here;
   // this checks the page's sliders keep that shape inside Look. Slider parts cannot be read
@@ -3885,6 +3889,9 @@ export async function run({ browser, base, mode, dist, out }) {
   const cam = fakeCamFrame();
   await cam.start();
   const camCtx = await browser.newContext(DESKTOP);
+  // CamFrame's switch is in the files popover under Saves to, which shows with OBS on (TOOLS-541). No OBS
+  // runs here: its link stays not found, and the browser logs the refused connection.
+  await camCtx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
   const C = await camCtx.newPage();
   C.on("pageerror", (e) => errors.push(`camframe pageerror: ${e.message}`));
   C.on("console", (m) => {
@@ -3918,9 +3925,9 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(cam.seen, [], "off by default: nothing is sent, not even a status check");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await C.evaluate(() => window.scrollTo(0, 0));
-  await openPop(C, "#obs-pop");
-  // CamFrame has its own row in OBS's popover: a dot, a word for how the link is doing and a switch.
-  const camBtn = C.locator("#obs-pop .camframe");
+  await openPop(C, "#files-pop");
+  // CamFrame has its own row in the files popover: a dot, a word for how the link is doing and a switch.
+  const camBtn = C.locator("#files-pop .camframe");
   const camLook = () => camBtn.evaluate((el) => {
     const row = el.closest(".row");
     return { state: el.dataset.state, pressed: el.getAttribute("aria-pressed"), label: el.getAttribute("aria-label"), title: el.title, text: el.textContent,
@@ -3956,10 +3963,10 @@ export async function run({ browser, base, mode, dist, out }) {
   const statusChecks = () => cam.seen.filter((r) => r.path === "/camframe/status").length;
   for (let i = 0; i < 2; i++) {
     const checksBefore = statusChecks();
-    await C.evaluate(() => document.querySelector("#obs-pop").hidePopover());
-    await openPop(C, "#obs-pop");
+    await C.evaluate(() => document.querySelector("#files-pop").hidePopover());
+    await openPop(C, "#files-pop");
     for (let t = 0; t < 40 && statusChecks() === checksBefore; t++) await C.waitForTimeout(50);
-    assert.ok(statusChecks() > checksBefore, "reopening OBS's popover checks CamFrame again");
+    assert.ok(statusChecks() > checksBefore, "reopening the files popover checks CamFrame again");
   }
   await C.waitForTimeout(200);
   assert.equal(await C.evaluate(() => window.__camframeSaid), 0, "the same state is not read out again on every check");
@@ -3988,8 +3995,8 @@ export async function run({ browser, base, mode, dist, out }) {
   let dropChecks = 1;
   await C.evaluate(() => { window.__camframeSaid = 0; });
   cam.answer = (path) => (path === "/camframe/status" && dropChecks-- > 0 ? { broken: true } : null);
-  await C.evaluate(() => document.querySelector("#obs-pop").hidePopover());
-  await openPop(C, "#obs-pop");
+  await C.evaluate(() => document.querySelector("#files-pop").hidePopover());
+  await openPop(C, "#files-pop");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state !== "on", null, { timeout: 5000 });
   const camReconnecting = await camLook();
   assert.deepEqual([camReconnecting.state, camReconnecting.label, camReconnecting.animation, camReconnecting.words], ["reconnecting", "CamFrame link: reconnecting", "blink", "Reconnecting…"], "one miss: reconnecting, a blinking dot, not lost");
@@ -4061,9 +4068,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await passCue(3);
   for (let t = 0; t < 40 && cam.cues().length === sentBeforeToggle; t++) await C.waitForTimeout(50);
   assert.ok(cam.cues().length > sentBeforeToggle, "the cue is on its way before the switch");
-  await openPop(C, "#obs-pop");
-  await C.locator("#obs-pop .camframe").click();
-  await C.locator("#obs-pop .camframe").click();
+  await openPop(C, "#files-pop");
+  await C.locator("#files-pop .camframe").click();
+  await C.locator("#files-pop .camframe").click();
   await C.keyboard.press("Escape");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await C.waitForTimeout(2500);
@@ -4090,7 +4097,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.locator(".section").first().waitFor();
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeReload, "the reloaded page checks CamFrame without the box being touched");
-  assert.equal(await C.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "true");
+  assert.equal(await C.locator("#files-pop .camframe").getAttribute("aria-pressed"), "true");
   // The browser may put the page back where it was (not every server's page gets that), a little
   // after it is drawn. Either way opening the page sends nothing; when it is back past cues 0 and 1,
   // they stay unsent.
@@ -4160,7 +4167,7 @@ export async function run({ browser, base, mode, dist, out }) {
       .observe(row, { attributes: true, attributeFilter: ["data-state"] });
   });
   await cam.stop();
-  await openPop(C, "#obs-pop");
+  await openPop(C, "#files-pop");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 15_000 });
   assert.deepEqual(await C.evaluate(() => window.__camStates), ["reconnecting", "lost"], "reconnecting first; not found only after several missed checks in a row");
   const camLost = await camLook();
@@ -4185,19 +4192,20 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeBack, "a status check follows the cue");
   await cam.stop();
-  await openPop(C, "#obs-pop");
-  await C.locator("#obs-pop .camframe").click();
+  await openPop(C, "#files-pop");
+  await C.locator("#files-pop .camframe").click();
   assert.equal((await camLook()).state, "off");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await camCtx.close();
-  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold but small and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in OBS's popover (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
+  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold but small and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
 
   // ---- Camera layouts: the Prompter saves the two layout Scenes in a CamFrame with API 2 ----
   await cam.start();
   cam.seen.length = 0;
   cam.answer = null;
   const layCtx = await browser.newContext(DESKTOP);
-  await layCtx.addInitScript(() => { if (location.protocol.startsWith("http")) localStorage.setItem("prompter-camframe", "on"); });
+  // OBS on too, so Saves to and CamFrame's switch under it show (TOOLS-541).
+  await layCtx.addInitScript(() => { if (location.protocol.startsWith("http")) { localStorage.setItem("prompter-camframe", "on"); localStorage.setItem("prompter-obs", "on"); } });
   const LY = await layCtx.newPage();
   LY.on("pageerror", (e) => errors.push(`layouts pageerror: ${e.message}`));
   LY.on("console", (m) => {
@@ -4232,8 +4240,8 @@ export async function run({ browser, base, mode, dist, out }) {
     for (let t = 0; cam.saves().length < n; t += 50) { assert.ok(t < 5000, `waiting for ${n} saves, got ${cam.saves().length}`); await LY.waitForTimeout(50); }
     await LY.waitForTimeout(300);
   };
-  // A status check now, as opening OBS's popover starts one (it cannot open behind the window).
-  const checkNow = () => LY.evaluate(() => document.querySelector("#obs-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
+  // A status check now, as opening the files popover starts one (it cannot open behind the window).
+  const checkNow = () => LY.evaluate(() => document.querySelector("#files-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
   const SMALL = { name: "Live small corner", size: "small", position: "bottom-right" };
   const LARGE = { name: "Live right large", size: 432, position: "right", withinRight: 0.3 };
   const snapshot = (name) => ({ id: name, name, kind: "snapshot", size: 400, position: { x: 28, y: 104 } });
@@ -4302,9 +4310,9 @@ export async function run({ browser, base, mode, dist, out }) {
 
   // Freeing a slot and turning the camera button off and on saves both (3 + 2 of 6).
   cam.layouts.details = ["A", "B", "C"].map(snapshot);
-  await openPop(LY, "#obs-pop");
-  await LY.locator("#obs-pop .camframe").click();
-  await LY.locator("#obs-pop .camframe").click();
+  await openPop(LY, "#files-pop");
+  await LY.locator("#files-pop .camframe").click();
+  await LY.locator("#files-pop .camframe").click();
   await LY.keyboard.press("Escape");
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await savesReach(2);
@@ -4380,9 +4388,9 @@ export async function run({ browser, base, mode, dist, out }) {
   cam.seen.length = 0;
   await openLayoutsLoad();
   await savesReach(1);
-  await openPop(LY, "#obs-pop");
-  await LY.locator("#obs-pop .camframe").click();
-  await LY.locator("#obs-pop .camframe").click();
+  await openPop(LY, "#files-pop");
+  await LY.locator("#files-pop .camframe").click();
+  await LY.locator("#files-pop .camframe").click();
   await LY.keyboard.press("Escape");
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await savesReach(2);
@@ -4472,7 +4480,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Not connected: no list, one line instead; focus on the list goes to the text.
   await LY.locator(".cue-select").focus();
   await cam.stop();
-  await LY.evaluate(() => document.querySelector("#obs-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
+  await LY.evaluate(() => document.querySelector("#files-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
   await LY.waitForFunction(() => ["reconnecting", "lost"].includes(document.querySelector(".camframe").dataset.state), null, { timeout: 15_000 });
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 30_000 });
   assert.equal(await LY.locator(".cue-pick").isHidden(), true);
@@ -5107,6 +5115,12 @@ export async function run({ browser, base, mode, dist, out }) {
   await fileCam.start();
   await o.goto(fileUrl + new URL(await makeLink(CUE_SCRIPT, "lex", base)).hash);
   await o.locator(".section").first().waitFor();
+  // CamFrame's switch is under Saves to, which shows with OBS on (TOOLS-541): a stand-in OBS at its own
+  // address answers, so the copy logs no refused connection.
+  const fileObs = await startObsStandin();
+  await o.evaluate((port) => localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`), fileObs.port);
+  await viaPop(o, ".obs");
+  await o.waitForFunction(() => document.querySelector("#obs-pop .obs").dataset.state === "on", null, { timeout: 10_000 });
   await viaPop(o, ".camframe");
   await o.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await passCueOn(o, 0);
@@ -5115,6 +5129,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(fileCam.seen.length && fileCam.seen.every((r) => r.origin === "null"), "a file:// copy calls CamFrame from Origin null");
   await fileCam.stop();
   await offline.close();
+  await fileObs.stop();
   ok("offline: file:// start screen (Copy MCP copies the open server's message, no live states) and demo, file:// #s= link and an embedded offline copy all work; the CamFrame link from a file:// copy sends its cue with Origin null");
 
   assert.deepEqual(errors, [], errors.join("\n"));

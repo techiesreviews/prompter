@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import { createServer } from "node:net";
 import {
-  OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
+  OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
   takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT, dirName, takesPlace, wrongFolder, titleCase, bestTakesMd,
 } from "../src/obs.mjs";
@@ -40,9 +40,39 @@ function link(obs, { password = "", ...more } = {}) {
 
 // ---------- names ----------
 
-test("the page talks to OBS's own WebSocket server on this computer, as the CSP allows", () => {
+test("the page talks to OBS's own WebSocket server on this computer unless another address is typed", () => {
   assert.equal(OBS_URL, "ws://127.0.0.1:4455");
   assert.equal(OBS_PROTOCOL, "obswebsocket.json");
+});
+
+test("TOOLS-541: the OBS address box reads an IP or host name, with or without a port; empty is this computer", () => {
+  const at = (host, port) => ({ host, port, url: `ws://${host}:${port}` });
+  for (const empty of ["", "   ", null, undefined]) assert.deepEqual(obsAddress(empty), { host: "127.0.0.1", port: 4455, url: OBS_URL }, String(empty));
+  assert.deepEqual(obsAddress("192.168.1.20"), at("192.168.1.20", 4455), "no port: OBS's own 4455");
+  assert.deepEqual(obsAddress(" 192.168.1.20:4456 "), at("192.168.1.20", 4456), "spaces around are dropped");
+  assert.deepEqual(obsAddress("studio-pc.local:4455"), at("studio-pc.local", 4455));
+  assert.deepEqual(obsAddress("LOCALHOST:4460"), at("localhost", 4460), "a host name in any case");
+  assert.deepEqual(obsAddress("127.0.0.1:80"), at("127.0.0.1", 80), "a port the browser would leave out is kept");
+  assert.deepEqual(obsAddress("ws://10.0.0.5:4455/"), at("10.0.0.5", 4455), "copied from OBS's connect info, ws:// and all");
+  assert.deepEqual(obsAddress("wss://obs.example.com:443"), { host: "obs.example.com", port: 443, url: "wss://obs.example.com:443" }, "a secure address stays secure");
+  assert.deepEqual(obsAddress("[::1]:4455"), at("[::1]", 4455), "an IPv6 address in brackets");
+  for (const bad of ["http://192.168.1.20:4455", "192.168.1.20:99999", "192.168.1.20:0", "192.168.1.20:", "user:pw@192.168.1.20", "192.168.1.20/path", "192.168.1.20?x=1", "192.168.1.20#x", "a b", "::1", "ws://", "javascript:alert(1)"]) {
+    assert.equal(obsAddress(bad), null, bad);
+  }
+});
+
+test("TOOLS-541: why the link is not connected: the browser blocking it, else the link's own state", () => {
+  assert.equal(obsReason({ state: "lost" }, "denied"), "blocked", "Chrome said no to reaching the local network");
+  assert.equal(obsReason({ state: "lost", blocked: true }, "granted"), "blocked", "the browser refused to open the connection at all");
+  assert.equal(obsReason({ state: "lost" }, "prompt"), "lost", "not asked yet: Chrome only asks once something answers, so nothing was found");
+  assert.equal(obsReason({ state: "lost" }, "granted"), "lost");
+  assert.equal(obsReason({ state: "lost" }, ""), "lost", "a browser that cannot say");
+  for (const state of ["off", "connecting", "reconnecting", "on", "password", "wrong"]) assert.equal(obsReason({ state, blocked: true }, "denied"), state, state);
+});
+
+test("TOOLS-541: which of Chrome's local network permissions an address needs", () => {
+  for (const host of ["127.0.0.1", "127.8.0.1", "localhost", "[::1]"]) assert.deepEqual(obsAccess(host), ["loopback-network", "local-network-access"], host);
+  for (const host of ["192.168.1.20", "10.0.0.5", "studio-pc.local", "obs.example.com"]) assert.deepEqual(obsAccess(host), ["local-network", "local-network-access"], host);
 });
 
 test("a numbered section is a scene: its number and its title make the take's folder and file name", () => {
@@ -356,6 +386,44 @@ test("no OBS: tries again, then says not found, and keeps looking without stoppi
   const obs = await startObsStandin({ port });
   t.after(() => obs.stop());
   await until(() => l.state === "on");
+  l.turn(false);
+});
+
+test("TOOLS-541: a new address connects afresh there, and the old OBS is let go", async (t) => {
+  const first = await startObsStandin();
+  const other = await startObsStandin();
+  t.after(() => { first.stop(); other.stop(); });
+  const { l, changes } = link(first);
+  await until(() => l.state === "on");
+  assert.equal(first.clients(), 1);
+  l.turn(true, "", `ws://127.0.0.1:${other.port}`);
+  assert.equal(changes.at(-1), "connecting", "a fresh connect, said at once");
+  await until(() => l.state === "on" && other.connections === 1);
+  await until(() => first.clients() === 0);
+  assert.equal(first.connections, 1, "the old address is not tried again");
+  // A drop at the new address reconnects there, not at the first one.
+  other.drop();
+  await until(() => other.connections === 2 && l.state === "on");
+  assert.equal(first.connections, 1);
+  // Turned off and on again without an address: it stays where it was told last.
+  l.turn(false);
+  l.turn(true, "");
+  await until(() => other.connections === 3 && l.state === "on");
+  assert.equal(first.connections, 1);
+  l.turn(false);
+});
+
+test("TOOLS-541: a browser that refuses to open the connection says it blocked it", async () => {
+  // Refuses the LAN address as insecure; anything else fails the ordinary way (nothing there).
+  class Refused { constructor(url) { throw url.includes("192.168.") ? Object.assign(new Error("insecure"), { name: "SecurityError" }) : new Error("no"); } }
+  const l = obsLink({ WebSocket: Refused, url: "ws://192.168.1.20:4455", delays: FAST });
+  links.add(l);
+  l.turn(true, "");
+  await until(() => l.state === "lost");
+  assert.equal(l.blocked, true);
+  assert.equal(obsReason(l, "granted"), "blocked");
+  l.turn(true, "", "ws://127.0.0.1:1");
+  assert.equal(l.blocked, false, "a fresh connect forgets it");
   l.turn(false);
 });
 

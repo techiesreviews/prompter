@@ -61,8 +61,10 @@ const toastEl = $(".toast");
 const toastText = $(".toast-text");
 const obsDot = $(".obs-dot"); // the link to OBS, beside the record light: opens OBS's popover
 const obsPop = $("#obs-pop");
-const camframeBtn = $("#obs-pop .camframe"); // in OBS's popover
+const camframeBtn = $("#files-pop .camframe"); // in the files popover, under "Saves to" (TOOLS-541)
 const obsBtn = $("#obs-pop .obs");
+const obsAddr = $(".obs-addr"); // the OBS address row in OBS's popover: OBS on another computer or port (TOOLS-541)
+const obsAddressBox = $("#obs-address");
 const obsPass = $(".obs-pass"); // the OBS password row in OBS's popover
 const obsPassword = $(".obs-password");
 const markRow = $(".obs-mark"); // the 0- mark's folder (TOOLS-500), in the files popover
@@ -153,11 +155,16 @@ let resumeAuto = false;
 // the starting point and sends nothing. Only a page load resets it, so a script opened later
 // (by the agent, say, while auto-scroll runs) sends its cues as usual.
 let cueArmed = false;
-// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in OBS's popover; the page only draws it.
+// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in the files popover (under "Saves to"); the page only draws it.
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
 // The OBS link (obsLink in src/obs.mjs): off unless turned on in its popover. The record light starts and
-// stops a take in OBS, named after the scene at the reading line. The password stays on this device.
-const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+// stops a take in OBS, named after the scene at the reading line. The password and the OBS address stay on
+// this device; an empty or unusable address is OBS on this computer (127.0.0.1:4455).
+const obsHere = () => obsAddress(store.get(STORED.obsAddress)) || obsAddress("");
+// Chrome's local network permission for OBS's address: "denied" once the person (or a policy) said no, else ""
+// (watchObsAccess). OBS not found while it is denied reads as the browser blocking it.
+let obsAccessNow = "";
+const obs = obsLink({ url: obsHere().url, clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
@@ -1230,7 +1237,7 @@ function updateSpot(look) {
 
 // A camera cue line that reaches the reading line goes to CamFrame once per
 // pass down (auto-scroll, scrolling by hand, Follow my voice and section jumps
-// all scroll the page). Failures only change the CamFrame row in OBS's popover.
+// all scroll the page). Failures only change the CamFrame row in the files popover.
 function updateCues(look) {
   const script = scripts.now;
   if (!script.cues.length) return;
@@ -1246,7 +1253,7 @@ function setCamframeOn(on) {
   camframe.turn(prefs.save("camframe", on));
 }
 
-// CamFrame's row in the OBS popover says how the link is doing: a status word, a dot that
+// CamFrame's row in the files popover (under "Saves to", TOOLS-541) says how the link is doing: a status word, a dot that
 // blinks while looking or reconnecting and is green when connected, and the switch's name and
 // title. Connected (not after a reconnect) and not found are read out once.
 const CAMFRAME_SAYS = {
@@ -1256,9 +1263,9 @@ const CAMFRAME_SAYS = {
   on: "CamFrame link: connected",
   lost: "CamFrame link: not found",
 };
-// The same in OBS's popover, in a word beside the switch.
+// The same in a word beside the switch.
 const CAMFRAME_STATUS = { off: "Off", looking: "Looking…", reconnecting: "Reconnecting…", on: "Connected", lost: "Not found" };
-// A link's row in OBS's popover: its dot green when connected, blinking while it looks.
+// A link's row (OBS's in its popover, CamFrame's in the files popover): its dot green when connected, blinking while it looks.
 function drawLinkRow(btn, state, words) {
   const row = btn.closest(".row");
   row.classList.toggle("ok", state === "on");
@@ -1294,6 +1301,7 @@ const OBS_SAYS = {
   lost: "OBS link: OBS not found",
   password: "OBS link: OBS asks for its password",
   wrong: "OBS link: OBS password wrong",
+  blocked: "OBS link: the browser blocked it",
 };
 const OBS_LIGHT = {
   connecting: "Connecting to OBS…",
@@ -1301,15 +1309,23 @@ const OBS_LIGHT = {
   lost: "OBS not found",
   password: "OBS password needed",
   wrong: "OBS password wrong",
+  blocked: "Browser blocked OBS",
 };
 const OBS_PROBLEM = { start: "OBS didn’t start recording", stop: "OBS didn’t stop recording" };
-const OBS_LOST_HELP = ". In OBS, open Tools, WebSocket Server Settings, and tick Enable WebSocket server (port 4455). Chrome may ask once to let this page reach apps on this device: allow it.";
+// The OBS address the page looks for, as the person reads it in OBS's Show Connect Info.
+const obsAt = () => `${obsHere().host}:${obsHere().port}`;
+// What to do when OBS is not found (TOOLS-541): where the page looked, then OBS's own switch and address.
+const obsLostHelp = () => ` at ${obsAt()}. In OBS, open Tools, WebSocket Server Settings, tick Enable WebSocket server, and check the IP and port under Show Connect Info. If OBS is on another computer, type its address by the OBS dot.`;
+const OBS_BLOCKED_HELP = ". The browser stopped this page from reaching OBS. In Chrome or Edge: click the icon left of the web address, open Site settings, allow Local network access, then click the light. Other browsers may not allow it: use Chrome or Edge.";
 const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) by the OBS dot.";
+// What to do, after the trouble's name, for the trouble the page is in (none when there is nothing to do).
+const obsHelp = (why) => (why === "lost" ? obsLostHelp() : why === "blocked" ? OBS_BLOCKED_HELP : why === "password" || why === "wrong" ? OBS_PASSWORD_HELP : "");
 // The words beside OBS's switch in its popover.
 const OBS_STATUS = {
   off: "Off", connecting: "Connecting…", reconnecting: "Reconnecting…", on: "Connected",
-  lost: "Not found", password: "Needs its password", wrong: "Password wrong",
+  password: "Needs its password", wrong: "Password wrong", blocked: "Blocked by the browser",
 };
+const obsStatus = (why) => (why === "lost" ? `Not found at ${obsAt()}` : OBS_STATUS[why]);
 // The take book lives on this device. When the browser will not keep it, this session holds it, so two
 // takes never share a name (it is said once that the numbers will not last past a reload).
 let takesMemo = null;
@@ -1376,15 +1392,18 @@ function drawRecord() {
   // CamFrame's pattern: blinking while connecting, lit when connected (red while OBS records),
   // a quiet crossed-out icon when OBS is not found or wants its password.
   const was = obsBtn.dataset.state;
-  const name = OBS_SAYS[state];
+  // Why, in the words shown: not found because the browser blocked the page reads as blocked (TOOLS-541).
+  const why = obsReason(obs, obsAccessNow);
+  const name = OBS_SAYS[why];
   obsBtn.dataset.state = state;
   obsBtn.dataset.recording = String(state === "on" && obs.recording);
   obsBtn.setAttribute("aria-pressed", String(obs.on));
   obsBtn.setAttribute("aria-label", name);
-  obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
+  obsBtn.title = name + obsHelp(why);
   obsBtn.textContent = obs.on ? "Turn off" : "Turn on";
+  obsAddr.hidden = !obs.on;
   obsPass.hidden = !obs.on;
-  drawLinkRow(obsBtn, state, OBS_STATUS[state]);
+  drawLinkRow(obsBtn, state, obsStatus(why));
   // The dot beside the record light: grey when off, blinking while it connects, green once connected.
   obsDot.dataset.state = state === "on" ? "on" : state === "connecting" || state === "reconnecting" ? "busy" : "off";
   obsDot.setAttribute("aria-label", name);
@@ -1395,8 +1414,8 @@ function drawRecord() {
     if (state === "on") askObsDir();
     if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
-    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
-      obsTold = state;
+    if (obsTold !== why && ["on", "lost", "password", "wrong", "blocked"].includes(why)) {
+      obsTold = why;
       obsJustSaid = `${name}.`;
       setTimeout(() => { obsJustSaid = ""; }, 0);
       setStatus(obsJustSaid);
@@ -1427,7 +1446,7 @@ function drawRecord() {
   const calledOff = state === "on" && Boolean(obs.starting) && obs.calledOff;
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
-  const trouble = state !== "on" ? OBS_LIGHT[state] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
+  const trouble = state !== "on" ? OBS_LIGHT[why] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
   const view = takeView(counts, scene ? picked[folder] : 0, false, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
@@ -1454,7 +1473,7 @@ function drawRecord() {
     : starting ? `Starting${mine || waiting ? ` ${(mine || waiting).say}, take ${(mine || waiting).take}` : ""}: waiting for OBS to say it records. Stop`
     : scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record");
   recLight.setAttribute("aria-label", label);
-  recLight.title = state === "lost" ? shown + OBS_LOST_HELP : state === "password" || state === "wrong" ? shown + OBS_PASSWORD_HELP : `${label} (R)`;
+  recLight.title = obsHelp(why) ? shown + obsHelp(why) : `${label} (R)`;
   // The timer runs while OBS records; the scene and take come back once it stops.
   if (recording && !recTimer) recTimer = setInterval(drawTime, 1000);
   if (!recording && recTimer) { clearInterval(recTimer); recTimer = 0; }
@@ -2101,19 +2120,70 @@ function askObsPassword() {
 }
 
 function setObsOn(on) {
-  obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "");
+  obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "", obsHere().url);
   markAll(); // the 0- marks catch up with stars given while the link was off
 }
 
-// The password stays on this device, as typed; an empty box forgets it.
-function setObsPassword(value) {
-  if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
+// The link starts over with the password and address now kept (one of them was just changed).
+function obsAfresh() {
   if (!obs.on) return;
   // A take OBS took and had not begun is given up as the link starts over: the person's own change, so read
   // out as called off, never as OBS's failure.
   const given = obs.take ? null : takeOf.get(obs.pending);
   if (given) given.stop = true;
-  obs.turn(true, value);
+  obs.turn(true, store.get(STORED.obsPassword) || "", obsHere().url);
+}
+
+// The password stays on this device, as typed; an empty box forgets it.
+function setObsPassword(value) {
+  if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
+  obsAfresh();
+}
+
+// The OBS address stays on this device, as typed (TOOLS-541); an empty box goes back to this computer. One
+// the page cannot use is marked on the box and kept out, so the link goes on as it was.
+function setObsAddress(text) {
+  const typed = String(text).trim();
+  if (!obsAddress(typed)) {
+    obsAddressBox.setAttribute("aria-invalid", "true");
+    obsAddressBox.title = "Type an address like 192.168.1.20:4455";
+    return;
+  }
+  obsAddressBox.removeAttribute("aria-invalid");
+  obsAddressBox.title = "";
+  if (typed === (store.get(STORED.obsAddress) || "")) return;
+  if (typed) store.set(STORED.obsAddress, typed); else store.del(STORED.obsAddress);
+  watchObsAccess();
+  obsAfresh();
+  drawRecord(); // the words name the new address at once
+}
+
+// Chrome (142 and later) asks before a page reaches apps on this computer or the local network. Its answer
+// for OBS's address is watched, so a denial reads as the browser blocking OBS rather than OBS missing. Browsers
+// that do not know these permissions answer nothing, and the page says OBS was not found as before.
+let obsAccessAsk = 0;
+function watchObsAccess() {
+  const ask = ++obsAccessAsk;
+  const names = obsAccess(obsHere().host);
+  const states = {};
+  const settle = () => {
+    if (ask !== obsAccessAsk) return; // the address changed since
+    const now = Object.values(states).includes("denied") ? "denied" : "";
+    if (now === obsAccessNow) return;
+    obsAccessNow = now;
+    drawRecord();
+  };
+  if (obsAccessNow) { obsAccessNow = ""; drawRecord(); }
+  for (const name of names) {
+    let asked;
+    try { asked = navigator.permissions?.query({ name }); } catch { continue; }
+    asked?.then((status) => {
+      if (ask !== obsAccessAsk) return;
+      states[name] = status.state;
+      status.onchange = () => { states[name] = status.state; settle(); };
+      settle();
+    }, () => {});
+  }
 }
 
 function connected() { return helper.linked ? helperScreen : mainWin && !mainWin.closed; }
@@ -3524,7 +3594,7 @@ function showCueMenu() {
   off.hidden = live;
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on."
-    : "Camera cues show here when CamFrame is connected: turn on CamFrame by the record light, and open CamFrame with its Prompter link on.";
+    : "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on.";
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {
@@ -3801,6 +3871,7 @@ markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : m
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
+obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
 // A tap on the closed strip only opens the rail (the scene that appears under the finger is not pressed);
 // the rail itself keeps focus, so it stays open until the next tap picks a scene or a take, or a tap elsewhere.
 let railOpening = false;
@@ -3841,12 +3912,13 @@ scenesPage.addEventListener("close", () => {
 });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
-obsPop.addEventListener("toggle", (e) => {
+// OBS's folder may have changed in OBS meanwhile; CamFrame's switch sits in the files popover, so opening it checks CamFrame again.
+obsPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.state === "on") askObsDir(); });
+filesPop.addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
-  if (obs.state === "on") askObsDir(); // OBS's folder may have changed in OBS meanwhile
+  if (obs.state === "on") askObsDir();
 });
-filesPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.state === "on") askObsDir(); });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
 main.addEventListener("click", (e) => {
@@ -3957,6 +4029,8 @@ setLayout(prefs.read("layout"), false);
 setTextOnly(prefs.read("textOnly"), false);
 camframe.turn(prefs.read("camframe"));
 obsPassword.value = store.get(STORED.obsPassword) || "";
+obsAddressBox.value = store.get(STORED.obsAddress) || "";
+watchObsAccess();
 setObsOn(prefs.read("obs"));
 markStart();
 route();
