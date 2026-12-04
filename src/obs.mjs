@@ -2,7 +2,7 @@
 // WebSocket server on this computer (obs-websocket protocol v5, built into OBS 28 and later), never a
 // server, and sends OBS only the take's file name and the start and stop: never the script. The OBS
 // password stays on this device; only OBS's answer to its challenge goes over the wire. Off until the
-// user turns it on in Settings. Inlined into the page by scripts/build.mjs, so keep it import-free and
+// user turns it on by the record light. Inlined into the page by scripts/build.mjs, so keep it import-free and
 // use only `export function`/`export const` forms.
 
 export const OBS_URL = "ws://127.0.0.1:4455";
@@ -114,6 +114,28 @@ export function isTakeName(format) {
 
 /** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
 export const BEST_MARK = "0-";
+
+/** A folder's name as words, first letter big: "Melapress black friday" for `melapress-black-friday`. */
+export function titleCase(slug) {
+  const words = String(slug).split("-").join(" ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * best-takes.md in a project's folder (TOOLS-500): each scene in script order with its best take, and where
+ * that take's file is in the folder. `scenes` [{ number, words, base, best, count, file? }]: `file` is the
+ * favourite's file as it is on disk (with its 0-); without it, the name OBS records it under.
+ */
+export function bestTakesMd({ folder, updated, scenes }) {
+  const lines = [`# ${titleCase(folder)}: best takes`, `Updated ${updated}`, ""];
+  for (const s of scenes) {
+    const name = `${s.number ? `${pad2(s.number)} ` : ""}${s.words}`;
+    if (!s.best) { lines.push(`- ${name}: no takes yet`); continue; }
+    const file = s.file || `${BEST_MARK}scene-${s.base}-take-${pad2(s.best)}`;
+    lines.push(`- ${name}: take ${s.best} of ${s.count}`, `  ${s.base}/${file}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
 
 /** A folder's own name from its path ("Stream" for "D:\\Stream\\"); "" for a drive's root or no path. */
 export function dirName(dir) {
@@ -1120,7 +1142,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
   }
 
-  /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in Settings; null when OBS will not say. */
+  /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in the files popover; null when OBS will not say. */
   async function recordDir() {
     try {
       const dir = (await request("GetRecordDirectory"))?.recordDirectory;

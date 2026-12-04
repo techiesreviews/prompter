@@ -39,6 +39,7 @@ test("each setting keeps the key the live site saves under", () => {
   assert.deepEqual(STORED, {
     lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
     obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
+    folderNames: "prompter-folder-names",
   });
   const all = [...Object.values(SETTINGS).map((s) => s.key), ...Object.values(STORED)];
   assert.equal(new Set(all).size, all.length, "no two share a key");

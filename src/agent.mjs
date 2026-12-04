@@ -71,5 +71,5 @@ Send each JSON-RPC message as its own POST with the headers ${MCP_HEADERS}; the 
 1. Call ${mdCode("get_format")} and follow the format and the rules it returns.
 2. Interview me about my video or livestream, a few questions at a time.
 3. Write the script, call ${mdCode("check_script")} and fix what it reports.
-4. Call ${mdCode("make_prompter_link")} and give me the link: it opens the script in the prompter. The script travels inside the link; nothing is stored on the server.`;
+4. Call ${mdCode("make_prompter_link")} with the video's title as ${mdCode("title")} and give me the link: it opens the script in the prompter. The script travels inside the link; nothing is stored on the server.`;
 }

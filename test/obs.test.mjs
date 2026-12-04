@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
-  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT, dirName, takesPlace, wrongFolder,
+  takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT, dirName, takesPlace, wrongFolder, titleCase, bestTakesMd,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -1276,7 +1276,7 @@ test("a password typed again while OBS has not answered a start gives that take 
   const one = takeName(sceneOf("3 · Retyped"), 1);
   const started = l.start(one);
   await until(() => obs.requests("StartRecord").length === 1);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.equal(await started, false);
   await until(() => l.state === "on");
   await sleep(2 * FAST.wait);
@@ -1294,7 +1294,7 @@ test("a password typed again after OBS took a start and before it began the take
   const one = takeName(sceneOf("3 · Retyped late"), 1);
   assert.equal(await l.start(one), true);
   assert.equal(l.pending, one);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.equal(l.pending, "", "the take OBS had not begun is given up at once");
   assert.deepEqual([ended, recorded], [[one], [false]], "and told once as called off, so the page lets it go");
   obs.press(true); // OBS records after all (or someone pressed Start in OBS) while the link reconnects
@@ -1315,7 +1315,7 @@ test("a password typed again while a stop is held for a take OBS took and had no
   assert.equal(await l.start(one), true);
   const stopped = l.stop(); // held until OBS has begun the take
   assert.equal(l.stopping, true);
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   assert.deepEqual([ended, recorded], [[one], [false]], "the take is told once as called off");
   await until(() => l.state === "on" && !l.stopping);
   await stopped;
@@ -1335,7 +1335,7 @@ test("a password typed again while a stop is held for a take OBS had not begun, 
   const one = takeName(sceneOf("3 · Retyped begun"), 1);
   assert.equal(await l.start(one), true);
   const stopped = l.stop(); // held until OBS has begun the take
-  l.turn(true, ""); // the password changed in Settings: the link starts over
+  l.turn(true, ""); // the password changed by the OBS dot: the link starts over
   obs.press(true); // OBS begins it right after the stop was asked
   await until(() => l.state === "on");
   await stopped;
@@ -2392,4 +2392,33 @@ test("TOOLS-500: the 0- mark's folder is checked against the one OBS records to,
   assert.equal(wrongFolder("D:\\Stream", "my-video"), true, "a project's folder, not OBS's own");
   assert.equal(wrongFolder(null, "scenes"), false, "OBS's folder not known: nothing to say");
   assert.equal(wrongFolder("D:\\", "Stream"), false, "a drive's root: its name cannot be checked");
+});
+
+test("TOOLS-499: a project folder's name reads as words in best-takes.md", () => {
+  assert.equal(titleCase("melapress-black-friday"), "Melapress black friday");
+  assert.equal(titleCase("scenes"), "Scenes");
+  assert.equal(titleCase(""), "");
+});
+
+test("TOOLS-500: best-takes.md names each scene's best take and its file, in script order", () => {
+  const md = bestTakesMd({
+    folder: "melapress-black-friday",
+    updated: "3 Dec 2026, 14:12",
+    scenes: [
+      { number: 1, words: "Cold open", base: "01-cold-open", best: 3, count: 4, file: "0-scene-01-cold-open-take-03.mp4" },
+      { number: 2, words: "What it costs", base: "02-what-it-costs", best: 2, count: 2 },
+      { number: 0, words: "Outro", base: "00-outro", best: 0, count: 0 },
+    ],
+  });
+  assert.equal(md, [
+    "# Melapress black friday: best takes",
+    "Updated 3 Dec 2026, 14:12",
+    "",
+    "- 01 Cold open: take 3 of 4",
+    "  01-cold-open/0-scene-01-cold-open-take-03.mp4",
+    "- 02 What it costs: take 2 of 2",
+    "  02-what-it-costs/0-scene-02-what-it-costs-take-02",
+    "- Outro: no takes yet",
+    "",
+  ].join("\n"), "a file not seen on disk yet is named as OBS records it, without its ending");
 });

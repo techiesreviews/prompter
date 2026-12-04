@@ -55,12 +55,12 @@ test("what the device kept is read as host names only; anything else is an empty
 
 test("a new main screen goes full size on another screen than the Prompter's, the primary one first", () => {
   const laptop = { availLeft: 0, availTop: 0, availWidth: 1440, availHeight: 870, isPrimary: false };
-  const big = { availLeft: 1440, availTop: -200, availWidth: 2560, availHeight: 1400, isPrimary: true };
+  const big = { availLeft: 1440, availTop: -200, availWidth: 2560, availHeight: 1400, isPrimary: true, label: "DELL U2723QE" };
   const third = { availLeft: -1920, availTop: 0, availWidth: 1920, availHeight: 1050, isPrimary: false };
-  assert.deepEqual(mainScreenArea([laptop, big], laptop), { left: 1440, top: -200, width: 2560, height: 1400 });
-  assert.deepEqual(mainScreenArea([laptop, big], big), { left: 0, top: 0, width: 1440, height: 870 }, "the Prompter on the primary: the other one");
-  assert.deepEqual(mainScreenArea([laptop, third, big], laptop), { left: 1440, top: -200, width: 2560, height: 1400 });
-  assert.deepEqual(mainScreenArea([laptop, third], laptop), { left: -1920, top: 0, width: 1920, height: 1050 });
+  assert.deepEqual(mainScreenArea([laptop, big], laptop), { left: 1440, top: -200, width: 2560, height: 1400, name: "DELL U2723QE" });
+  assert.deepEqual(mainScreenArea([laptop, big], big), { left: 0, top: 0, width: 1440, height: 870, name: "" }, "the Prompter on the primary: the other one");
+  assert.deepEqual(mainScreenArea([laptop, third, big], laptop), { left: 1440, top: -200, width: 2560, height: 1400, name: "DELL U2723QE" });
+  assert.deepEqual(mainScreenArea([laptop, third], laptop), { left: -1920, top: 0, width: 1920, height: 1050, name: "" }, "a screen without a label: no name");
   assert.equal(mainScreenArea([laptop], laptop), null, "one screen: the person places it");
   assert.equal(mainScreenArea(null, null), null, "no screen details");
 });

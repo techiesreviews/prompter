@@ -29,11 +29,14 @@ import { voiceStart } from "./follow.mjs";
  * - `switches` (Text only: what the hidden lines do, in reading order, see switchesOf), `passed` (how many of
  *   them reached the reading line) and `missedKey` (the page that belongs on the main screen now but could
  *   not go there: no main screen, cut off, or held back; "" when none);
- * - `prepared`: Before recording's word on each page it opened (by the address the main screen loads):
- *   "opening" while it loads there, "ready" once it had its time, "opened" for a page opened in a window
- *   of its own by its Open button;
+ * - `prepared`: the pre-open run's word on each page it opened (by the address the main screen loads):
+ *   "opening" while it loads there, "ready" once it had its time, "failed" when its tab could not be made;
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
- *   there); a script opened before that link lands takes the entry over.
+ *   there); a script opened before that link lands takes the entry over;
+ * - `spots` (the spotlights by data-spot: { start, end, words }, the spoken lines, by data-k, they stay on
+ *   for; see activeSpot), `spotOn` (the one at the reading line, -1 when none), `spotTimer` (its wait
+ *   before it goes on) and `spotLit` (the words now spotlit on the main screen and their page, { url,
+ *   words }; null when none).
  */
 export function scriptState({ text = "", saved = null, sections = [], name = "" } = {}) {
   return {
@@ -59,6 +62,10 @@ export function scriptState({ text = "", saved = null, sections = [], name = "" 
     missedKey: "",
     prepared: new Map(),
     pushOwed: false,
+    spots: [],
+    spotOn: -1,
+    spotLit: null,
+    spotTimer: 0,
   };
 }
 

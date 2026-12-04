@@ -58,13 +58,14 @@ export function cutsMainScreen(list, host) {
  * Where a new main screen window goes: the whole free area of a screen other than the one the
  * Prompter is on (the primary one first), or null with one screen or no screen details.
  * `screens` and `current` are the browser's ScreenDetails `screens` and `currentScreen` (the
- * current one is one of the list); each has availLeft, availTop, availWidth, availHeight, isPrimary.
+ * current one is one of the list); each has availLeft, availTop, availWidth, availHeight, isPrimary,
+ * and the label the system gives it, kept as `name` for the main screen popover ("" without one).
  */
 export function mainScreenArea(screens, current) {
   const others = (screens || []).filter((s) => s && s !== current);
   if (!others.length) return null;
   const s = others.find((o) => o.isPrimary) || others[0];
-  return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight };
+  return { left: s.availLeft, top: s.availTop, width: s.availWidth, height: s.availHeight, name: s.label || "" };
 }
 
 /**

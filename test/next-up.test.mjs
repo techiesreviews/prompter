@@ -23,6 +23,15 @@ test("each hidden line becomes its switches, with a kind word", () => {
   assert.deepEqual(switchesOf(classify("Just words."), 0), [], "spoken lines make none");
 });
 
+test("a spotlight happens by itself on the main screen: it is no task for the reader's hands", () => {
+  assert.deepEqual(switchesOf(classify("[Spotlight: the pricing table]"), 0), []);
+  assert.deepEqual(switchesOf(classify("[Share screen. Spotlight: Node.js 2.5. Face small.]"), 0), [
+    { kind: "camera", text: "face small", cue: { size: "small" } },
+    { kind: "you", text: "Share screen." },
+  ]);
+  assert.deepEqual(switchesOf(classify("[Spotlight: the table. Point at it.]"), 0), [{ kind: "you", text: "Point at it." }]);
+});
+
 const SW = [
   { kind: "page", text: "Intro", key: "1:0" },
   { kind: "camera", text: "face small" },

@@ -69,10 +69,9 @@ export async function run({ browser, base, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").nth(sections - 1).waitFor();
     await page.evaluate(() => document.fonts.ready);
-    await page.locator(".dock .settings-btn").click();
-    await page.locator("#settings .voice").click();
-    assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "true");
-    await page.evaluate(() => { document.querySelector("#settings").hidePopover(); document.activeElement?.blur(); });
+    await page.locator("#voice-btn").click();
+    assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "on");
+    await page.evaluate(() => document.activeElement?.blur());
     await page.mouse.move(683, 500);
     return { context, page };
   };
@@ -121,6 +120,9 @@ export async function run({ browser, base, out }) {
       await readTo(page, 2); // the voice is on line 3, Delta
       await say(page, "delta lakes reflect", true);
       await settle(page);
+      // Snap to the line: each wheel click goes one line, so two clicks go back two lines.
+      await page.mouse.wheel(0, -240);
+      await page.waitForTimeout(300);
       await page.mouse.wheel(0, -240);
       await settle(page);
       const here = await atLine(page);
@@ -438,14 +440,14 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
-  // Home or End on a Settings slider changes that setting, never scrolls the page: pressed during the voice's
+  // Home or End on a Reading look slider changes that setting, never scrolls the page: pressed during the voice's
   // own move, the line being read still comes to the reading line.
   {
     const { context, page } = await start();
     try {
       await readTo(page, 4); // the voice is on line 5, Foxtrot
       await settle(page);
-      await page.evaluate(() => { document.querySelector("#settings").showPopover(); document.querySelector("#line-height").focus(); });
+      await page.evaluate(() => { document.querySelector("#look-pop").showPopover(); document.querySelector("#line-height").focus(); });
       await page.evaluate(async (t) => {
         const from = scrollY;
         window.__speech.say(t); // Foxtrot read: the voice's own move to Golf begins
@@ -457,7 +459,7 @@ export async function run({ browser, base, out }) {
       await page.waitForTimeout(700);
       await settle(page);
       assert.deepEqual([await atLine(page), await cur(page)], [LINES[6], LINES[6]], "End on a slider during the voice's move: the line being read comes to the reading line");
-      ok("Follow my voice: Home or End on a Settings slider during the voice's own move changes the setting and still brings the line being read to the reading line");
+      ok("Follow my voice: Home or End on a Reading look slider during the voice's own move changes the setting and still brings the line being read to the reading line");
     } finally { await context.close(); }
   }
 
@@ -502,16 +504,18 @@ export async function run({ browser, base, out }) {
         window.__speech.say(t, true); // the phrase goes on in the same moment
       }, "foxtrot meadows bloom golf islands"); // from the old place, the next line
       await settle(page);
-      assert.equal(await atLine(page), here, "a word heard as the scrollbar is let go does not pull the page back");
+      // Snap to the line: let go, the nearest line settles onto the reading line (this one or the next).
+      const landed = await atLine(page);
+      assert.ok(index(landed) < 5 && Math.abs(index(landed) - index(here)) <= 1, `a word heard as the scrollbar is let go does not pull the page back (${landed})`);
       await say(page, "foxtrot meadows bloom golf islands"); // the phrase ends
       await settle(page);
-      await goesOnFromHere(page, here, "words heard as the scrollbar is let go");
+      await goesOnFromHere(page, landed, "words heard as the scrollbar is let go");
       ok("Follow my voice: a word heard in the same moment the scrollbar is let go follows on from the line at the reading line");
     } finally { await context.close(); }
   }
 
   // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
-  // button down, the window losing focus or a wheel turn (also over Settings) lets go of it, and Follow my voice moves the
+  // button down, the window losing focus or a wheel turn (also over Reading look) lets go of it, and Follow my voice moves the
   // page again.
   const letGo = {
     // A press on the script (already read, no link there), with no release or move heard either.
@@ -519,9 +523,9 @@ export async function run({ browser, base, out }) {
     "a mouse move with no button down": (page) => page.mouse.move(700, 500),
     "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
     "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await settle(page); await page.waitForTimeout(700); },
-    // Settings scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
-    "a wheel turn over the open Settings": (page) => page.evaluate(() => {
-      const pop = document.querySelector("#settings");
+    // Reading look scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
+    "a wheel turn over the open Reading look": (page) => page.evaluate(() => {
+      const pop = document.querySelector("#look-pop");
       pop.showPopover();
       pop.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40, buttons: 0 }));
       pop.hidePopover();
@@ -546,7 +550,7 @@ export async function run({ browser, base, out }) {
       await goesOnFromHere(page, here, `a press never let go, then ${how}`);
     } finally { await context.close(); }
   }
-  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Settings, lets it go)");
+  ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Reading look, lets it go)");
 
   // A clicker (Page Up: the section before) while a phrase is still being heard.
   {
@@ -674,8 +678,8 @@ export async function run({ browser, base, out }) {
       assert.equal(await cur(page), long, "still the same line being read");
 
       // Turning Follow my voice off clears the marks (the control bar has hidden itself while reading).
-      await page.evaluate(() => document.querySelector("#settings .voice").click());
-      assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "false");
+      await page.evaluate(() => document.querySelector("#voice-btn").click());
+      assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "off");
       assert.equal(await said(), "", "with Follow my voice off, no word is marked heard");
       ok("Follow my voice: the words heard are marked exactly (also after Text only draws the script again), and a long line moves up a row at a time as it is read, never back");
     } finally { await context.close(); }
@@ -800,6 +804,91 @@ export async function run({ browser, base, out }) {
       assert.ok(after.top <= 4 && after.bottom > -2, `in Lines the row of the next word is at the reading line (${JSON.stringify(after)})`);
       assert.equal(await cur(page), long, "still the same line being read");
       ok("Follow my voice: a layout change that wraps the line being read differently keeps the row of the next word to say at the reading line");
+    } finally { await context.close(); }
+  }
+
+  // TOOLS-491 step 5 (Lex, 2026-12-03: "make that the default"): snap to the line. A wheel click or an arrow
+  // press glides one line onto the reading line, a flick several, and each line lands in the same place.
+  // Sideways (Shift) wheel turns and a wheel over Reading look keep the browser's own scroll.
+  {
+    const { context, page } = await start();
+    try {
+      // How far the line at the reading line sits from it (px): the same for every line a glide lands on.
+      const gap = () => page.evaluate(() => {
+        const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+        return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4).getBoundingClientRect().top - y;
+      });
+      const step = async (how, lines, why) => {
+        const from = index(await atLine(page));
+        const g = await gap();
+        await how();
+        await settle(page);
+        assert.equal(index(await atLine(page)), from + lines, `${why}: ${lines} line(s) on`);
+        const now = await gap();
+        assert.ok(Math.abs(now - g) <= 2, `${why}: lands on the line as the one before did (${g.toFixed(1)} → ${now.toFixed(1)} px)`);
+      };
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      await step(() => page.mouse.wheel(0, 100), 1, "one wheel click");
+      await step(() => page.keyboard.press("ArrowDown"), 1, "Arrow Down");
+      await step(() => page.keyboard.press("ArrowUp"), -1, "Arrow Up");
+      await step(() => page.mouse.wheel(0, -100), -1, "one wheel click up");
+      await step(async () => { await page.mouse.wheel(0, 100); await page.waitForTimeout(130); await page.mouse.wheel(0, 100); }, 2, "two calm wheel clicks");
+      // A flick: many quick small signs move several lines and still land on one.
+      const flickFrom = index(await atLine(page));
+      const flickGap = await gap();
+      for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 60); await page.waitForTimeout(16); }
+      await settle(page);
+      assert.ok(index(await atLine(page)) - flickFrom >= 3, `a flick moves several lines (${flickFrom} → ${index(await atLine(page))})`);
+      assert.ok(Math.abs(await gap() - flickGap) <= 2, "a flick still lands on a line");
+      // Shift turns the wheel sideways: nothing scrolls up or down.
+      const y = await page.evaluate(() => scrollY);
+      await page.keyboard.down("Shift");
+      await page.mouse.wheel(0, 100);
+      await page.keyboard.up("Shift");
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => scrollY), y, "a Shift wheel turn leaves the script where it is");
+      // Ctrl and the wheel (a pinch on a trackpad) is the browser's zoom: snap leaves it alone.
+      const pinch = await page.evaluate(() => {
+        const e = new WheelEvent("wheel", { deltaY: 100, ctrlKey: true, bubbles: true, cancelable: true, clientX: 683, clientY: 400 });
+        document.querySelector(".script").dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+      await page.waitForTimeout(500);
+      assert.equal(pinch, false, "a Ctrl wheel turn keeps the browser's own zoom");
+      assert.equal(await page.evaluate(() => scrollY), y, "a Ctrl wheel turn glides no line");
+      // Over Reading look the wheel scrolls Reading look, never the script.
+      await page.mouse.move(683, 880); // the bar tucked away while scrolling: the mouse at the bottom brings it back
+      await page.locator("#look-btn").click();
+      await page.locator("#look-pop:popover-open").waitFor();
+      const box = await page.locator("#look-pop").boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 100);
+      await page.waitForTimeout(500);
+      assert.equal(await page.evaluate(() => scrollY), y, "a wheel turn over Reading look leaves the script where it is");
+      ok("Snap to the line: a wheel click or an arrow press moves one line, two calm clicks two, a flick several; each lands on the line the same way; Shift, Ctrl and a wheel over Reading look leave the script alone");
+    } finally { await context.close(); }
+  }
+
+  // Snap to the line with reduced motion: the same one line, as an instant jump; Follow my voice goes on from there.
+  {
+    const { context, page } = await start({ reducedMotion: "reduce" });
+    try {
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("ArrowDown");
+      await settle(page);
+      const from = index(await atLine(page));
+      const y0 = await page.evaluate(() => scrollY);
+      await page.mouse.wheel(0, 100);
+      const y1 = await page.evaluate(() => scrollY);
+      assert.notEqual(y1, y0, "the wheel click jumps at once");
+      await settle(page);
+      assert.equal(await page.evaluate(() => scrollY), y1, "nothing glides after the jump");
+      assert.equal(index(await atLine(page)), from + 1, "the jump is one line");
+      await goesOnFromHere(page, LINES[from + 1], "reduced motion, a wheel click");
+      ok("Snap to the line with reduced motion: a wheel click jumps one line at once, and Follow my voice goes on from that line");
     } finally { await context.close(); }
   }
 

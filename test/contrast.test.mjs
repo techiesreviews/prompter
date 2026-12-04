@@ -69,11 +69,7 @@ const PAIRS = [
   ["text", "chip-hover", "hovered buttons"],
   ["on-accent", "accent", "orange buttons: 19px bold labels only (large text)", 3],
   ["on-accent", "accent-hover", "hovered orange buttons: 19px bold (large text)", 3],
-  // Not text (3:1): the orange border of the link on the main screen, the Settings toggles' icons.
-  ["accent-bright", "chip", "the icon of an on Settings toggle (graphic)", 3],
-  ["accent-bright", "chip-hover", "the same, hovered (graphic)", 3],
-  ["muted", "chip", "the icon of an off Settings toggle (graphic)", 3],
-  ["accent", "chip", "the ring of the CamFrame button when CamFrame is not found (graphic)", 3],
+  // Not text (3:1): the orange border of the link on the main screen.
   ["accent", "bg", "border of the link on the main screen (graphic)", 3],
   // The record light (OBS): its scene and take, its timer and OBS's messages, on the page or hovered.
   ["dim", "bg", "the record light's scene and take, idle"],
@@ -103,9 +99,9 @@ const PAIRS = [
   ["muted", "panel-2", "a hovered scene's name and take count on the Scenes page"],
   ["dim", "panel-2", "a hovered scene's dash on the Scenes page"],
   ["star", "panel-2", "a hovered scene's best take on the Scenes page"],
-  // The 0- mark in Settings (TOOLS-500): its note on the Settings popover, the folder's name in --text, a
-  // choice the browser cannot make in --dim.
-  ["muted", "panel", "the 0- mark's note under the OBS link in Settings"],
+  // The 0- mark (TOOLS-500): its note in the files popover, the folder's name in --text, a choice the
+  // browser cannot make in --dim.
+  ["muted", "panel", "the 0- mark's note in the files popover"],
   ["text", "panel", "the project folder and \"0- mark off\" in that note"],
   ["dim", "panel", "the 0- choices where the browser cannot rename files"],
   ["dim", "bg", "a take's dot on the Scenes page (graphic)", 3],
@@ -120,6 +116,9 @@ const PAIRS = [
   ["strip-focus", "bg", "the focus fill on the strip's first row beside the text (graphic)", 3],
   ["strip-focus", "panel", "the focus fill on the first row of the phone card (graphic)", 3],
   ["text", "strip-focus", "the strip's first row, its kind word and Missed, with the keyboard in it; its Open button focused"],
+  // The same fill on a focused control in the Files, OBS and Main screen popovers and the voice question.
+  ["star", "strip-focus", "the best take's star in the files popover, focused (graphic)", 3],
+  ["text", "strip-focus", "an empty star in the files popover, focused (it swaps its dim grey for the text colour)", 3],
 ];
 
 test("page uses the indigo night colour and every text colour meets WCAG AA on its background", () => {
@@ -240,6 +239,38 @@ test("every colour a shared component sets is known, and its text is AA in the p
         }
       }
     }
+  }
+});
+
+// The helper's site question on the main screen (helper/waiting.html, TOOLS-491 step 5) is a light card
+// with colours of its own: each text colour on each fill it sits on must be AA too.
+test("the helper's site question card keeps its text AA on each of its fills", () => {
+  const page = readFileSync(new URL("../helper/waiting.html", import.meta.url), "utf8");
+  const rule = (selector) => page.match(new RegExp(`${selector.replace(/[.[\]"=:-]/g, "\\$&")} \\{([^}]*)\\}`))?.[1] ?? assert.fail(`${selector} is missing`);
+  const colour = (selector, prop) => {
+    const m = rule(selector).match(new RegExp(`(?:^|[;\\s])${prop}:\\s*(oklch\\([^)]*\\)|#fff)`));
+    assert.ok(m, `${selector} sets no ${prop}`);
+    return m[1] === "#fff" ? [1, 0, 0] : m[1].match(/oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\)/).slice(1).map((v, i) => (i ? Number(v) : Number(v) / 100));
+  };
+  const card = colour(".ask", "background");
+  const blue = colour(".ask button", "color");
+  const pairs = [
+    [colour(".ask", "color"), card, "the question"],
+    [colour(".ask .what", "color"), card, "the line under it"],
+    [blue, colour(".ask button", "background"), "Block"],
+    [colour(".ask button:focus-visible", "color"), colour(".ask button:focus-visible", "background"), "Block with the keyboard on it"],
+    [colour('.ask button[data-a="allow"]', "color"), colour('.ask button[data-a="allow"]', "background"), "Allow"],
+    [colour('.ask button[data-a="allow"]:focus-visible', "color"), colour('.ask button[data-a="allow"]:focus-visible', "background"), "Allow with the keyboard on it"],
+  ];
+  for (const [fg, bg, where] of pairs) {
+    const ratio = contrast(fg, bg);
+    assert.ok(ratio >= 4.5, `${where}: ${ratio.toFixed(2)}:1, needs 4.5:1`);
+  }
+  // The keyboard's place shows by the fill alone (no ring or shadow), clearly darker than the resting fill.
+  for (const [rest, focus, where] of [[".ask button", ".ask button:focus-visible", "Block"], ['.ask button[data-a="allow"]', '.ask button[data-a="allow"]:focus-visible', "Allow"]]) {
+    assert.doesNotMatch(rule(focus), /box-shadow/, `${where} with the keyboard on it: fill only, no ring`);
+    const drop = colour(rest, "background")[0] - colour(focus, "background")[0];
+    assert.ok(drop >= 0.08, `${where} with the keyboard on it is only ${drop.toFixed(2)} darker than at rest`);
   }
 });
 

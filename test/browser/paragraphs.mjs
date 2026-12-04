@@ -1,7 +1,7 @@
 // TOOLS-486 (Lex's round 3 pick, 2026-11-27): the script reads in paragraphs. In the Lines layout (the
 // default) each row ends after a comma or a full stop, never in the middle of a sentence; Paragraphs lets
 // the lines of one thought flow together. Line height (165%) and paragraph spacing (200%) are sliders in
-// Settings. Text still to be read is white in every section. Bullet points hang under an orange dot with
+// Reading look. Text still to be read is white in every section. Bullet points hang under an orange dot with
 // no box, the sentence that leads into them is bolder and sits close. Reminders, camera cues and link
 // lines stay, small and dimmed.
 import assert from "node:assert/strict";
@@ -62,8 +62,8 @@ export async function run({ browser, base, out }) {
     return blocks.slice(1).map((el, i) => [name(blocks[i]), name(el), Math.round(el.getBoundingClientRect().top - blocks[i].getBoundingClientRect().bottom)]);
   });
   const settings = async (page) => {
-    if (!(await page.locator("#settings:popover-open").count())) await page.locator(".dock .settings-btn").click();
-    await page.locator("#settings:popover-open").waitFor();
+    if (!(await page.locator("#look-pop:popover-open").count())) await page.locator("#look-btn").click();
+    await page.locator("#look-pop:popover-open").waitFor();
   };
 
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
@@ -158,11 +158,11 @@ export async function run({ browser, base, out }) {
     ok("colours: the words are white in every section (Next: lines plain); reminders, camera cues and link lines small and dimmed");
     await shot(page, "lines-desktop");
 
-    // Settings: the two sliders and the layout change the page at once and are remembered.
+    // Reading look: the two sliders and the layout change the page at once and are remembered.
     await settings(page);
-    assert.deepEqual(await page.locator("#settings .setting:not([hidden])").evaluateAll((rows) => rows.map((row) => row.querySelector("legend, label").textContent.trim())),
-      ["Text size", "Scroll speed", "Line height", "Paragraph spacing", "Width", "Layout", "Show"]);
-    assert.deepEqual(await page.locator("#settings .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
+    assert.deepEqual(await page.locator("#look-pop .setting:not([hidden])").evaluateAll((rows) => rows.map((row) => row.querySelector("label, span[id]").textContent.trim())),
+      ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing", "Layout", "Show"]);
+    assert.deepEqual(await page.locator("#look-pop .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
     assert.deepEqual([await page.locator(".line-height-val").inputValue(), await page.locator(".para-space-val").inputValue(), await page.locator('input[name="layout"]:checked').getAttribute("value")], ["165", "200", "lines"]);
     await page.locator(".line-height").fill("130");
     await page.locator(".para-space").fill("0");
@@ -172,7 +172,7 @@ export async function run({ browser, base, out }) {
     await page.locator(".para-space-val").fill("100");
     await page.locator(".para-space-val").press("Enter");
     assert.ok(Math.abs((await spaces(page))[0][2] - size) <= 2, "100%: one text size between paragraphs");
-    await page.locator('#settings .layout .seg label:has-text("Paragraphs")').click();
+    await page.locator('#look-pop .layout .seg label:has-text("Paragraphs")').click();
     assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.layout, getComputedStyle(document.querySelector(".row")).display]), ["paragraphs", "inline"]);
     await shot(page, "paragraphs-desktop");
     assert.deepEqual(await page.evaluate(() => ["prompter-line-height", "prompter-paragraph-spacing", "prompter-layout"].map((k) => localStorage.getItem(k))), ["130", "100", "paragraphs"]);
@@ -180,7 +180,7 @@ export async function run({ browser, base, out }) {
     await page.locator(".section").first().waitFor();
     assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.layout, document.querySelector(".line-height-val").value, document.querySelector(".para-space-val").value,
       Math.round((parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight) / parseFloat(getComputedStyle(document.querySelector(".script")).fontSize)) * 100)]), ["paragraphs", "130", "100", 130]);
-    ok("Settings: Line height, Paragraph spacing (0 allowed) and Layout (Lines, Paragraphs) change the page at once and are remembered after a reload");
+    ok("Reading look: Line height, Paragraph spacing (0 allowed) and Layout (Lines, Paragraphs) change the page at once and are remembered after a reload");
   } finally {
     await context.close();
   }
@@ -244,10 +244,9 @@ export async function run({ browser, base, out }) {
     await page.waitForTimeout(100);
     const cur = () => page.evaluate(() => document.querySelector(".cur")?.textContent ?? null);
     const openSettings = async () => { await page.mouse.move(683, 895); await settings(page); }; // the bar tucks away after scrolling down
-    await openSettings();
-    await page.locator("#settings .voice").click();
-    assert.equal(await page.locator("#settings .voice").getAttribute("aria-pressed"), "true");
-    await page.evaluate(() => document.querySelector("#settings").hidePopover());
+    await page.mouse.move(683, 895); // the bar tucks away after scrolling down
+    await page.locator("#voice-btn").click();
+    assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "on");
     await page.mouse.move(683, 600);
     await page.mouse.wheel(0, 1);
     await page.waitForTimeout(150);
@@ -269,13 +268,13 @@ export async function run({ browser, base, out }) {
     await page.locator(".line-height").fill("150");
     await page.waitForTimeout(150);
     assert.equal(await cur(), shared.first, "a line height change keeps the line being read");
-    await page.evaluate(() => document.querySelector("#settings").hidePopover());
+    await page.evaluate(() => document.querySelector("#look-pop").hidePopover());
     await page.evaluate((words) => window.__speech.say(words), `${shared.first} ${shared.next.split(" ")[0]}`);
     await page.waitForFunction((text) => document.querySelector(".cur")?.textContent === text, shared.next, { timeout: 3000 });
     // In Lines, the room above the letters of a paragraph's second row: that row has begun at the line.
     await openSettings();
-    await page.locator('#settings .layout .seg label:has-text("Lines")').click();
-    await page.evaluate(() => document.querySelector("#settings").hidePopover());
+    await page.locator('#look-pop .layout .seg label:has-text("Lines")').click();
+    await page.evaluate(() => document.querySelector("#look-pop").hidePopover());
     // The voice's own move and the layout change settle first, so the hand scroll below starts from rest.
     for (let last = -1, n = 0; n < 40; n++) { const y = await page.evaluate(() => scrollY); if (y === last) break; last = y; await page.waitForTimeout(150); }
     const second = await page.evaluate(() => {

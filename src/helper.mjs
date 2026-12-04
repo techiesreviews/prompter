@@ -5,8 +5,9 @@
 // loads again. Without the helper the page works as before (one window that loads each page in turn).
 // The helper's content script runs only on this site, its preview and localhost (helper/manifest.json)
 // and talks with the page through window.postMessage in this tab only; the page asks it to open its
-// window, show a page or show its own waiting page, and it answers each ask. Nothing about the script
-// goes there but the page addresses it shows.
+// window, show a page or show its own waiting page, spotlight words on a page, or ask about the
+// script's sites, and it answers each ask. Nothing about the script goes there but the page addresses
+// it shows, their sites and a spotlight's words.
 // scripts/build.mjs inlines this file into the page, so keep it import-free and use only
 // `export function`/`export const` forms. helper/content.js repeats HELPER_TAG (test/helper.test.mjs
 // checks they match).
@@ -31,18 +32,23 @@ export function helperInstallable(uaData) {
     && uaData.brands.some((b) => b && b.brand === "Chromium"));
 }
 
-/** The asks the page makes: open its window (Connect), show a page, show its waiting page. */
-export const HELPER_ASKS = { open: "open-screen", show: "show", wait: "wait" };
+/**
+ * The asks the page makes: open its window (Connect), show a page, show its waiting page, turn a
+ * spotlight on or off on a page (`words`, `on`), and ask on the main screen about the script's sites
+ * (`sites`, TOOLS-491 step 5: Lex, 2026-12-03, "once per site, and only for that script's sites").
+ */
+export const HELPER_ASKS = { open: "open-screen", show: "show", wait: "wait", spot: "spot", sites: "sites" };
 
 /**
  * The page's side of the link. `post(message)` sends to the helper (window.postMessage in this tab);
  * `receive(data)` takes every message the tab hears and keeps only the helper's. `onChange` hears when
- * the helper says it is here, `onScreen(open)` when its window went (closed by hand). `ask` answers
+ * the helper says it is here, `onScreen(open)` when its window went (closed by hand), `onSites` when a
+ * site question on the main screen was answered. `ask` answers
  * `{ ok, … }`, or `{ ok: false, error }` with no helper or no answer within HELPER_ASK_MS. Each ask
  * carries `until`, when the page stops waiting for it (`now()` plus HELPER_ASK_MS, the same computer's
  * clock), and the helper skips an ask whose turn comes after that, so a page given up on never shows late.
  */
-export function helperLink({ post, clock = globalThis, now = () => Date.now(), onChange = () => {}, onScreen = () => {} }) {
+export function helperLink({ post, clock = globalThis, now = () => Date.now(), onChange = () => {}, onScreen = () => {}, onSites = () => {} }) {
   let id = 0;
   const waiting = new Map();
   const link = {
@@ -62,6 +68,7 @@ export function helperLink({ post, clock = globalThis, now = () => Date.now(), o
         const { [HELPER_TAG]: _tag, type: _type, id: _id, ...answer } = data;
         done({ ...answer, ok: data.ok === true });
       } else if (data.type === "screen" && data.open === false) onScreen(false);
+      else if (data.type === "sites") onSites();
     },
     ask(type, fields = {}) {
       if (!link.linked) return Promise.resolve({ ok: false, error: "no helper" });

@@ -11,6 +11,7 @@ import { MAX_AGE_MS, newToken } from "../src/token.mjs";
 const { default: worker } = await import("../src/worker.mjs");
 
 const URL_ = "https://prompter.techies.tools/mcp";
+const TITLE = "Test video";
 const open = { async limit() { return { success: true }; } };
 let nextId = 1;
 
@@ -92,7 +93,7 @@ test("check_script accepts camera cue lines and warns on an unknown place or a m
 });
 
 test("make_prompter_link returns a #s= link that decodes to the script", async () => {
-  const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: "lex" });
+  const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: TITLE });
   const { link } = r.structuredContent;
   assert.ok(link.startsWith("https://prompter.techies.tools/#s="));
   const { data, preset } = readHash(new URL(link).hash);
@@ -100,7 +101,7 @@ test("make_prompter_link returns a #s= link that decodes to the script", async (
   assert.equal(await decodeScript(data), EXAMPLE_SCRIPT);
   assert.ok(r.content[0].text.includes(link));
   assert.match(r.content[0].text, /nothing is stored/);
-  const warn = await call("make_prompter_link", { markdown: "### **A**\nThis line is fine for default but it is long, more than ten." });
+  const warn = await call("make_prompter_link", { markdown: "### **A**\nThis line is fine for default but it is long, more than ten.", title: TITLE });
   assert.equal(warn.structuredContent.preset, "default");
   assert.ok(warn.structuredContent.warnings >= 1);
 });
@@ -109,42 +110,48 @@ test("TOOLS-499: make_prompter_link and show_script take the video's title, whic
   const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "  Black Friday hosting stack  " });
   assert.equal(r.isError, undefined);
   assert.equal(readHash(new URL(r.structuredContent.link).hash).name, "Black Friday hosting stack", "the link carries the title as its name (&n=)");
-  assert.equal(readHash(new URL((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "" })).structuredContent.link).hash).name, "", "an empty title: no name");
   const long = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: "x".repeat(200) });
   assert.equal(readHash(new URL(long.structuredContent.link).hash).name.length, 80, "cut to the longest name a link carries");
   for (const bad of [12, ["a"], { a: 1 }]) {
     const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: bad });
     assert.equal(refused.isError, true, JSON.stringify(bad));
-    assert.match(refused.content[0].text, /"title" must be the video's title/);
+    assert.match(refused.content[0].text, /"title" must be the video's title, as text/);
   }
+  for (const blank of [undefined, "", "   "]) {
+    const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: blank });
+    assert.equal(refused.isError, true, JSON.stringify(blank));
+    assert.match(refused.content[0].text, /"title" is required: pass the video's title \(not empty\)/, "a missing or blank title says it is required");
+  }
+  assert.equal((await call("check_script", { markdown: EXAMPLE_SCRIPT })).isError, undefined, "check_script needs no title");
   const { result } = await rpc("tools/list");
   const tool = result.tools.find((t) => t.name === "make_prompter_link");
   assert.equal(tool.inputSchema.properties.title.type, "string");
   assert.match(tool.inputSchema.properties.title.description, /folder/);
-  assert.deepEqual(tool.inputSchema.required, ["markdown"], "title is optional");
+  assert.deepEqual(tool.inputSchema.required, ["markdown", "title"], "TOOLS-499 (Lex 2026-12-03): the agent always sends the folder name");
   const listed = await live("tools/list");
   const show = listed.body.result.tools.find((t) => t.name === "show_script");
-  assert.equal(show.inputSchema.properties.title.type, "string", "show_script lists the optional title");
+  assert.deepEqual(show.inputSchema.required, ["markdown", "title"], "show_script needs the title too");
   assert.match(show.description, /title/);
   const relay = fakeRelay();
   await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: " Black Friday hosting stack " }, { relay });
   assert.deepEqual(relay.ops.find((o) => o.op === "call").args, { markdown: EXAMPLE_SCRIPT, preset: "default", title: "Black Friday hosting stack" }, "the tab gets the title");
-  const plain = fakeRelay();
-  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: "  " }, { relay: plain });
-  assert.equal("title" in plain.ops.find((o) => o.op === "call").args, false, "no title given, none sent to the tab");
-  const refused = fakeRelay();
-  assert.equal((await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: 5 }, { relay: refused })).body.result.isError, true);
-  assert.equal(refused.ops.some((o) => o.op === "call"), false, "a bad title never reaches the tab");
+  for (const bad of [5, undefined, "  "]) {
+    const refused = fakeRelay();
+    assert.equal((await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: bad }, { relay: refused })).body.result.isError, true);
+    assert.equal(refused.ops.some((o) => o.op === "call"), false, "a missing or bad title never reaches the tab");
+  }
+  assert.match((await rpc("initialize", {})).result.instructions, /always[^.]*title/i, "the open instructions say to always pass the title");
+  assert.match((await live("initialize", {})).body.result.instructions, /always[^.]*title/i, "the live instructions say it too");
 });
 
 test("make_prompter_link can put the script's save date in the link", async () => {
-  const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: "lex", saved: "2026-11-10" });
+  const r = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: "lex", saved: "2026-11-10", title: TITLE });
   assert.equal(r.isError, undefined);
   const { link } = r.structuredContent;
   assert.equal(readHash(new URL(link).hash).saved, "2026-11-10");
-  assert.equal(readHash(new URL((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT })).structuredContent.link).hash).saved, null, "no date given, none in the link");
+  assert.equal(readHash(new URL((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, title: TITLE })).structuredContent.link).hash).saved, null, "no date given, none in the link");
   for (const bad of ["yesterday", "2026-02-30", 20261110]) {
-    const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, saved: bad });
+    const refused = await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, saved: bad, title: TITLE });
     assert.equal(refused.isError, true, String(bad));
     assert.match(refused.content[0].text, /"saved" must be a date like 2026-11-10/);
   }
@@ -152,15 +159,15 @@ test("make_prompter_link can put the script's save date in the link", async () =
   for (const name of ["make_prompter_link"]) {
     const tool = result.tools.find((t) => t.name === name);
     assert.equal(tool.inputSchema.properties.saved.type, "string", `${name} lists saved`);
-    assert.deepEqual(tool.inputSchema.required, ["markdown"], "saved is optional");
+    assert.equal(tool.inputSchema.required.includes("saved"), false, "saved is optional");
   }
 });
 
 test("tool argument errors are tool results with isError", async () => {
   assert.equal((await call("check_script", {})).isError, true);
   assert.equal((await call("check_script", { markdown: "   " })).isError, true);
-  assert.equal((await call("make_prompter_link", { markdown: "x".repeat(100_001) })).isError, true);
-  assert.equal((await call("make_prompter_link", { markdown: "### A", preset: "nope" })).isError, true);
+  assert.equal((await call("make_prompter_link", { markdown: "x".repeat(100_001), title: TITLE })).isError, true);
+  assert.equal((await call("make_prompter_link", { markdown: "### A", preset: "nope", title: TITLE })).isError, true);
 });
 
 test("prompts/list and prompts/get write_prompter_script", async () => {
@@ -299,7 +306,7 @@ test("the offline Copy MCP message matches the open server", async () => {
   for (const name of toolsIn(message)) assert.ok(tools.includes(name), `the open server has ${name}`);
   for (const preset of Object.keys(PRESETS)) {
     assert.notEqual((await call("get_format", { preset })).isError, true, `get_format takes the preset ${preset}`);
-    assert.notEqual((await call("make_prompter_link", { preset, markdown: EXAMPLE_SCRIPT })).isError, true, `make_prompter_link takes the preset ${preset}`);
+    assert.notEqual((await call("make_prompter_link", { preset, markdown: EXAMPLE_SCRIPT, title: TITLE })).isError, true, `make_prompter_link takes the preset ${preset}`);
   }
 });
 
@@ -357,33 +364,33 @@ test("token: tools/list adds show_script, get_open_script and the Producer's str
   const r = await live("tools/list");
   assert.deepEqual(r.body.result.tools.map((t) => t.name), ["get_format", "check_script", "make_prompter_link", "show_script", "get_open_script", "push_suggestions", "clear_suggestions"]);
   const show = r.body.result.tools[3];
-  assert.deepEqual([show.inputSchema.required, show.annotations.readOnlyHint, show.annotations.destructiveHint], [["markdown"], false, false]);
-  for (const name of ["get_format", "check_script", "make_prompter_link"]) assert.equal((await liveCall(name, { markdown: EXAMPLE_SCRIPT, preset: "lex", ...(name === "get_format" ? { markdown: undefined } : {}) })).body.result.isError, undefined, name);
+  assert.deepEqual([show.inputSchema.required, show.annotations.readOnlyHint, show.annotations.destructiveHint], [["markdown", "title"], false, false]);
+  for (const name of ["get_format", "check_script", "make_prompter_link"]) assert.equal((await liveCall(name, { markdown: EXAMPLE_SCRIPT, preset: "lex", ...(name === "make_prompter_link" ? { title: TITLE } : {}), ...(name === "get_format" ? { markdown: undefined } : {}) })).body.result.isError, undefined, name);
   assert.equal(show.inputSchema.properties.saved.type, "string", "show_script lists the optional saved date");
   assert.ok(!show.inputSchema.required.includes("saved"));
 });
 
 test("token: show_script checks the script, then sends it with its preset to the tab", async () => {
   const relay = fakeRelay();
-  const r = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex" }, { relay });
+  const r = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: TITLE }, { relay });
   assert.equal(r.body.result.isError, undefined);
   assert.match(r.body.result.content[0].text, /^Opened in the prompter \(preset "lex"\)/);
   assert.equal(r.body.result.structuredContent.shown, true);
   assert.deepEqual(Object.keys(r.body.result.structuredContent).sort(), ["errors", "ok", "preset", "problems", "sections", "shown", "warnings"], "the checker's report comes back");
   const call = relay.ops.find((o) => o.op === "call");
-  assert.deepEqual([call.tool, call.args, call.timeout], ["show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex" }, 10_000]);
+  assert.deepEqual([call.tool, call.args, call.timeout], ["show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: TITLE }, 10_000]);
   const plain = fakeRelay();
-  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT }, { relay: plain });
+  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: TITLE }, { relay: plain });
   assert.equal(plain.ops.find((o) => o.op === "call").args.preset, "default");
   assert.equal("saved" in plain.ops.find((o) => o.op === "call").args, false, "no date given, none sent to the tab");
   const dated = fakeRelay();
-  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, saved: "2026-11-10" }, { relay: dated });
-  assert.deepEqual(dated.ops.find((o) => o.op === "call").args, { markdown: EXAMPLE_SCRIPT, preset: "default", saved: "2026-11-10" });
+  await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, saved: "2026-11-10", title: TITLE }, { relay: dated });
+  assert.deepEqual(dated.ops.find((o) => o.op === "call").args, { markdown: EXAMPLE_SCRIPT, preset: "default", saved: "2026-11-10", title: TITLE });
   const undated = fakeRelay();
-  const badDate = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, saved: "yesterday" }, { relay: undated });
+  const badDate = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, saved: "yesterday", title: TITLE }, { relay: undated });
   assert.equal(badDate.body.result.isError, true);
   assert.equal(undated.ops.some((o) => o.op === "call"), false, "a bad date never reaches the tab");
-  for (const bad of [{}, { markdown: "  " }, { markdown: "x".repeat(100_001) }, { markdown: EXAMPLE_SCRIPT, preset: "loud" }]) {
+  for (const bad of [{}, { markdown: "  ", title: TITLE }, { markdown: "x".repeat(100_001), title: TITLE }, { markdown: EXAMPLE_SCRIPT, preset: "loud", title: TITLE }]) {
     const refused = fakeRelay();
     const res = await liveCall("show_script", bad, { relay: refused });
     assert.equal(res.body.result.isError, true, JSON.stringify(bad).slice(0, 40));
@@ -405,9 +412,9 @@ test("a preset name an object has of its own (__proto__, toString) is refused or
   for (const name of ["__proto__", "toString", "hasOwnProperty", "constructor"]) {
     assert.equal((await call("get_format", { preset: name })).isError, true, `get_format: ${name}`);
     assert.equal((await call("check_script", { markdown: EXAMPLE_SCRIPT, preset: name })).isError, true, `check_script: ${name}`);
-    assert.equal((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: name })).isError, true, `make_prompter_link: ${name}`);
+    assert.equal((await call("make_prompter_link", { markdown: EXAMPLE_SCRIPT, preset: name, title: TITLE })).isError, true, `make_prompter_link: ${name}`);
     const refused = fakeRelay();
-    assert.equal((await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, preset: name }, { relay: refused })).body.result.isError, true, `show_script: ${name}`);
+    assert.equal((await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, preset: name, title: TITLE }, { relay: refused })).body.result.isError, true, `show_script: ${name}`);
     assert.equal(refused.ops.some((o) => o.op === "call"), false, "it never reaches the tab");
     const tab = fakeRelay({ answers: { get_open_script: { open: true, markdown: EXAMPLE_SCRIPT, preset: name } } });
     assert.equal((await liveCall("get_open_script", {}, { relay: tab })).body.result.structuredContent.preset, "default", `get_open_script: ${name}`);
@@ -477,11 +484,11 @@ test("token: the live instructions name the Producer's cues and where their word
 });
 
 test("token: no tab, a slow tab and a tab error become tool errors", async () => {
-  const closed = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT }, { relay: fakeRelay({ tab: false }) });
+  const closed = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: TITLE },{ relay: fakeRelay({ tab: false }) });
   assert.deepEqual([closed.body.result.isError, closed.body.result.content[0].text], [true, NOT_OPEN]);
   const slow = await liveCall("get_open_script", {}, { relay: fakeRelay({ answers: { get_open_script: "timeout" } }) });
   assert.match(slow.body.result.content[0].text, /did not answer in time/);
-  const failed = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT }, { relay: fakeRelay({ answers: { show_script: { error: "No sections found." } } }) });
+  const failed = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: TITLE },{ relay: fakeRelay({ answers: { show_script: { error: "No sections found." } } }) });
   assert.deepEqual([failed.body.result.isError, failed.body.result.content[0].text], [true, "No sections found."]);
 });
 
@@ -493,7 +500,7 @@ test("token: Disconnect MCP (revoked) or expiry → 401 for every request, also 
     assert.equal(r.body.error.code, -32001);
     assert.match(r.body.error.message, /Disconnect MCP/);
   }
-  const midCall = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT }, { relay: fakeRelay({ authorized: (m) => m.op !== "call" }) });
+  const midCall = await liveCall("show_script", { markdown: EXAMPLE_SCRIPT, title: TITLE },{ relay: fakeRelay({ authorized: (m) => m.op !== "call" }) });
   assert.equal(midCall.status, 401);
   const notification = await live("notifications/initialized", undefined, { relay: fakeRelay({ authorized: false }), id: null });
   assert.equal(notification.status, 401);
@@ -543,6 +550,6 @@ test("the Wait for MCP message matches the server with a token", async () => {
   assert.deepEqual(toolsIn(message), ["get_format", "check_script", "show_script", "get_open_script", "make_prompter_link"]);
   for (const name of toolsIn(message)) assert.ok(tools.includes(name), `the server has ${name} with a token`);
   for (const preset of Object.keys(PRESETS)) {
-    assert.equal((await liveCall("show_script", { preset, markdown: EXAMPLE_SCRIPT })).body.result.isError, undefined, `show_script takes the preset ${preset}`);
+    assert.equal((await liveCall("show_script", { preset, markdown: EXAMPLE_SCRIPT, title: TITLE })).body.result.isError, undefined, `show_script takes the preset ${preset}`);
   }
 });
