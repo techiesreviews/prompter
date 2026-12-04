@@ -3050,6 +3050,8 @@ export async function run({ browser, base, mode, dist, out }) {
   // off): a reload's Connect finds the same named window. First only some are blocked, then all.
   await PW.reload(); // the same link: a real load, not only the same address again
   await PW.locator(".section").first().waitFor();
+  // The reading line at Plain (a page that opens): a failed page shown at the reading line no longer counts as failed.
+  await scrollToSection(PW, 0);
   await PW.evaluate(() => { window.__noPopups = "some"; });
   await viaPop(PW, ".screen");
   await ended(1);
