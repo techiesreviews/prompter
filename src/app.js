@@ -1156,6 +1156,9 @@ function updateActive(look = reading.look()) {
 // (the site was said no to) or Missed (no main screen, the words not on the page); nothing else pops up.
 // Screen readers hear it once, when the note changes to it, with `why` when there is one.
 const SPOT_TRIES = 4;
+// Each time a spotlight goes on is its own turn, sent with its on and its off, so a late off of an
+// earlier one with the same words leaves the later one on.
+let spotTurns = 0;
 function spotSays(i, text, why = "") {
   const el = main.querySelector(`[data-spot="${i}"] .spot-state`);
   if (!el || el.textContent === text) return;
@@ -1165,7 +1168,7 @@ function spotSays(i, text, why = "") {
 function spotOff(script) {
   const lit = script.spotLit;
   script.spotLit = null;
-  if (lit) helper.ask(HELPER_ASKS.spot, { url: lit.url, words: lit.words, on: false, area: screenArea() });
+  if (lit) helper.ask(HELPER_ASKS.spot, { ...lit, on: false, area: screenArea() });
 }
 // Another script, or the start screen: the spotlight of the script before goes off.
 function dropSpot() {
@@ -1182,6 +1185,7 @@ function updateSpot(look) {
   spotOff(script);
   if (i < 0 || !helper.linked) return;
   const words = script.spots[i].words;
+  const turn = ++spotTurns;
   let tries = 0;
   const go = () => {
     script.spotTimer = 0;
@@ -1196,12 +1200,12 @@ function updateSpot(look) {
     // up its tries (the run takes PREOPEN_MS per page, the question up to SITES_WAIT_MS).
     if (prepRun || spotAsking) { script.spotTimer = setTimeout(go, SETTLE_MS); return; }
     if (url !== script.shownUrl || anchorQuiet) { again(); return; } // its page is not on the main screen yet
-    helper.ask(HELPER_ASKS.spot, { url, words, on: true, area: screenArea() }).then((reply) => {
+    helper.ask(HELPER_ASKS.spot, { url, words, turn, on: true, area: screenArea() }).then((reply) => {
       const still = scripts.current(script) && script.spotOn === i;
       if (reply.ok) {
         // Left meanwhile: off again at once.
-        if (!still) { helper.ask(HELPER_ASKS.spot, { url, words, on: false, area: screenArea() }); return; }
-        script.spotLit = { url, words };
+        if (!still) { helper.ask(HELPER_ASKS.spot, { url, words, turn, on: false, area: screenArea() }); return; }
+        script.spotLit = { url, words, turn };
         spotSays(i, "");
         return;
       }
@@ -1212,8 +1216,8 @@ function updateSpot(look) {
         if (still) spotSays(i, "Missed");
         return;
       }
-      // An answer that came too late may still have lit the page: off again (it turns off only these words).
-      if (reply.error !== "blocked" && reply.error !== "missed") helper.ask(HELPER_ASKS.spot, { url, words, on: false, area: screenArea() });
+      // An answer that came too late may still have lit the page: off again (it turns off only this turn).
+      if (reply.error !== "blocked" && reply.error !== "missed") helper.ask(HELPER_ASKS.spot, { url, words, turn, on: false, area: screenArea() });
       if (!still) return;
       if (reply.error === "blocked") spotSays(i, "Blocked");
       else if (reply.error === "other site") spotSays(i, "Missed", "The page went on to another site; put the address it ends on in the script.");
@@ -2137,7 +2141,7 @@ function drawScreen() {
   screenBadge.textContent = `${open}/${of.length}`;
   screenBtn.setAttribute("aria-label", !on ? (opening ? "Main screen: opening" : "Main screen: off")
     : running ? `Main screen: on, opening pages ${open} of ${of.length}`
-    : open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
+    : of.length && open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
   $("#screen-row").className = "row" + (on ? " ok" : opening ? " busy" : "");
   $("#screen-s").textContent = on ? where : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";

@@ -17,7 +17,7 @@ export const FORMAT = [
   { syntax: "Next: … / Now: …", meaning: "A transition: where you are going, then what you do now." },
   { syntax: "[text]", meaning: "A private reminder, shown small." },
   { syntax: "[Face full] · [Face small, bottom right] · [Face: Scene name]", meaning: "A camera cue inside a reminder, as its own sentence starting with Face. With the CamFrame link on, the prompter tells CamFrame (the camera window on this computer) when the cue reaches the reading line: Face full fills the screen, Face small goes back to the small view (optionally at top left, top right, bottom left, bottom right, left, right or center), Face: Name applies that saved CamFrame Scene. It counts towards the line's words, so keep it short, like [Share screen. Face small.]." },
-  { syntax: "[Spotlight: words]", meaning: "A spotlight inside a reminder, as its own sentence starting with Spotlight:. With the helper connected, the page on the main screen zooms in on those words (as they are written on that page, at most 80 characters) and dims the rest when the next spoken line reaches the reading line, and goes back when that part is over. The page is the one on the main screen at that line (the section's link, or the one before it). It counts towards the line's words, so keep it short, like [Spotlight: the pricing table]." },
+  { syntax: "[Spotlight: words]", meaning: "A spotlight inside a reminder, as its own sentence starting with Spotlight:. With the helper connected, the page on the main screen zooms in on those words (as they are written on that page, at most 80 characters) and dims the rest when the next spoken line reaches the reading line, and goes back when that part is over. Its words run to the end of the reminder, to a Face sentence, or to a full stop before a capital letter, where the next note starts, so put words holding such a stop in quotes, like [Spotlight: “the St. Louis plan”]. Put a spoken line after it in the same section or it never goes on. The page is the one on the main screen at that line (the section's link, or the one before it). It counts towards the line's words, so keep it short, like [Spotlight: the pricing table]." },
   { syntax: "- text", meaning: "A bullet point." },
   { syntax: "---", meaning: "A divider. Ignored, so use it freely." },
 ];
@@ -345,6 +345,22 @@ export function faceCue(note) {
 // A reminder's sentences: a stop ends one only before a space, so "Node.js 2.5" stays whole.
 const sentencesOf = (note) => String(note ?? "").split(/(?<=[.;!?])\s+/).map((t) => t.trim()).filter(Boolean);
 const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
+// A page's words may hold stops ("Yahoo! Finance", "the U.S. plan"), so a spotlight goes on past one,
+// up to a Face sentence, another Spotlight one, or a full stop before a capital letter: the next note
+// starts there, unless the words are in quotes and the quote is still open.
+const quoteOpen = (spot) => /^spotlight\s*:\s*(“[^”]*|"[^"]*)$/i.test(spot);
+const nextNote = (spot, t) => spot.endsWith(".") && /^\p{Lu}/u.test(t) && !quoteOpen(spot);
+const spotParts = (note) => {
+  const spots = [];
+  const rest = [];
+  let open = false;
+  for (const t of sentencesOf(note)) {
+    if (isSpot(t)) { spots.push(t); open = true; }
+    else if (open && !/^face\b/i.test(t) && !nextNote(spots.at(-1), t)) spots[spots.length - 1] += ` ${t}`;
+    else { rest.push(t); open = false; }
+  }
+  return { spots, rest };
+};
 
 /**
  * The spotlight in a [reminder]'s text: a sentence that starts with "Spotlight:" and names the words
@@ -352,7 +368,7 @@ const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
  * { problem } for a sentence that starts with Spotlight but is no cue.
  */
 export function spotCue(note) {
-  const said = sentencesOf(note).map((t) => t.replace(/[.;!?]+$/, "")).filter(isSpot);
+  const said = spotParts(note).spots.map((t) => t.replace(/[.;!?]+$/, ""));
   if (!said.length) return null;
   if (said.length > 1) return { problem: `"${said.join(". ")}": one spotlight per line.` };
   const m = said[0].match(/^spotlight\s*:\s*(.*)$/i);
@@ -363,9 +379,9 @@ export function spotCue(note) {
   return { spot: { words } };
 }
 
-/** A reminder's text without its spotlight sentence (what is left for the camera cue). */
+/** A reminder's text without its spotlight (what is left for the camera cue). */
 export function spotRest(note) {
-  return sentencesOf(note).filter((t) => !isSpot(t)).join(" ");
+  return spotParts(note).rest.join(" ");
 }
 
 /**
@@ -684,8 +700,11 @@ export function check(md, presetName) {
 
     if (!s.entries.length) add("warning", "empty-section", s, i, s.line, `${where} is empty.`);
 
+    // A spotlight is on while the spoken lines after it are read, in its own section only.
+    const lastSaid = s.entries.findLastIndex((e) => ["say", "next", "now", "bullet"].includes(e.type));
     // Links: first under the title, or inline where they are talked about.
-    for (const e of s.entries) {
+    for (const [n, e] of s.entries.entries()) {
+      if (e.spot && n > lastSaid) add("warning", "spotlight", s, i, e.line, `${where}: "Spotlight: ${e.spot.words}" has no spoken line after it in this section, so it never goes on; move it above the line it belongs to.`);
       if (e.type === "link" && !hostOf(e.url)) add("error", "bad-link", s, i, e.line, `${where}: "${e.url}" is not a valid web address.`);
       for (const span of e.spans || []) if (!hostOf(span.url)) add("error", "bad-link", s, i, e.line, `${where}: "${span.url}" is not a valid web address.`);
       if (e.type === "bullet" && bareAddressRe.test(e.text)) add("warning", "link-no-url", s, i, e.line, `${where}: "${e.text}" looks like a link but never opens; write the full address, like "- Label: https://example.com".`);

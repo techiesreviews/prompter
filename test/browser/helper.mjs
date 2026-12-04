@@ -383,6 +383,7 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     assert.ok(Object.values(room).every((v) => v > 0), `the whole highlight in view, with room on every side: ${JSON.stringify(room)}`);
     const spotAsk = await P.evaluate(() => window.__asks.find((m) => m.type === "spot" && m.on === true));
     assert.deepEqual([spotAsk.url, spotAsk.words], [`${host}/price`, "the pricing table"], "the section's page and the words, nothing else of the script");
+    assert.equal(typeof spotAsk.turn, "number", "each spotlight's on says which turn it is");
     await shot(price(), "spotlight-on");
     assert.equal(await P.locator('[data-spot="0"] .spot-state').textContent(), "", "nothing to say while it works");
     ok("at a spotlight's lines the page on the main screen zooms in on its words, whole and with room around them, and dims the rest");
@@ -395,6 +396,9 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
     // Screen readers hear it once, through the status line.
     await P.waitForFunction(() => window.__said.includes("Spotlight blocked: other words"), null, { timeout: 5000 });
+    const turns = await P.evaluate(() => window.__asks.filter((m) => m.type === "spot" && m.words === "the pricing table").map((m) => [m.on, m.turn]));
+    assert.deepEqual(turns.at(-1), [false, turns.findLast(([on]) => on)[1]], "its off names the same turn as its on");
+    assert.equal(typeof turns.at(-1)[1], "number");
     ok("after its lines the page goes back; a spotlight on a blocked site says Blocked on its line and the status line reads it out, nothing pops up");
 
     // Text only hides the reminders, but the spotlight still runs on the main screen.
@@ -563,6 +567,19 @@ async function spotPageChecks({ browser, ok }) {
     await page.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
     assert.equal(await page.evaluate(() => document.documentElement.style.cssText), own, "the page's own root styles are back");
     ok("an off for other words leaves the spotlight on; its own off puts the page's root styles back as they were");
+
+    // Two spotlights in a row with the same words: the first one's off, come late, leaves the second on.
+    await page.evaluate(() => {
+      techiesSpot.spot("the deep words", true, null, 1);
+      techiesSpot.spot("the deep words", true, null, 2);
+      techiesSpot.spot("the deep words", false, null, 1);
+    });
+    await page.waitForTimeout(1000); // as above: longer than the 900 ms move
+    assert.match(await page.evaluate(() => document.documentElement.style.transform), /scale\((?!1\))/, "a late off of an earlier spotlight with the same words leaves the later one on");
+    await page.evaluate(() => techiesSpot.spot("the deep words", false, null, 2));
+    await page.waitForFunction(() => !document.querySelector("techies-spot"), null, { timeout: 3000 });
+    assert.equal(await page.evaluate(() => document.documentElement.style.cssText), own);
+    ok("two spotlights with the same words: the first one's late off leaves the second on; its own off turns it off");
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.evaluate(() => techiesSpot.spot("the deep words", true));

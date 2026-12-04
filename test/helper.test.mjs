@@ -500,10 +500,10 @@ test("a spotlight runs only in the main screen's tab for that page, on an allowe
   assert.equal(chrome.calls.filter(([c]) => c === "scripting").length, 0, "nothing runs on a site not allowed");
   chrome.granted.add("https://a.example/*");
   assert.deepEqual(await spot(), { ok: true });
-  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting"), [["scripting", tabId, ["spot.js"]], ["scripting", tabId, ["pricing", true, null]]]);
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting"), [["scripting", tabId, ["spot.js"]], ["scripting", tabId, ["pricing", true, null, null]]]);
   const until = Date.now() + 60_000;
   await spot({ until });
-  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", true, until]], "the page checks the deadline again before it zooms");
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", true, until, null]], "the page checks the deadline again before it zooms");
   chrome.scripting.result = false;
   assert.deepEqual(await spot({ words: "nowhere" }), { ok: false, error: "missed" }, "the words are not on the page");
   chrome.scripting.fail = true;
@@ -527,7 +527,10 @@ test("a spotlight runs only in the main screen's tab for that page, on an allowe
   for (const words of [5, "x".repeat(201)]) assert.deepEqual(await spot({ words }), { ok: false, error: "bad words" });
   assert.deepEqual(await spot({ until: 1 }), { ok: false, error: "too late" });
   assert.deepEqual(await spot({ on: false, until: 1 }), { ok: true }, "turning it off is never too late");
-  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", false, 1]], "it turns off only the spotlight with those words");
+  assert.deepEqual(chrome.calls.filter(([c]) => c === "scripting").at(-1), ["scripting", tabId, ["pricing", false, 1, null]], "no turn named: the words say which spotlight to turn off");
+  await spot({ turn: 7 });
+  await spot({ on: false, turn: 7 });
+  assert.deepEqual(chrome.calls.filter(([c, , args]) => c === "scripting" && args.length === 4).slice(-2).map(([, , args]) => args), [["pricing", true, null, 7], ["pricing", false, null, 7]], "a spotlight's turn goes to the page with its on and its off");
   assert.equal(chrome.wins.size, 1, "a spotlight never opens a window");
 });
 
@@ -568,6 +571,14 @@ test("the tab's part passes on a spotlight's words and a script's sites, and tel
   tab.posted.length = 0;
   tab.helper({ type: "sites" });
   assert.deepEqual(tab.posted, [[{ type: "sites", [HELPER_TAG]: "helper" }, "https://prompter.techies.tools"]]);
+});
+
+test("the tab's part passes on a spotlight's turn, a number only", async () => {
+  const tab = contentTab(async () => ({ ok: true }));
+  tab.page({ [HELPER_TAG]: "page", type: "spot", id: 1, url: "https://a.example/", words: "pricing", on: true, turn: 3 });
+  tab.page({ [HELPER_TAG]: "page", type: "spot", id: 2, url: "https://a.example/", words: "pricing", turn: "script" });
+  await flush();
+  assert.deepEqual(tab.heard.map((m) => m.turn), [3, undefined]);
 });
 
 test("the tab's part passes on only the ask, and answers no when the helper has gone", async () => {

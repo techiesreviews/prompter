@@ -191,8 +191,8 @@ export function startHelper(chrome, now = () => Date.now()) {
         // The page checks the deadline once more, so a spotlight that arrives after its lines does nothing.
         const [run] = await chrome.scripting.executeScript({
           target: { tabId },
-          func: (words, on, until) => globalThis.techiesSpot?.spot(words, on, until) ?? false,
-          args: [m.words, m.on === true, Number.isFinite(m.until) ? m.until : null],
+          func: (words, on, until, turn) => globalThis.techiesSpot?.spot(words, on, until, turn) ?? false,
+          args: [m.words, m.on === true, Number.isFinite(m.until) ? m.until : null, Number.isFinite(m.turn) ? m.turn : null],
         });
         return run?.result === true ? { ok: true } : { ok: false, error: "missed" };
       } catch {
