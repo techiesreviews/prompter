@@ -1388,7 +1388,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await scrollToSection(cfp, 1);
   await cfp.locator(".next-up").waitFor();
   await cfp.locator("#saves-btn").waitFor({ state: "visible" });
-  await cfp.waitForTimeout(400);
+  await cfp.waitForFunction(() => [".next-up", "#saves-btn"].every((s) => !document.querySelector(s).getAnimations().length)); // both settled where they stay
   const below = () => cfp.evaluate(() => {
     const saves = document.querySelector("#saves-btn").getBoundingClientRect();
     const card = document.querySelector(".next-up");
@@ -1407,7 +1407,6 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfp.locator("#files-pop .camframe").click();
   await cfp.keyboard.press("Escape");
   await cfp.locator("#saves-btn").waitFor({ state: "hidden" });
-  await cfp.waitForTimeout(400);
   assert.deepEqual(await lineAt(), [highest, highest], "CamFrame off: the line goes back up as high as it may");
   await cfPhone.close();
   ok("CamFrame on with OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it; once CamFrame is off the line goes back up");
