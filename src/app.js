@@ -82,7 +82,7 @@ const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
 const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
-const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off)
+const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off), and Saves to under it while CamFrame is on (data-camframe)
 const recOn = () => !recWrap.hasAttribute("data-off");
 // Whether the group takes room at the top: with OBS on, or without hover while CamFrame is on with OBS off, as Saves to
 // then always shows under OBS's dot (TOOLS-541).
@@ -734,7 +734,7 @@ function drawAsk() {
 // corner, clear of the start card.
 function placePill() {
   const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  const top = recRoom() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light
+  const top = recRoom() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light (or Saves to, when it takes room)
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
     const room = document.documentElement.clientWidth - right;
