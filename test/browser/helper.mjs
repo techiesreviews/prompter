@@ -255,6 +255,32 @@ export async function run({ browser, base, out }) {
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
     ok("after the window was closed by hand, a click on Missed's Open button opens the main screen again with that page");
 
+    // Closed by hand again, then connected while the helper never answers about one page: that page is
+    // named with why on the main screen's control, without the helper's link (it is here), and Retry
+    // opens it.
+    await Promise.all(screenTabs().map((p) => p.close()));
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
+    await P.evaluate((url) => {
+      const real = window.postMessage;
+      let drop = url;
+      window.postMessage = (m, target) => { if (m?.type === "show" && m.url === drop) { drop = ""; return; } real(m, target); };
+      window.__said.length = 0;
+    }, `${host}/extra`);
+    await connectNow();
+    await preopened();
+    assert.deepEqual(await opening(), ["Opening 3 pages…", "1 of 3 pages did not open."], "only what failed is said");
+    assert.equal(await P.locator("#screen-btn").getAttribute("data-state"), "warn");
+    await (await dock("#screen-btn")).click();
+    assert.deepEqual(await P.locator("#page-fails .row b").allTextContents(), ["Extra"], "the page the helper did not answer about");
+    assert.deepEqual(await P.locator("#page-fails .row .s").allTextContents(), ["The helper did not answer"]);
+    assert.equal(await P.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link: the helper is here");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await P.locator('#page-fails [data-action="retry-pages"]').click();
+    await preopened();
+    assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."], "Retry opens it through the helper");
+    await P.keyboard.press("Escape");
+    ok("a page the helper does not answer about: named with why on the main screen's control (no helper link, it is here), and Retry opens it");
+
     // Closed by hand again, for the next check.
     await Promise.all(screenTabs().map((p) => p.close()));
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });

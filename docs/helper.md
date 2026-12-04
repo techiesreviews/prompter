@@ -3,7 +3,8 @@
 The helper is a small add-on for Chrome or Edge on the computer you record with. With it, every page
 your script opens gets a tab of its own on the main screen. The Prompter brings the right tab to the
 front at its line, so pages never load again (the Playground keeps its state), and scrolling back
-brings the earlier page back. Without it, the Prompter works as before: one window that swaps pages.
+brings the earlier page back. Without it, opening the main screen opens every page at once in a
+window of its own (allow pop-ups for the site), then the main screen loads each page in turn.
 
 It only works on the Prompter's own site, its test copy and this computer (for testing). It does not
 send anything anywhere, or keep anything after you close the browser, except the sites you said
@@ -15,8 +16,8 @@ sites your script's spotlights use. It then looks only for those words on that p
 
 ## Install (Windows, Chrome or Edge, about 2 minutes)
 
-1. In Chrome or Edge, go to prompter.techies.tools/helper/prompter-helper.zip (the Producer can
-   also offer it).
+1. In Chrome or Edge, go to prompter.techies.tools/helper/prompter-helper.zip (the Prompter's
+   Main screen menu links to it while the helper is not installed).
 2. The file `prompter-helper.zip` downloads.
 3. Open your **Downloads** folder, right-click `prompter-helper.zip` and choose **Extract All…**,
    then **Extract**. You now have a folder called `prompter-helper` (inside it is another folder with

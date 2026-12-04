@@ -869,7 +869,6 @@
   .pop .row.warn .s { color: var(--text); }
   .pop .helper-link { margin-inline-end: auto; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
   .pop .helper-link[hidden] { display: none; }
-  .pop .helper-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   @media (hover: hover) and (pointer: fine) { .pop .helper-link:hover { color: var(--text); } }
   @keyframes blink { 50% { opacity: 0.25; } }
 
@@ -1005,7 +1004,7 @@
     <button class="dock-btn look-btn" id="look-btn" type="button" popovertarget="look-pop" aria-label="Reading look" data-tip="Reading look">
       <svg width="24" height="22" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 19 8 5l6 14M4.5 14h7"/><path d="M16.5 19l4-9 4 9M17.8 16h5.4"/></svg>
     </button>
-    <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen">
+    <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen: off">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
       <span class="state-dot" aria-hidden="true"></span>
     </button>

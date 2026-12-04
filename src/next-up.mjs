@@ -46,8 +46,15 @@ export function nextUpRows(switches, passed, missedKey = "") {
   return rows;
 }
 
-/** How long the pages stay open while Before recording opens them all at once, so they can load. */
+/** How long the pages' own windows stay open while they all load at once, for a usual script (up to 3 pages). */
 export const PREOPEN_MS = 3000;
+/** The longest the pages' own windows stay open, however many pages load together. */
+export const PREOPEN_MAX_MS = 10000;
+
+/** How long the windows of `n` pages loading at the same time stay open: a quarter second more for each page past three. */
+export function prepWait(n) {
+  return Math.min(PREOPEN_MAX_MS, PREOPEN_MS + 250 * Math.max(0, n - 3));
+}
 
 /**
  * The words for a run that opens `of` pages: while it runs, when some did not open, and when all are

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { INLINED } from "../scripts/build.mjs";
 import { classify, parse } from "../src/core.mjs";
-import { NEXT_UP, nextUpRows, pagesToOpen, PREOPEN_MS, prepWords, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
+import { NEXT_UP, nextUpRows, pagesToOpen, PREOPEN_MAX_MS, PREOPEN_MS, prepWait, prepWords, SWITCH_KINDS, switchesOf } from "../src/next-up.mjs";
 
 test("the page inlines the strip's logic after the camera words it uses", () => {
   assert.ok(INLINED.includes("src/next-up.mjs"));
@@ -93,4 +93,12 @@ test("opening the pages says how many, then only what failed", () => {
   assert.equal(prepWords(1, 0, false), "The page is open");
   assert.equal(prepWords(3, 2, false), "2 of 3 pages did not open");
   assert.equal(prepWords(1, 1, false), "The page did not open");
+});
+
+test("the pages' own windows stay open longer when many load at once", () => {
+  assert.equal(prepWait(1), PREOPEN_MS);
+  assert.equal(prepWait(3), PREOPEN_MS, "a usual script keeps the short wait");
+  assert.ok(prepWait(15) > PREOPEN_MS, "many pages loading together get more time");
+  assert.ok(prepWait(10) < prepWait(15));
+  assert.equal(prepWait(200), PREOPEN_MAX_MS, "never longer than the cap");
 });
