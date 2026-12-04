@@ -1318,7 +1318,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator("#open-menu:popover-open").waitFor();
   await page.locator('#open-menu [data-action="paste"]').click();
   await page.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, under the dot at the top, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
+  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: point at the dot at the top (or tab to it) and open Saves to under it, turn on CamFrame there, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
   await page.keyboard.press("Escape");
   await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
@@ -1346,7 +1346,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(cf, ".open-btn")).click();
   await cf.locator('#open-menu [data-action="paste"]').click();
   await cf.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, use Saves to, under the dot at the top.", "OBS off: the line names a way to the switch that can be seen");
+  assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, point at the dot at the top (or tab to it) and open Saves to under it.", "OBS off: the line names a way to the switch that can be seen");
   await cf.keyboard.press("Escape");
   await cf.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   // By keyboard: Tab from the dot reaches Saves to, and Enter opens the files popover.
@@ -1410,8 +1410,27 @@ export async function run({ browser, base, mode, dist, out }) {
   await off.locator("#files-pop:popover-open").waitFor();
   await off.locator("#files-pop .camframe").click();
   assert.deepEqual([await off.locator("#files-pop .camframe").getAttribute("aria-pressed"), await off.evaluate(() => localStorage.getItem("prompter-camframe"))], ["true", "on"], "mouse: a click turns CamFrame on, with OBS off");
+  await off.keyboard.press("Escape");
+  await off.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  // OBS on puts CamFrame's row back at the end of the popover (12px above it), and OBS off brings it first again.
+  const rowPlace = () => off.evaluate(() => {
+    const rows = document.querySelector("#files-pop .camframe-rows");
+    return [rows === rows.parentElement.firstElementChild ? "first" : rows === rows.parentElement.lastElementChild ? "last" : "between", getComputedStyle(rows).marginTop, getComputedStyle(rows).marginBottom];
+  });
+  assert.deepEqual(await rowPlace(), ["first", "0px", "12px"], "OBS off: CamFrame's row first, 12px under it");
+  await off.locator(".rec-row .obs-dot").click();
+  await off.locator("#obs-pop:popover-open").waitFor();
+  await off.locator("#obs-pop .obs").click(); // OBS on (no OBS runs: its link looks and finds nothing, which changes nothing here)
+  await off.keyboard.press("Escape");
+  await off.waitForFunction(() => !document.querySelector(".rec").hasAttribute("data-off"));
+  assert.deepEqual(await rowPlace(), ["last", "12px", "0px"], "OBS on: CamFrame's row back at the end, 12px above it");
+  await off.evaluate(() => document.querySelector("#obs-pop").showPopover()); // the dot hides while OBS is on
+  await off.locator("#obs-pop .obs").click(); // OBS off again
+  await off.keyboard.press("Escape");
+  await off.waitForFunction(() => document.querySelector(".rec").hasAttribute("data-off"));
+  assert.deepEqual(await rowPlace(), ["first", "0px", "12px"], "OBS off again: CamFrame's row first again");
   await offCtx.close();
-  ok("CamFrame off with OBS off: Saves to shows under OBS's dot on hover or focus, CamFrame's row comes first in its popover, and CamFrame turns on by mouse and by keyboard");
+  ok("CamFrame off with OBS off: Saves to shows under OBS's dot on hover or focus, CamFrame's row comes first in its popover, and CamFrame turns on by mouse and by keyboard; OBS on puts the row back at the end, OBS off first again");
 
   // The same on a phone (no hover, so Saves to always shows with OBS off): Text only's card and the reading line,
   // dragged to the top, stay below it, also once CamFrame is off, as Saves to stays to turn it on again.
