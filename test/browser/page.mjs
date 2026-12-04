@@ -3025,7 +3025,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // All three pages open at the same time, each in a window of its own, while the main screen waits.
   await PW.waitForFunction(() => window.__said.includes("Opening 3 pages…"), null, { timeout: 5000 });
   const pageWins = () => wins.slice(1).filter((w) => !w.isClosed());
-  for (let i = 0; i < 40 && pageWins().length < 3; i++) await PW.waitForTimeout(50);
+  for (let i = 0; i < 40 && pageWins().length < 3; i++) await PW.waitForTimeout(50); // polls the test's own window list, which no page shows
   const firstOpen = Date.now() - clicked;
   const urls = await Promise.all(pageWins().map(async (w) => { await w.waitForURL(/\/(plain|after|extra)$/, { timeout: 5000 }); return w.url(); }));
   assert.deepEqual(urls.sort(), [`${site}/after`, `${site}/extra`, `${site}/plain`],
@@ -3084,7 +3084,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // While it runs, the reading line moving sends nothing; the end puts back the page at the reading line.
   await PW.waitForFunction(() => window.__said.includes("Opening 2 pages…"), null, { timeout: 5000 });
   await scrollToSection(PW, 4);
-  await PW.waitForTimeout(800);
+  await PW.waitForTimeout(800); // proves nothing is sent: there is no change to wait for
   assert.notEqual(prepWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
   await ended(1);
   assert.deepEqual(await opening(), ["Opening 2 pages…", "All 2 open."], "Retry opens the pages that failed");
@@ -3135,7 +3135,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.evaluate(() => { window.__said.length = 0; });
   const beforeRetry = wins.length;
   await PW.locator('#page-fails [data-action="retry-pages"]').click();
-  await PW.waitForTimeout(500);
+  await PW.waitForFunction(() => window.__said.includes("Those pages open in a window of their own at their line."), null, { timeout: 3000 });
   assert.equal(await PW.locator("#page-fails").isHidden(), true, "the failure is gone from the popover");
   assert.ok((await PW.evaluate(() => window.__said)).includes("Those pages open in a window of their own at their line."), "the status line says what happens instead");
   assert.equal(wins.length, beforeRetry, "no page window opens");
