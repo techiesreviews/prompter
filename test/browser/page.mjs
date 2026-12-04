@@ -5349,11 +5349,11 @@ export async function run({ browser, base, mode, dist, out }) {
       return { apart: card.bottom <= saves.top || card.top >= saves.bottom || card.right <= saves.left || card.left >= saves.right,
         first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight };
     });
-    await SP.waitForTimeout(300);
+    await SP.waitForTimeout(300); // the card is placed after layout settles and shows no sign when done; the check is that it stays put
     assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "320×240 phone, OBS off: the card's first row on screen, never under Saves to");
     await shot(SP, "text-only-tiny-phone-saves");
     await SP.setViewportSize({ width: 844, height: 390 });
-    await SP.waitForTimeout(300);
+    await SP.waitForTimeout(300); // the card is placed again after the resize and shows no sign when done
     assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "phone held sideways, OBS off: the card's first row on screen, never under Saves to");
     // The line dragged up under Saves to on a small phone held sideways: the card goes low, and low still starts below Saves to.
     await SP.evaluate(() => localStorage.setItem("prompter-line", "0.04"));
@@ -5361,7 +5361,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await SP.reload();
     await SP.locator(".next-up").waitFor();
     await SP.locator("#saves-btn").waitFor({ state: "visible" });
-    await SP.waitForTimeout(300);
+    await SP.waitForTimeout(300); // the card is placed after layout settles and shows no sign when done
     assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "568×320 phone, line under Saves to: the low card's first row on screen, never under Saves to");
     await savesPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
@@ -5420,7 +5420,7 @@ export async function run({ browser, base, mode, dist, out }) {
       assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true, underSaves: true }, "the pill just above the line and below Saves to, the card clear of both");
       // A shorter phone brings the line up to where the pill would fit above it only by sliding under Saves to: it goes elsewhere.
       await TQ.setViewportSize({ width: 390, height: 640 });
-      await TQ.waitForTimeout(300);
+      await TQ.waitForTimeout(300); // the pill keeps its place when it fits, so there is no change to wait for: give the resize time to land
       assert.equal((await apart()).underSaves, true, "with the line just under Saves to, the pill never goes above it under Saves to");
       await TQ.setViewportSize({ width: 390, height: 844 });
       await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
