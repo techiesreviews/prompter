@@ -89,6 +89,9 @@ const recOn = () => !recWrap.hasAttribute("data-off");
 // CamFrame is on, so a reader who uses neither keeps the whole screen (TOOLS-541).
 const noHover = matchMedia("(hover: none)");
 const recRoom = () => recOn() || (recWrap.hasAttribute("data-camframe") && noHover.matches);
+// Whether something shows at the top centre: the record light, or without hover Saves to with OBS off. The pill and
+// the speech note keep clear of it whenever it shows, as they would print over it (only the reading line may go under it).
+const recShown = () => recOn() || noHover.matches;
 // With OBS off, CamFrame's row comes first in the files popover, as it is then what Saves to is opened for (TOOLS-541).
 const placeCamframeRow = () => {
   const rows = $("#files-pop .camframe-rows");
@@ -742,7 +745,7 @@ function drawAsk() {
 // corner, clear of the start card.
 function placePill() {
   const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  const top = recRoom() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light (or Saves to, when it takes room)
+  const top = recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light or Saves to
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
     const room = document.documentElement.clientWidth - right;
@@ -3070,6 +3073,7 @@ function placeNext() {
   if (nextUp.hidden) return;
   const narrow = matchMedia("(width < 1240px)").matches;
   nextUp.removeAttribute("data-low");
+  nextUp.removeAttribute("data-tight");
   nextUp.removeAttribute("data-up");
   nextUp.style.removeProperty("inset-block-end");
   for (const li of nextList.children) li.hidden = false;
@@ -3082,25 +3086,32 @@ function placeNext() {
     const limit = Math.min(reading.y, pillAbove ? askPill.getBoundingClientRect().top : Infinity, note && !note.low ? note.top : Infinity);
     const below = reading.y + parseFloat(getComputedStyle(main).lineHeight);
     const shown = [...nextList.children].filter((li) => getComputedStyle(li).display !== "none");
-    const over = (low) => {
+    // "tight": the top of the window, under Saves to (which stays above the card and usable), only when
+    // without hover and with OBS off neither place below Saves to nor low fits.
+    const over = (place) => {
+      const low = place === "low";
       nextUp.toggleAttribute("data-low", low);
+      nextUp.toggleAttribute("data-tight", place === "tight");
       nextUp.style.removeProperty("inset-block-end");
       if (low && note?.low) nextUp.style.insetBlockEnd = `${Math.max(parseFloat(getComputedStyle(nextUp).insetBlockEnd), innerHeight - note.top + 8)}px`;
       const r = nextUp.getBoundingClientRect();
       return Math.max(0, low ? below - r.top : r.bottom + 12 - limit);
     };
     let best = null;
-    for (let n = shown.length; n > 0; n--) {
-      shown.forEach((li, i) => { li.hidden = i >= n; });
-      for (const low of [false, true]) {
-        const o = over(low);
-        if (!o) return;
-        if (!best || o < best.o) best = { n, low, o };
+    const places = [["top", "low"], ...(noHover.matches && !recOn() ? [["tight"]] : [])];
+    for (const tries of places) {
+      for (let n = shown.length; n > 0; n--) {
+        shown.forEach((li, i) => { li.hidden = i >= n; });
+        for (const place of tries) {
+          const o = over(place);
+          if (!o) return;
+          if (!best || o < best.o) best = { n, place, o };
+        }
       }
     }
     if (!best) return;
     shown.forEach((li, i) => { li.hidden = i >= best.n; });
-    over(best.low);
+    over(best.place);
     return;
   }
   // The Reconnecting note keeps its room: low, the strip stays above it; above the line, a strip moved up stays under it.
@@ -3901,8 +3912,8 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); });
-noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); }); // a touch screen may give Saves to room at the top // a step sits elsewhere on the slider
+window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
+noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); placePill(); }); // a touch screen shows Saves to at the top, and may give it room
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as

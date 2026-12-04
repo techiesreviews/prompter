@@ -1493,6 +1493,13 @@ export async function run({ browser, base, mode, dist, out }) {
   await pp.locator(".section").first().waitFor();
   await pp.locator("#saves-btn").waitFor({ state: "visible" });
   assert.deepEqual(await pp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]).then(([at, put]) => at === put), true, "phone, OBS and CamFrame off: the line put at 8% sits at 8%, not below Saves to");
+  // Saves to sits over the middle of the line there; the line's band beside it still takes a drag.
+  assert.deepEqual(await pp.evaluate(() => {
+    const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line"));
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    return [document.elementFromPoint(Math.max(4, saves.left / 2), y)?.className, document.elementFromPoint(Math.min(innerWidth - 4, (saves.right + innerWidth) / 2), y)?.className];
+  }), ["line-handle", "line-handle"], "phone, OBS and CamFrame off: the line at 8% can still be dragged beside Saves to");
+  assert.equal(await pp.evaluate(() => document.querySelector(".toast").hasAttribute("data-low")), true, "phone, OBS and CamFrame off: with the line under Saves to, the speech note goes low, never over Saves to");
   await plainPhone.close();
   // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
   // on one line and nothing scrolls sideways.
@@ -5241,9 +5248,11 @@ export async function run({ browser, base, mode, dist, out }) {
     await TP.waitForTimeout(900);
     const card = await TP.evaluate(() => {
       const r = document.querySelector(".next-up").getBoundingClientRect();
-      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
+      const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, belowSaves: saves.height > 0 && r.top >= saves.bottom, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    assert.deepEqual([card.fits, card.top < 40, card.aboveLine], [true, true, true], "a card at the top, above the reading line, nothing scrolls sideways");
+    // With OBS off a phone always shows Saves to under OBS's dot (TOOLS-541): the card starts below it, never prints over it.
+    assert.deepEqual([card.fits, card.top < 140, card.belowSaves, card.aboveLine], [true, true, true, true], "a card near the top, below Saves to, above the reading line, nothing scrolls sideways");
     assert.equal((await stripRows(TP)).length, 2, "the switch that just happened and the next one");
     assert.equal(await TP.evaluate(() => { const cs = getComputedStyle(document.querySelector(".script")); return cs.paddingLeft === cs.paddingRight; }), true, "the column's sides stay even");
     await shot(TP, "text-only-mobile");
@@ -5312,10 +5321,11 @@ export async function run({ browser, base, mode, dist, out }) {
     }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
-    // run into the note, so it goes low, clear of the note and of the line being read.
+    // run into the note, so it goes low, clear of the note and of the line being read. (The line sits just
+    // low enough for the note to fit under Saves to, which shows at the top on a phone: TOOLS-541.)
     const notePhone = await browser.newContext(MOBILE);
     await notePhone.addInitScript(SPEECH_STUB);
-    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.15"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.22"); localStorage.setItem("prompter-voice-ok", "yes"); });
     const TN = await notePhone.newPage();
     watch(TN, "text only phone, speech note");
     await TN.goto(await makeLink(longRows, "lex", base));
