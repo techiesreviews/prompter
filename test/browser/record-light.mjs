@@ -1391,9 +1391,8 @@ export async function run({ browser, base, mode, out }) {
     await pp.mouse.move(DESKTOP.viewport.width / 2, DESKTOP.viewport.height - 20);
     await pp.locator("#screen-btn").click();
     await pp.locator('#page-fails [data-action="retry-pages"]').click();
-    await pp.waitForTimeout(800);
+    await pp.waitForFunction(() => window.__said.includes("Pages not opened while recording."), null, { timeout: 3000 });
     assert.equal(await pp.evaluate(() => window.__screen.pages.length), 0, "Retry during a take opens no page window");
-    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "Retry during a take says why nothing opened");
     await closePops(pp);
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
