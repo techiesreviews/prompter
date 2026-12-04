@@ -1,7 +1,7 @@
 // The Techies Prompter helper's spotlight (TOOLS-491 step 5; Lex, 2026-12-03: "spotlight en zoom seems
 // like the best way, make sure that the whole highlight is visible. So have some white space to the
 // top, bottom, left and right"). The helper runs this in the main screen's tab for a page, only on a
-// site the person allowed (screen.js), then calls techiesSpot.spot(words, on, until). It finds the words in
+// site the person allowed (screen.js), then calls techiesSpot.spot(words, on, until, turn). It finds the words in
 // the page's text, dims the rest of the page and zooms in on them with room on every side, and goes
 // back when turned off. It reads nothing else, sends nothing anywhere and keeps nothing.
 // A plain script, run again on each spotlight: it sets itself up once.
@@ -209,7 +209,7 @@ if (!globalThis.techiesSpot) {
 
   let saved = null; // the page's own transform, origin and transition on its root, while a spotlight is on or leaving
   let shown = false;
-  let lit = null; // the words the spotlight is on
+  let lit = null; // the turn of the spotlight now on (its words, from a page that names no turn)
   let timer = 0;
   let box = null; // the bright box; its shadow dims the rest of the page
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -260,13 +260,14 @@ if (!globalThis.techiesSpot) {
   }
 
   // Turn the spotlight on the words (true when they were found and shown whole), or off (always true).
-  // An off for other words than those lit leaves the spotlight on: it came late, after a newer one.
+  // `turn` says which spotlight this is: an off for another turn than the one lit leaves it on, for it
+  // came late, after a newer one, even one with the same words.
   // An on that arrives after its deadline `until` (ms since 1970) does nothing to the page.
-  function spot(words, on, until) {
+  function spot(words, on, until, turn) {
     if (on && typeof until === "number" && Date.now() > until) return false;
     const root = document.documentElement;
     if (!on) {
-      if (shown && words === lit) leave(root);
+      if (shown && (turn ?? words) === lit) leave(root);
       return true;
     }
     // Where the screen is now (a zoom on screen or on its way back), so a new spotlight moves on from there.
@@ -322,7 +323,7 @@ if (!globalThis.techiesSpot) {
     set(root, "transform", `translate(${f.tx}px, ${f.ty}px) scale(${f.z})`);
     set(el, "opacity", "1");
     shown = true;
-    lit = words;
+    lit = turn ?? words;
     return true;
   }
 

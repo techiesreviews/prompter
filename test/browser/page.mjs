@@ -2332,6 +2332,15 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await L.locator("#screen-toggle").getAttribute("data-on"), "true");
   assert.deepEqual([await L.locator("#screen-btn").getAttribute("data-state"), await L.locator("#screen-btn").getAttribute("aria-label")],
     ["on", "Main screen: on, all pages open"], "the bar's Main screen button says it is on");
+  const bare = await linked.newPage();
+  watch(bare, "no pages");
+  await bare.goto(await makeLink("### **INTRO · 00:00**\n\nHello there.\n", "lex", base));
+  await bare.locator(".section").first().waitFor();
+  await viaPop(bare, ".screen"); // no pre-open to wait for: there is no page
+  await bare.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on");
+  assert.deepEqual([await bare.locator("#screen-btn").getAttribute("data-state"), await bare.locator("#screen-btn").getAttribute("aria-label")],
+    ["on", "Main screen: on"], "a script with no pages: the button's name does not say all pages are open");
+  await bare.close();
   const visits = () => L.evaluate(() => window.__screen.visits.slice());
   const lastVisit = async () => (await visits()).at(-1);
   await L.waitForTimeout(900);
