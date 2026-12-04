@@ -82,11 +82,17 @@ const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
 const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
-const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off), and Saves to under it while CamFrame is on (data-camframe)
+const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off) and Saves to under it
 const recOn = () => !recWrap.hasAttribute("data-off");
-// Whether the group takes room at the top: with OBS on, or without hover while CamFrame is on with OBS off, as Saves to
-// then always shows under OBS's dot (TOOLS-541).
-const recRoom = () => recOn() || (recWrap.hasAttribute("data-camframe") && matchMedia("(hover: none)").matches);
+// Whether the group takes room at the top: with OBS on, or without hover with OBS off, as Saves to then always shows
+// under OBS's dot, the way to CamFrame's switch (TOOLS-541).
+const recRoom = () => recOn() || matchMedia("(hover: none)").matches;
+// With OBS off, CamFrame's row comes first in the files popover, as it is then what Saves to is opened for (TOOLS-541).
+const placeCamframeRow = () => {
+  const rows = $("#files-pop .camframe-rows");
+  if (recOn()) filesPop.append(rows); else filesPop.prepend(rows);
+};
+placeCamframeRow(); // the page starts with OBS off
 const recLight = $(".rec-light");
 const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
@@ -1285,12 +1291,6 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
-  // With OBS off, Saves to (the way to this switch) stays while CamFrame is on; without hover the line then makes room for it.
-  if (recWrap.hasAttribute("data-camframe") !== camframe.on) {
-    const room = recRoom();
-    recWrap.toggleAttribute("data-camframe", camframe.on);
-    if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
-  }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
@@ -1433,7 +1433,7 @@ function drawRecord() {
     setStatus(obsJustSaid);
   }
 
-  if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
+  if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); placeCamframeRow(); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
   const scene = sceneHere();
   if (recRail.hidden !== (!obs.on || !scene)) {
     // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
@@ -3721,13 +3721,12 @@ function showCueMenu() {
   const pick = pasteDialog.querySelector(".cue-pick");
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
-  // With OBS off the record light is gone, so the line says where CamFrame's switch still is (TOOLS-541).
+  // CamFrame's switch is under Saves to: by the record light with OBS on, under OBS's dot with OBS off (TOOLS-541).
+  const where = obs.on ? "by the record light" : "under the dot at the top";
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
-      (obs.on ? "" : " To turn CamFrame off, use Saves to, under the dot at the top.")
-    : obs.on
-      ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
-      : "Camera cues show here when CamFrame is connected: turn on OBS by the dot at the top, then CamFrame under Saves to, and open CamFrame with its Prompter link on.";
+      (obs.on ? "" : ` To turn CamFrame off, use Saves to, ${where}.`)
+    : `Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, ${where}, and open CamFrame with its Prompter link on.`;
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {

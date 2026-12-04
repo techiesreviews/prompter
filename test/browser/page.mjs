@@ -404,7 +404,7 @@ export async function run({ browser, base, mode, dist, out }) {
   };
   // Each control has its own home in the v10 bar (TOOLS-499): Follow my voice is a bar button, the main
   // screen's switch sits in its popover, OBS's in the popover by the record light, CamFrame's in the files
-  // popover under Saves to (TOOLS-541; it shows with OBS on, or with CamFrame on), the reading look (sliders, width steps,
+  // popover under Saves to (TOOLS-541; by the record light with OBS on, under OBS's dot with OBS off), the reading look (sliders, width steps,
   // layout, Show) in Look's. openPop opens one; viaPop presses a control there, then closes the popover
   // as a click outside would.
   const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#files-pop" };
@@ -1302,29 +1302,30 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(page, "#look-btn")).click();
   await page.locator('#look-pop [data-width-step="medium"]').click();
   await page.keyboard.press("Escape");
-  // OBS off: only a small dot shows where the record button sits (the takes folder line and its
-  // popover come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the files popover (TOOLS-541).
-  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "OBS off: only the dot");
+  // OBS off: only a small dot shows where the record button sits, with Saves to coming under it on hover or focus (the
+  // record light and the 0- mark come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the
+  // files popover Saves to opens (TOOLS-541).
+  await page.mouse.move(700, 300);
+  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, false, true], "OBS off: only the dot, until a hover or focus");
   await page.locator(".rec-row .obs-dot").click();
   await page.locator("#obs-pop:popover-open").waitFor();
   assert.equal(await page.locator("#obs-pop .obs").count(), 1, "the OBS switch");
   assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
   assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
   await page.keyboard.press("Escape");
-  // The paste window's camera cue line leads the way there: Saves to shows only once OBS is on.
+  // The paste window's camera cue line leads the way there: Saves to, under OBS's dot.
   await (await dock(page, ".open-btn")).click();
   await page.locator("#open-menu:popover-open").waitFor();
   await page.locator('#open-menu [data-action="paste"]').click();
   await page.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on OBS by the dot at the top, then CamFrame under Saves to, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch starts at OBS's dot");
+  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, under the dot at the top, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
   await page.keyboard.press("Escape");
   await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
   ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
 
-  // CamFrame on with OBS off (TOOLS-541, Lex: keep the switch visible): the Saves to line still comes
-  // under OBS's dot while CamFrame is on, so CamFrame's switch in the files popover can turn it off.
-  // Once it is off, OBS off shows only the dot again.
+  // CamFrame on with OBS off (TOOLS-541, Lex: keep the switch visible): the Saves to line comes under OBS's dot,
+  // so CamFrame's switch in the files popover can turn it off. Once it is off, Saves to still comes, to turn it on again.
   const cfCtx = await browser.newContext(DESKTOP);
   await cfCtx.addInitScript(NO_SPEECH);
   await cfCtx.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
@@ -1368,12 +1369,52 @@ export async function run({ browser, base, mode, dist, out }) {
   await cf.keyboard.press("Escape");
   await cf.locator("#files-pop:popover-open").waitFor({ state: "detached" });
   await cf.locator(".rec-row .obs-dot").hover();
-  assert.deepEqual(await cf.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "CamFrame off, OBS off: only the dot again");
+  assert.deepEqual(await cf.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, true, true], "CamFrame off, OBS off: Saves to still comes under the dot, to turn it on again");
   await cfCtx.close();
-  ok("CamFrame on with OBS off: Saves to still shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), then only the dot shows; the paste window's line names that way");
+  ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
 
-  // The same on a phone (no hover, so Saves to always shows): Text only's card and the reading line,
-  // dragged to the top, stay below it, and once CamFrame is off the line goes back up.
+  // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
+  // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
+  // and Tab reaches it first.
+  const offCtx = await browser.newContext(DESKTOP);
+  await offCtx.addInitScript(NO_SPEECH);
+  const off = await offCtx.newPage();
+  cfWatch(off, "CamFrame off, OBS off");
+  await off.goto(`${base}/#demo`);
+  await off.locator(".section").first().waitFor();
+  const firstInPop = () => off.evaluate(() => {
+    const pop = document.querySelector("#files-pop");
+    const rows = pop.querySelector(".camframe-rows").getBoundingClientRect();
+    return [...pop.children].every((el) => el.matches(".camframe-rows") || !el.checkVisibility() || el.getBoundingClientRect().top >= rows.bottom);
+  });
+  // By keyboard: Tab from the dot reaches Saves to, Enter opens the files popover, Tab reaches CamFrame's switch first.
+  await off.locator(".rec-row .obs-dot").focus();
+  await off.keyboard.press("Tab");
+  assert.deepEqual(await off.evaluate(() => [document.activeElement.id, document.activeElement.checkVisibility({ visibilityProperty: true })]), ["saves-btn", true], "OBS and CamFrame off: Tab from the dot reaches Saves to, shown");
+  await off.keyboard.press("Enter");
+  await off.locator("#files-pop:popover-open").waitFor();
+  assert.equal(await firstInPop(), true, "OBS off: CamFrame's row comes first in the files popover");
+  await off.keyboard.press("Tab");
+  assert.equal(await off.evaluate(() => document.activeElement.matches("#files-pop .camframe")), true, "keyboard: the first Tab in the popover reaches CamFrame's switch");
+  await off.keyboard.press("Enter");
+  assert.equal(await off.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "keyboard: Enter turns CamFrame on");
+  await off.keyboard.press("Enter");
+  assert.equal(await off.evaluate(() => localStorage.getItem("prompter-camframe")), null, "keyboard: Enter again turns it off");
+  await off.keyboard.press("Escape");
+  await off.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  // By mouse: hovering the dot brings Saves to, a click opens the popover, a click on the switch turns CamFrame on.
+  await off.mouse.move(700, 300);
+  await off.locator(".rec-row .obs-dot").hover();
+  await off.locator("#saves-btn").waitFor({ state: "visible" });
+  await off.locator("#saves-btn").click();
+  await off.locator("#files-pop:popover-open").waitFor();
+  await off.locator("#files-pop .camframe").click();
+  assert.deepEqual([await off.locator("#files-pop .camframe").getAttribute("aria-pressed"), await off.evaluate(() => localStorage.getItem("prompter-camframe"))], ["true", "on"], "mouse: a click turns CamFrame on, with OBS off");
+  await offCtx.close();
+  ok("CamFrame off with OBS off: Saves to shows under OBS's dot on hover or focus, CamFrame's row comes first in its popover, and CamFrame turns on by mouse and by keyboard");
+
+  // The same on a phone (no hover, so Saves to always shows with OBS off): Text only's card and the reading line,
+  // dragged to the top, stay below it, also once CamFrame is off, as Saves to stays to turn it on again.
   const cfPhone = await browser.newContext(MOBILE);
   await cfPhone.addInitScript(NO_SPEECH);
   await cfPhone.addInitScript(() => {
@@ -1405,11 +1446,13 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfp.locator("#saves-btn").click();
   await cfp.locator("#files-pop:popover-open").waitFor();
   await cfp.locator("#files-pop .camframe").click();
+  assert.equal(await cfp.evaluate(() => localStorage.getItem("prompter-camframe")), null, "phone: CamFrame's switch turns it off");
   await cfp.keyboard.press("Escape");
-  await cfp.locator("#saves-btn").waitFor({ state: "hidden" });
-  assert.deepEqual(await lineAt(), [highest, highest], "CamFrame off: the line goes back up as high as it may");
+  await cfp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  assert.equal(await cfp.locator("#saves-btn").isVisible(), true, "CamFrame off: Saves to stays, to turn it on again");
+  assert.deepEqual([await lineAt(), await below()], [[heldAt, highest], { card: true, line: true }], "CamFrame off: the card and the line still stay below Saves to");
   await cfPhone.close();
-  ok("CamFrame on with OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it; once CamFrame is off the line goes back up");
+  ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it, also once CamFrame is off");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
@@ -4083,11 +4126,12 @@ export async function run({ browser, base, mode, dist, out }) {
   await shot(TL, "line-moved-mobile");
   await TL.evaluate(() => window.scrollBy(0, 500));
   await shot(TL, "fade-read-text-mobile");
-  // A new window height keeps the line at the same share of it (and remembered).
-  await TL.setViewportSize({ width: 390, height: 700 });
+  // A new window height keeps the line at the same share of it (and remembered). The height leaves that share
+  // below Saves to, which a phone shows under OBS's dot with OBS off (TOOLS-541), so the line is not held lower.
+  await TL.setViewportSize({ width: 390, height: 760 });
   await settle(TL);
   const resized = await lineOf(TL);
-  assert.deepEqual([resized.top, resized.css, resized.now, resized.stored], [Math.round(700 * moved.stored), `${Math.round(700 * moved.stored)}px`, "15", moved.stored], "after a resize the line keeps its share of the window");
+  assert.deepEqual([resized.top, resized.css, resized.now, resized.stored], [Math.round(760 * moved.stored), `${Math.round(760 * moved.stored)}px`, "15", moved.stored], "after a resize the line keeps its share of the window");
   await TL.setViewportSize({ width: 390, height: 844 });
   await settle(TL);
   // Two quick taps on the tab put the line back at 34%.
@@ -4141,8 +4185,8 @@ export async function run({ browser, base, mode, dist, out }) {
   const cam = fakeCamFrame();
   await cam.start();
   const camCtx = await browser.newContext(DESKTOP);
-  // CamFrame's switch is in the files popover under Saves to, which shows with OBS on (TOOLS-541). No OBS
-  // runs here: its link stays not found, and the browser logs the refused connection.
+  // CamFrame's switch is in the files popover under Saves to, which shows by the record light with OBS on
+  // (TOOLS-541; with OBS off, under OBS's dot). No OBS runs here: its link stays not found, and the browser logs the refused connection.
   await camCtx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
   const C = await camCtx.newPage();
   C.on("pageerror", (e) => errors.push(`camframe pageerror: ${e.message}`));
@@ -5120,9 +5164,11 @@ export async function run({ browser, base, mode, dist, out }) {
     await TP.waitForTimeout(900);
     const card = await TP.evaluate(() => {
       const r = document.querySelector(".next-up").getBoundingClientRect();
-      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
+      // With OBS off a phone shows Saves to under OBS's dot (TOOLS-541): the card starts just below it.
+      const saves = document.querySelector("#saves-btn").getBoundingClientRect().bottom;
+      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top >= saves && r.top < saves + 40, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    assert.deepEqual([card.fits, card.top < 40, card.aboveLine], [true, true, true], "a card at the top, above the reading line, nothing scrolls sideways");
+    assert.deepEqual([card.fits, card.top, card.aboveLine], [true, true, true], "a card at the top, just below Saves to, above the reading line, nothing scrolls sideways");
     assert.equal((await stripRows(TP)).length, 2, "the switch that just happened and the next one");
     assert.equal(await TP.evaluate(() => { const cs = getComputedStyle(document.querySelector(".script")); return cs.paddingLeft === cs.paddingRight; }), true, "the column's sides stay even");
     await shot(TP, "text-only-mobile");
@@ -5151,8 +5197,9 @@ export async function run({ browser, base, mode, dist, out }) {
     await shot(TH, "text-only-mobile-high-line");
     await highPhone.close();
     // A very small phone window with two long reminders next: too tall at the top and too tall above the
-    // control bar, so the row further ahead waits and the card keeps clear of the line being read.
-    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    // control bar, so the row further ahead waits and the card keeps clear of the line being read. The height
+    // leaves one row room under the line, which a phone holds below Saves to with OBS off (TOOLS-541).
+    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 300 } });
     await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
     const TT = await tinyPhone.newPage();
     watch(TT, "text only, tiny phone");
@@ -5191,10 +5238,11 @@ export async function run({ browser, base, mode, dist, out }) {
     }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
-    // run into the note, so it goes low, clear of the note and of the line being read.
+    // run into the note, so it goes low, clear of the note and of the line being read. The line is low enough
+    // for the note to fit between it and Saves to, which a phone shows under OBS's dot with OBS off (TOOLS-541).
     const notePhone = await browser.newContext(MOBILE);
     await notePhone.addInitScript(SPEECH_STUB);
-    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.15"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.2"); localStorage.setItem("prompter-voice-ok", "yes"); });
     const TN = await notePhone.newPage();
     watch(TN, "text only phone, speech note");
     await TN.goto(await makeLink(longRows, "lex", base));
@@ -5367,7 +5415,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await fileCam.start();
   await o.goto(fileUrl + new URL(await makeLink(CUE_SCRIPT, "lex", base)).hash);
   await o.locator(".section").first().waitFor();
-  // CamFrame's switch is under Saves to, which shows with OBS on (TOOLS-541): a stand-in OBS at its own
+  // CamFrame's switch is under Saves to, which this test reaches by the record light with OBS on (TOOLS-541): a stand-in OBS at its own
   // address answers, so the copy logs no refused connection.
   const fileObs = await startObsStandin();
   await o.evaluate((port) => localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`), fileObs.port);
