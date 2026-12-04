@@ -20,11 +20,14 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.ok(html.includes('const TOKEN_PATH = "/api/agent-token";'), "the token comes from this site");
   assert.ok(html.includes('const CAMFRAME_ORIGIN = "http://127.0.0.1:47833";'), "CamFrame is reached on this computer only");
   // The tab link opens its sockets on the address the page gives it: this site's relay. The OBS link opens
-  // its one on OBS's own WebSocket server on this computer (127.0.0.1:4455 only, as the CSP allows).
+  // its one on OBS's own WebSocket server: on this computer (127.0.0.1:4455), or at the address typed in
+  // OBS's popover (TOOLS-541), read only through obsAddress, so it is always a ws:// or wss:// address.
   assert.deepEqual(html.match(/new \w*WebSocket\([^,)]*/g), ["new WebSocket(url", "new WebSocket(url", "new WebSocket(url"]);
-  assert.ok(html.includes('const OBS_URL = "ws://127.0.0.1:4455";'), "OBS is reached on this computer only");
+  assert.ok(html.includes('const OBS_URL = "ws://127.0.0.1:4455";'), "OBS is on this computer unless told otherwise");
   assert.equal((html.match(/= obsLink\(\{/g) || []).length, 1, "one OBS link");
-  assert.doesNotMatch(html.match(/= obsLink\(\{[^}]*\}/)?.[0] || "", /\burl\b/, "the page's OBS link keeps OBS_URL");
+  assert.match(html.match(/= obsLink\(\{[^}]*\}/)?.[0] || "", /\burl: obsHere\(\)\.url\b/, "the page's OBS link goes to the address kept on this device");
+  assert.equal((html.match(/obs\.turn\(/g) || []).length, 2, "turned on, off or to a new address in two places only");
+  assert.ok(html.includes("const obsHere = () => obsAddress(store.get(STORED.obsAddress)) || obsAddress(\"\");"), "an address kept on this device that no longer reads is this computer");
   assert.equal((html.match(/= relayLink\(\{/g) || []).length, 1, "one tab link");
   assert.ok(html.includes('url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${RELAY_PATH}`'), "the relay is on this site");
   assert.ok(html.includes('const RELAY_PATH = "/api/relay";'));
@@ -44,15 +47,16 @@ test("the CSP pins the hash of the inline script", () => {
   assert.match(headers, /frame-src https:\/\/www\.youtube\.com;/);
   assert.doesNotMatch(headers, /nocookie/);
   assert.match(headers, /font-src 'self';/);
-  assert.match(headers, /connect-src 'self' wss:\/\/prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/127\.0\.0\.1:4455 ws:\/\/localhost:4455;/, "calls only to this site, CamFrame and OBS on this computer");
+  assert.match(headers, /connect-src 'self' wss:\/\/prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/, "calls only to this site, CamFrame on this computer and OBS's WebSocket wherever it is");
 });
 
-test("connect-src names each address in full: no wildcard, no bare scheme, no other port", () => {
+test("connect-src names each address in full; the one wildcard is OBS's WebSocket, at any address (TOOLS-541, docs/adr)", () => {
   const sources = headers.match(/connect-src ([^;]*);/)[1].split(" ");
-  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "ws://127.0.0.1:4455", "ws://localhost:4455"]);
-  // The exact list above pins today's sources; this loop guards whatever is added to it later.
+  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "ws://*:*"]);
+  // The exact list above pins today's sources; this loop guards whatever is added to it later. Only
+  // WebSockets may go anywhere (OBS on another computer or port); fetches stay with this site and CamFrame.
   for (const source of sources) {
-    assert.ok(!source.includes("*"), `no wildcard in ${source}`);
+    assert.ok(!source.includes("*") || source === "ws://*:*", `no other wildcard in ${source}`);
     assert.ok(!/^[a-z]+:$/.test(source), `no bare scheme in ${source}`);
   }
 });
@@ -60,7 +64,7 @@ test("connect-src names each address in full: no wildcard, no bare scheme, no ot
 test("the live build lets search engines in; a preview build allows its own relay and keeps them out", () => {
   assert.equal(readFileSync(join(dist, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\nDisallow: /mcp\n");
   const preview = build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: "preview.prompter.techies.tools" });
-  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview\.prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/127\.0\.0\.1:4455 ws:\/\/localhost:4455;/);
+  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview\.prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/);
   assert.equal(preview.html, html, "the page itself is the same");
   assert.equal(readFileSync(join(preview.dir, "robots.txt"), "utf8"), "User-agent: *\nDisallow: /\n");
   assert.equal(build(resolve(import.meta.dirname, "../.scratch/test-dist-live"), { host: LIVE_HOST }).headers, headers);

@@ -69,14 +69,15 @@ export async function run({ browser, base, out }) {
       const el = document.querySelector(".status");
       new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
     });
-    const opening = () => P.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
+    const opening = () => P.evaluate(() => window.__said.filter((s) => /^Opening \d+ pages?…$|^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)));
     const connectNow = async () => {
       await (await dock("#screen-btn")).click();
       await P.locator("#screen-pop .screen").click();
       await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
       await P.keyboard.press("Escape");
     };
-    const preopened = () => P.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 20000 });
+    // The run is over: every page open, or the ones that did not open said.
+    const preopened = () => P.waitForFunction(() => window.__said.some((s) => /^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)), null, { timeout: 20000 });
 
     // Connect main screen pre-opens (TOOLS-491 step 5): the helper's main screen (its waiting page), then
     // each page in a tab of its own, by itself. Only Connect opens the window: the run's steps ask with
@@ -86,11 +87,16 @@ export async function run({ browser, base, out }) {
       window.__runClicks = [];
       window.postMessage = (m, target) => { if (m?.type === "show") window.__runClicks.push(m.click); real(m, target); };
     });
+    const clicked = Date.now();
     await connectNow();
     await preopened();
+    const tookMs = Date.now() - clicked;
+    console.log(`  pre-open timing (helper path, 3 pages): ${tookMs} ms from Connect to "All 3 open."`);
+    assert.ok(tookMs < 6000, `the pages open without waiting a few seconds on each (before TOOLS-540 about 9.9 s for three): ${tookMs} ms`);
     const runClicks = await P.evaluate(() => window.__runClicks);
     assert.ok(runClicks.length >= 3 && runClicks.every((c) => c === false), `the run's pages never open a window: ${runClicks}`);
-    assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain", "Opening pages · 2 of 3: Play", "Opening pages · 3 of 3: Extra", "All pages opened."]);
+    assert.deepEqual(await opening(), ["Opening 3 pages…", "All 3 open."], "one short line while they open, one when all are open");
+    assert.equal(await P.locator("#screen-btn").getAttribute("data-state"), "on");
     const screenTabs = () => ctx.pages().filter((p) => p !== P);
     const urls = screenTabs().map((p) => p.url().replace(host, "")).sort();
     assert.equal(urls.length, 4, `the waiting page and three tabs: ${urls}`);
@@ -191,7 +197,7 @@ export async function run({ browser, base, out }) {
     await connectNow();
     await preopened();
     const again = await opening();
-    assert.ok(again.length === 2 && /^Opening pages · 1 of 1: Plain/.test(again[0]), `Reconnect tries the page that didn’t open once more: ${again}`);
+    assert.deepEqual(again, ["Opening 1 page…", "The page is open."], `Reconnect tries the page that didn’t open once more: ${again}`);
     await shows("/play", "after the run, the page at the reading line");
     assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
     ok("a page that missed its switch: Reconnect pre-opens it once more, then the page at the reading line comes back");
@@ -233,7 +239,7 @@ export async function run({ browser, base, out }) {
     assert.deepEqual(updates, [["update", screenWindow, { state: "fullscreen" }], ["update", prompterWindow[0], { focused: true }]], "full screen there, then the keys go back to the Prompter's window");
     assert.equal(await P.evaluate(() => document.hasFocus()), true, "the Prompter keeps the keys");
     await preopened();
-    assert.equal((await opening())[0], "Opening pages · 1 of 3: Plain", "its tabs closed with it: connected again, every page pre-opens again");
+    assert.equal((await opening())[0], "Opening 3 pages…", "its tabs closed with it: connected again, every page pre-opens again");
     ok("connected again with two screens: full screen on the other one, the Prompter keeps the keys, and every page pre-opens again");
 
     // Closed by hand again: a page that comes by itself is Missed, and its Open button (a click, through
@@ -248,6 +254,44 @@ export async function run({ browser, base, out }) {
     await shows("/plain", "the Open button after the window was closed"); // one main screen, that page in front
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
     ok("after the window was closed by hand, a click on Missed's Open button opens the main screen again with that page");
+
+    // Closed by hand again, then connected while the helper never answers about one page: that page is
+    // named with why on the main screen's control, without the helper's link (it is here). The first
+    // Retry gets the helper tab's own "helper not answering" reply, named the same; the next one opens it.
+    await Promise.all(screenTabs().map((p) => p.close()));
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
+    await P.evaluate((url) => {
+      const real = window.postMessage;
+      let asks = 0;
+      window.postMessage = (m, target) => {
+        if (m?.type === "show" && m.url === url && asks < 2) {
+          asks++;
+          if (asks === 2) real({ "techies-prompter-helper": "helper", type: "reply", id: m.id, ok: false, error: "helper not answering" }, location.origin);
+          return;
+        }
+        real(m, target);
+      };
+      window.__said.length = 0;
+    }, `${host}/extra`);
+    await connectNow();
+    await preopened();
+    assert.deepEqual(await opening(), ["Opening 3 pages…", "1 of 3 pages did not open."], "only what failed is said");
+    assert.equal(await P.locator("#screen-btn").getAttribute("data-state"), "warn");
+    await (await dock("#screen-btn")).click();
+    assert.deepEqual(await P.locator("#page-fails .row b").allTextContents(), ["Extra"], "the page the helper did not answer about");
+    assert.deepEqual(await P.locator("#page-fails .row .s").allTextContents(), ["The helper did not answer"]);
+    assert.equal(await P.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link: the helper is here");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await P.locator('#page-fails [data-action="retry-pages"]').click();
+    await preopened();
+    assert.deepEqual(await opening(), ["Opening 1 page…", "The page did not open."], "the helper tab's own failed reply");
+    assert.deepEqual(await P.locator("#page-fails .row .s").allTextContents(), ["The helper did not answer"], "\"helper not answering\" reads the same");
+    await P.evaluate(() => { window.__said.length = 0; });
+    await P.locator('#page-fails [data-action="retry-pages"]').click();
+    await preopened();
+    assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."], "Retry opens it through the helper");
+    await P.keyboard.press("Escape");
+    ok("a page the helper does not answer about, or whose helper tab says it is not answering: named with why on the main screen's control (no helper link, it is here), and Retry opens it");
 
     // Closed by hand again, for the next check.
     await Promise.all(screenTabs().map((p) => p.close()));
@@ -353,10 +397,10 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     assert.equal(await card.locator(".host").textContent(), "127.0.0.2", "asks only about the site not yet allowed");
     await shot(waiting(), "site-question");
     await P.waitForTimeout(800); // a check that nothing happens: the pages get time to (wrongly) start
-    assert.ok(!(await P.evaluate(() => window.__said)).some((s) => /^Opening pages/.test(s)), "the pages wait while the question is up");
+    assert.ok(!(await P.evaluate(() => window.__said)).some((s) => /^Opening \d+ pages?…$/.test(s)), "the pages wait while the question is up");
     await card.locator('[data-a="block"]').click();
     await card.waitFor({ state: "hidden", timeout: 5000 });
-    await P.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 20000 });
+    await P.waitForFunction(() => window.__said.some((s) => /^All \d+ open\.$|^The page is open\.$/.test(s)), null, { timeout: 20000 });
     ok("Connect asks on the main screen about the script's sites not yet allowed, one at a time; the pages open once it is answered");
     await P.waitForFunction(() => window.__asks.some((m) => m.type === "spot" && m.on === true), null, { timeout: 8000 });
     await P.waitForFunction(() => document.querySelector('[data-spot="0"] .spot-state')?.textContent === "", null, { timeout: 5000 });

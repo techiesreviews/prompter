@@ -39,8 +39,8 @@ const statusEl = $(".status");
 const clockBtn = $(".clock");
 const clockTime = $(".clock-time");
 const connectBtn = $("#screen-toggle"); // in the main screen's popover
-const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, a page count while pages open
-const screenBadge = $("#screen-badge");
+const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, another colour once a page did not open
+const pagesToggle = $("#pages-toggle"); // Show pages, in the main screen's popover
 const openBtn = $(".open-btn");
 const autoBtn = $(".auto");
 const voiceBtn = $("#voice-btn"); // the bar's Follow my voice button
@@ -61,8 +61,11 @@ const toastEl = $(".toast");
 const toastText = $(".toast-text");
 const obsDot = $(".obs-dot"); // the link to OBS, beside the record light: opens OBS's popover
 const obsPop = $("#obs-pop");
-const camframeBtn = $("#obs-pop .camframe"); // in OBS's popover
+const camframeBtn = $("#files-pop .camframe"); // in the files popover, under "Saves to" (TOOLS-541)
 const obsBtn = $("#obs-pop .obs");
+const obsAddr = $(".obs-addr"); // the OBS address row in OBS's popover: OBS on another computer or port (TOOLS-541)
+const obsAddressBox = $("#obs-address");
+const obsAddressHint = $("#obs-address-hint");
 const obsPass = $(".obs-pass"); // the OBS password row in OBS's popover
 const obsPassword = $(".obs-password");
 const markRow = $(".obs-mark"); // the 0- mark's folder (TOOLS-500), in the files popover
@@ -79,8 +82,22 @@ const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
 const markSays = $(".obs-mark-says");
 const markFix = $(".obs-mark-fix");
-const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off)
+const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off) and Saves to under it; data-camframe while CamFrame is on
 const recOn = () => !recWrap.hasAttribute("data-off");
+// Whether the group takes room at the top: with OBS on, or without hover with OBS off while CamFrame is on. Without
+// hover Saves to always shows under OBS's dot with OBS off, the way to CamFrame's switch, but it takes room only while
+// CamFrame is on, so a reader who uses neither keeps the whole screen (TOOLS-541).
+const noHover = matchMedia("(hover: none)");
+const recRoom = () => recOn() || (recWrap.hasAttribute("data-camframe") && noHover.matches);
+// Whether something shows at the top centre: the record light, or without hover Saves to with OBS off. The pill and
+// the speech note keep clear of it whenever it shows, as they would print over it (only the reading line may go under it).
+const recShown = () => recOn() || noHover.matches;
+// With OBS off, CamFrame's row comes first in the files popover, as it is then what Saves to is opened for (TOOLS-541).
+const placeCamframeRow = () => {
+  const rows = $("#files-pop .camframe-rows");
+  if (recOn()) filesPop.append(rows); else filesPop.prepend(rows);
+};
+placeCamframeRow(); // the page starts with OBS off
 const recLight = $(".rec-light");
 const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
@@ -153,11 +170,16 @@ let resumeAuto = false;
 // the starting point and sends nothing. Only a page load resets it, so a script opened later
 // (by the agent, say, while auto-scroll runs) sends its cues as usual.
 let cueArmed = false;
-// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in OBS's popover; the page only draws it.
+// CamFrame link (camframeLink in src/camframe.mjs): off unless turned on in the files popover (under "Saves to"); the page only draws it.
 const camframe = camframeLink({ fetch, clock: window, visible: () => document.visibilityState === "visible", changed: () => drawCamframe() });
 // The OBS link (obsLink in src/obs.mjs): off unless turned on in its popover. The record light starts and
-// stops a take in OBS, named after the scene at the reading line. The password stays on this device.
-const obs = obsLink({ clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+// stops a take in OBS, named after the scene at the reading line. The password and the OBS address stay on
+// this device; an empty or unusable address is OBS on this computer (127.0.0.1:4455).
+const obsHere = () => obsAddress(store.get(STORED.obsAddress)) || obsAddress("");
+// Chrome's local network permission for OBS's address: "denied" once the person (or a policy) said no, else ""
+// (watchObsAccess). OBS not found while it is denied reads as the browser blocking it.
+let obsAccessNow = "";
+const obs = obsLink({ url: obsHere().url, clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
@@ -723,7 +745,7 @@ function drawAsk() {
 // corner, clear of the start card.
 function placePill() {
   const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  const top = recOn() ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light
+  const top = recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light or Saves to
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
     const room = document.documentElement.clientWidth - right;
@@ -1041,7 +1063,7 @@ function setLine(frac, keepText = false) {
   lineFrac = settingValue("line", frac);
   // Never under the record light: dragged above it (a phone held sideways), the line waits just below it.
   // (--rec-room, the room the light takes at the top with a notch's safe area; read from the style, as the light is not laid out on the start screen)
-  const y = Math.max(Math.round(viewHeight() * lineFrac), !recOn() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
+  const y = Math.max(Math.round(viewHeight() * lineFrac), !recRoom() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
   const delta = reading.place(y);
   root.style.setProperty("--line", `${y}px`);
   placePill(); // dragged high, the pill goes low (and Text only's card on a phone goes above the control bar)
@@ -1230,7 +1252,7 @@ function updateSpot(look) {
 
 // A camera cue line that reaches the reading line goes to CamFrame once per
 // pass down (auto-scroll, scrolling by hand, Follow my voice and section jumps
-// all scroll the page). Failures only change the CamFrame row in OBS's popover.
+// all scroll the page). Failures only change the CamFrame row in the files popover.
 function updateCues(look) {
   const script = scripts.now;
   if (!script.cues.length) return;
@@ -1246,7 +1268,7 @@ function setCamframeOn(on) {
   camframe.turn(prefs.save("camframe", on));
 }
 
-// CamFrame's row in the OBS popover says how the link is doing: a status word, a dot that
+// CamFrame's row in the files popover (under "Saves to", TOOLS-541) says how the link is doing: a status word, a dot that
 // blinks while looking or reconnecting and is green when connected, and the switch's name and
 // title. Connected (not after a reconnect) and not found are read out once.
 const CAMFRAME_SAYS = {
@@ -1256,9 +1278,9 @@ const CAMFRAME_SAYS = {
   on: "CamFrame link: connected",
   lost: "CamFrame link: not found",
 };
-// The same in OBS's popover, in a word beside the switch.
+// The same in a word beside the switch.
 const CAMFRAME_STATUS = { off: "Off", looking: "Looking…", reconnecting: "Reconnecting…", on: "Connected", lost: "Not found" };
-// A link's row in OBS's popover: its dot green when connected, blinking while it looks.
+// A link's row (OBS's in its popover, CamFrame's in the files popover): its dot green when connected, blinking while it looks.
 function drawLinkRow(btn, state, words) {
   const row = btn.closest(".row");
   row.classList.toggle("ok", state === "on");
@@ -1274,6 +1296,12 @@ function drawCamframe() {
   camframeBtn.setAttribute("aria-label", name);
   camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
+  // With OBS off, Saves to takes room on a touch screen only while CamFrame is on: the line makes room or takes it back.
+  if (recWrap.hasAttribute("data-camframe") !== camframe.on) {
+    const room = recRoom();
+    recWrap.toggleAttribute("data-camframe", camframe.on);
+    if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
+  }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
@@ -1294,6 +1322,7 @@ const OBS_SAYS = {
   lost: "OBS link: OBS not found",
   password: "OBS link: OBS asks for its password",
   wrong: "OBS link: OBS password wrong",
+  blocked: "OBS link: the browser blocked it",
 };
 const OBS_LIGHT = {
   connecting: "Connecting to OBS…",
@@ -1301,15 +1330,23 @@ const OBS_LIGHT = {
   lost: "OBS not found",
   password: "OBS password needed",
   wrong: "OBS password wrong",
+  blocked: "Browser blocked OBS",
 };
 const OBS_PROBLEM = { start: "OBS didn’t start recording", stop: "OBS didn’t stop recording" };
-const OBS_LOST_HELP = ". In OBS, open Tools, WebSocket Server Settings, and tick Enable WebSocket server (port 4455). Chrome may ask once to let this page reach apps on this device: allow it.";
+// The OBS address the page looks for, as the person reads it in OBS's Show Connect Info.
+const obsAt = () => `${obsHere().host}:${obsHere().port}`;
+// What to do when OBS is not found (TOOLS-541): where the page looked, then OBS's own switch and address.
+const obsLostHelp = () => ` at ${obsAt()}. In OBS, open Tools, WebSocket Server Settings, tick Enable WebSocket server, and check the IP and port under Show Connect Info. If OBS is on another computer, type its address by the OBS dot.`;
+const OBS_BLOCKED_HELP = ". The browser stopped this page from reaching OBS. In Chrome or Edge: click the icon left of the web address, open Site settings, allow Local network access, then click the light. Other browsers may not allow it: use Chrome or Edge.";
 const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) by the OBS dot.";
+// What to do, after the trouble's name, for the trouble the page is in (none when there is nothing to do).
+const obsHelp = (why) => (why === "lost" ? obsLostHelp() : why === "blocked" ? OBS_BLOCKED_HELP : why === "password" || why === "wrong" ? OBS_PASSWORD_HELP : "");
 // The words beside OBS's switch in its popover.
 const OBS_STATUS = {
   off: "Off", connecting: "Connecting…", reconnecting: "Reconnecting…", on: "Connected",
-  lost: "Not found", password: "Needs its password", wrong: "Password wrong",
+  password: "Needs its password", wrong: "Password wrong", blocked: "Blocked by the browser",
 };
+const obsStatus = (why) => (why === "lost" ? `Not found at ${obsAt()}` : OBS_STATUS[why]);
 // The take book lives on this device. When the browser will not keep it, this session holds it, so two
 // takes never share a name (it is said once that the numbers will not last past a reload).
 let takesMemo = null;
@@ -1376,34 +1413,38 @@ function drawRecord() {
   // CamFrame's pattern: blinking while connecting, lit when connected (red while OBS records),
   // a quiet crossed-out icon when OBS is not found or wants its password.
   const was = obsBtn.dataset.state;
-  const name = OBS_SAYS[state];
+  // Why, in the words shown: not found because the browser blocked the page reads as blocked (TOOLS-541).
+  const why = obsReason(obs, obsAccessNow);
+  const name = OBS_SAYS[why];
   obsBtn.dataset.state = state;
   obsBtn.dataset.recording = String(state === "on" && obs.recording);
   obsBtn.setAttribute("aria-pressed", String(obs.on));
   obsBtn.setAttribute("aria-label", name);
-  obsBtn.title = name + (state === "lost" ? OBS_LOST_HELP : state === "password" || state === "wrong" ? OBS_PASSWORD_HELP : "");
+  obsBtn.title = name + obsHelp(why);
   obsBtn.textContent = obs.on ? "Turn off" : "Turn on";
+  obsAddr.hidden = !obs.on;
   obsPass.hidden = !obs.on;
-  drawLinkRow(obsBtn, state, OBS_STATUS[state]);
+  drawLinkRow(obsBtn, state, obsStatus(why));
   // The dot beside the record light: grey when off, blinking while it connects, green once connected.
   obsDot.dataset.state = state === "on" ? "on" : state === "connecting" || state === "reconnecting" ? "busy" : "off";
   obsDot.setAttribute("aria-label", name);
   drawMark();
   // Read out once: connected (not when it comes back from a missed try nobody heard about), not found
-  // and the password troubles. A fresh connect (turned on, a password typed) says connected again.
+  // and the password troubles. A fresh connect (turned on, a password typed) says connected again. The reason
+  // can change with the same state (the browser says no while OBS is not found): that is read out too, once.
   if (was !== state) {
     if (state === "on") askObsDir();
     if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
-    if (obsTold !== state && ["on", "lost", "password", "wrong"].includes(state)) {
-      obsTold = state;
-      obsJustSaid = `${name}.`;
-      setTimeout(() => { obsJustSaid = ""; }, 0);
-      setStatus(obsJustSaid);
-    }
+  }
+  if ((was !== state || obsTold) && obsTold !== why && ["on", "lost", "password", "wrong", "blocked"].includes(why)) {
+    obsTold = why;
+    obsJustSaid = `${name}.`;
+    setTimeout(() => { obsJustSaid = ""; }, 0);
+    setStatus(obsJustSaid);
   }
 
-  if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
+  if (recOn() !== obs.on) { recWrap.toggleAttribute("data-off", !obs.on); placeCamframeRow(); setLine(lineFrac); updateActive(); } // the line makes room for the light, or takes its place back; the same row stays at it
   const scene = sceneHere();
   if (recRail.hidden !== (!obs.on || !scene)) {
     // On a phone the rail's strip narrows the script and long lines wrap again: the line at the reading line stays put.
@@ -1427,7 +1468,7 @@ function drawRecord() {
   const calledOff = state === "on" && Boolean(obs.starting) && obs.calledOff;
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
-  const trouble = state !== "on" ? OBS_LIGHT[state] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
+  const trouble = state !== "on" ? OBS_LIGHT[why] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
   const view = takeView(counts, scene ? picked[folder] : 0, false, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
@@ -1454,7 +1495,7 @@ function drawRecord() {
     : starting ? `Starting${mine || waiting ? ` ${(mine || waiting).say}, take ${(mine || waiting).take}` : ""}: waiting for OBS to say it records. Stop`
     : scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record");
   recLight.setAttribute("aria-label", label);
-  recLight.title = state === "lost" ? shown + OBS_LOST_HELP : state === "password" || state === "wrong" ? shown + OBS_PASSWORD_HELP : `${label} (R)`;
+  recLight.title = obsHelp(why) ? shown + obsHelp(why) : `${label} (R)`;
   // The timer runs while OBS records; the scene and take come back once it stops.
   if (recording && !recTimer) recTimer = setInterval(drawTime, 1000);
   if (!recording && recTimer) { clearInterval(recTimer); recTimer = 0; }
@@ -1610,6 +1651,8 @@ function drawFiles() {
   savesV.textContent = scene ? `${project}${sep}${scene.base}` : project;
   savesSrc.textContent = mine ? "· changed by you" : "· from your agent";
   savesSrc.classList.toggle("mine", mine);
+  // A narrow window shows only the folder: its name for screen readers still says what it is.
+  $("#saves-btn").setAttribute("aria-label", `Saves to ${savesV.textContent} ${savesSrc.textContent}`);
   if (!filesPop.matches(":popover-open")) return;
   const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? `${markDir.name}${sep}${project}` : ""; // the picked folder holds the project folder
   fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(folderHere(scene), scene.base, next))}` : ""}`;
@@ -2101,19 +2144,75 @@ function askObsPassword() {
 }
 
 function setObsOn(on) {
-  obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "");
+  obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "", obsHere().url);
   markAll(); // the 0- marks catch up with stars given while the link was off
 }
 
-// The password stays on this device, as typed; an empty box forgets it.
-function setObsPassword(value) {
-  if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
+// The link starts over with the password and address now kept (one of them was just changed).
+function obsAfresh() {
   if (!obs.on) return;
   // A take OBS took and had not begun is given up as the link starts over: the person's own change, so read
   // out as called off, never as OBS's failure.
   const given = obs.take ? null : takeOf.get(obs.pending);
   if (given) given.stop = true;
-  obs.turn(true, value);
+  obs.turn(true, store.get(STORED.obsPassword) || "", obsHere().url);
+}
+
+// The password stays on this device, as typed; an empty box forgets it.
+function setObsPassword(value) {
+  if (value) store.set(STORED.obsPassword, value); else store.del(STORED.obsPassword);
+  obsAfresh();
+}
+
+// The OBS address stays on this device, as typed (TOOLS-541); an empty box goes back to this computer. One
+// the page cannot use is marked on the box and kept out, so the link goes on as it was.
+function setObsAddress(text) {
+  const typed = String(text).trim();
+  const bad = !obsAddress(typed);
+  // The reason shows under the box and is tied to it only while it applies (a hidden one would still be read).
+  if (bad) {
+    obsAddressBox.setAttribute("aria-invalid", "true");
+    obsAddressBox.setAttribute("aria-describedby", obsAddressHint.id);
+  } else {
+    obsAddressBox.removeAttribute("aria-invalid");
+    obsAddressBox.removeAttribute("aria-describedby");
+  }
+  obsAddressHint.hidden = !bad;
+  // Usually focus has left the box by now (Tab or a click away), so the status line reads the reason out.
+  if (bad) { setStatus("OBS address not used: type an address like 192.168.1.20:4455."); return; }
+  if (typed === (store.get(STORED.obsAddress) || "")) return;
+  if (typed) store.set(STORED.obsAddress, typed); else store.del(STORED.obsAddress);
+  watchObsAccess();
+  obsAfresh();
+  drawRecord(); // the words name the new address at once
+}
+
+// Chrome (142 and later) asks before a page reaches apps on this computer or the local network. Its answer
+// for OBS's address is watched, so a denial reads as the browser blocking OBS rather than OBS missing. Browsers
+// that do not know these permissions answer nothing, and the page says OBS was not found as before.
+let obsAccessAsk = 0;
+function watchObsAccess() {
+  const ask = ++obsAccessAsk;
+  const names = obsAccess(obsHere().host);
+  const states = {};
+  const settle = () => {
+    if (ask !== obsAccessAsk) return; // the address changed since
+    const now = Object.values(states).includes("denied") ? "denied" : "";
+    if (now === obsAccessNow) return;
+    obsAccessNow = now;
+    drawRecord();
+  };
+  if (obsAccessNow) { obsAccessNow = ""; drawRecord(); }
+  for (const name of names) {
+    let asked;
+    try { asked = navigator.permissions?.query({ name }); } catch { continue; }
+    asked?.then((status) => {
+      if (ask !== obsAccessAsk) return;
+      states[name] = status.state;
+      status.onchange = () => { states[name] = status.state; settle(); };
+      settle();
+    }, () => {});
+  }
 }
 
 function connected() { return helper.linked ? helperScreen : mainWin && !mainWin.closed; }
@@ -2125,38 +2224,65 @@ function setConnected(on) {
   drawScreen();
 }
 
-// The bar's Main screen button and its popover (TOOLS-499, Lex's v10): off, opening, or on; while the
-// pages open by themselves, a count on the button and each page's row says where it is. The popover's
-// button opens the main screen on the screen the browser names, or closes it. The helper cannot close
-// its window: there the button opens it again, and the pages that did not open get one more try.
+// The bar's Main screen button and its popover (TOOLS-499, Lex's v10; TOOLS-540): off, opening, or on,
+// and warn once a page did not open. The popover's line says how the pages go; only the pages that
+// failed are listed by themselves, with why, a Retry and the helper's link; the full list waits behind
+// Show pages. The popover's button opens the main screen on the screen the browser names, or closes it.
+// The helper cannot close its window: there the button opens it again, and the pages that did not open
+// get one more try.
 function drawScreen() {
   const on = Boolean(connected());
   const opening = !on && helperOpening;
+  const script = scripts.now;
   const pages = pagesHere().map((p) => ({ ...p, state: prepState(p) }));
   const of = pages.filter((p) => p.state !== "own");
   const open = of.filter((p) => p.state === "ready").length;
+  const fails = on ? of.filter((p) => p.state === "failed") : [];
   const running = on && Boolean(prepRun);
-  screenBtn.dataset.state = on ? "on" : opening ? "busy" : "off";
-  screenBadge.hidden = !running;
-  screenBadge.textContent = `${open}/${of.length}`;
-  screenBtn.setAttribute("aria-label", !on ? (opening ? "Main screen: opening" : "Main screen: off")
-    : running ? `Main screen: on, opening pages ${open} of ${of.length}`
-    : of.length && open === of.length ? "Main screen: on, all pages open" : "Main screen: on");
+  const n = (k) => `${k} ${k === 1 ? "page" : "pages"}`;
+  screenBtn.dataset.state = !on ? (opening ? "busy" : "off") : fails.length && !running ? "warn" : "on";
+  const label = !on ? (opening ? "Main screen: opening" : "Main screen: off")
+    : running ? `Main screen: on, opening ${n(prepRun.of)}`
+    : fails.length ? `Main screen: on, ${n(fails.length)} did not open`
+    : of.length && open === of.length ? "Main screen: on, all pages open" : "Main screen: on";
+  screenBtn.setAttribute("aria-label", label);
+  screenBtn.dataset.tip = label; // the tooltip says it too, not only the dot's colour
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
-  $("#screen-row").className = "row" + (on ? " ok" : opening ? " busy" : "");
-  $("#screen-s").textContent = on ? where : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
+  const says = running ? prepWords(prepRun.of, 0, true)
+    : fails.length ? `${n(fails.length)} did not open`
+    : of.length && open === of.length ? prepWords(of.length, 0, false) : where;
+  $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
+  $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
   connectBtn.textContent = on ? (helper.linked ? "Open again" : "Close") : where;
   connectBtn.className = on ? "btn screen" : "btn primary screen";
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
   const rows = pages.map((p) => {
-    const ok = on && p.state === "ready", busy = on && p.state === "opening";
-    const says = ok ? "Open" : busy ? "Opening…" : on ? "Waiting" : "Opens with the main screen";
-    return `<div class="row${ok ? " ok" : busy ? " busy" : ""}"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s"><span class="mono">${esc(p.where)}</span> · ${says}</span></span><span></span></div>`;
+    const ok = on && p.state === "ready", busy = on && p.state === "opening", bad = on && p.state === "failed";
+    const said = ok ? "Open" : busy ? "Opening…" : bad ? "Did not open" : on ? "Waiting" : "Opens with the main screen";
+    return `<div class="row${ok ? " ok" : busy ? " busy" : bad ? " warn" : ""}"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s"><span class="mono">${esc(p.where)}</span> · ${said}</span></span><span></span></div>`;
   }).join("");
   if (rows !== rowsDrawn) $("#page-rows").innerHTML = rowsDrawn = rows;
-  $("#page-group").hidden = !pages.length; // a script with no pages has no list to head
+  const failRows = fails.map((p) => `<div class="row warn"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s">${esc(script.prepWhy.get(p.url) || "The page did not open")}</span></span><span></span></div>`).join("");
+  if (failRows !== failsDrawn) $("#fail-rows").innerHTML = failsDrawn = failRows;
+  $("#page-fails").hidden = !fails.length || running;
+  // A script with no pages has no list to show; the list stays as it was folded or shown.
+  pagesToggle.hidden = !pages.length;
+  if (!pages.length) showPages(false);
+  // The helper's link once, only where the browser can take it: beside the failures when there are any,
+  // else at the foot of the popover.
+  const offer = !helper.linked && helperInstallable(navigator.userAgentData);
+  const failLink = offer && !$("#page-fails").hidden;
+  $("#fail-helper").hidden = !failLink;
+  $("#screen-helper").hidden = !offer || failLink;
 }
-let rowsDrawn = "";
+let rowsDrawn = "", failsDrawn = "";
+for (const id of ["#fail-helper", "#screen-helper"]) $(id).href = HELPER_ZIP; // the zip's address lives in src/helper.mjs only
+// Show pages, in the Main screen popover: the script's full list of pages, folded away by default.
+function showPages(on) {
+  $("#page-group").hidden = !on;
+  pagesToggle.setAttribute("aria-expanded", String(on));
+  pagesToggle.textContent = on ? "Hide pages" : "Show pages";
+}
 
 // The popover's Close: the main screen's window closes and nothing opens by itself until the next Open,
 // as before a first Open. Pages opened before stay opened (their sign-ins stay in the browser).
@@ -2320,7 +2446,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
   helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
     if (!scripts.current(script)) return;
     // The pre-open state of the page: a page whose tab could not be made or found failed (also when a
-    // newer page went meanwhile, as the run moves on every few seconds), and is ready once shown.
+    // newer page went meanwhile), and is ready once shown.
     const said = script.prepared.get(url);
     const now = !reply.ok && (said === "opening" || said === "ready") ? "failed" : reply.ok && said === "failed" ? "ready" : said;
     if (now !== said) { script.prepared.set(url, now); drawScreen(); }
@@ -2669,6 +2795,8 @@ function showLink(si, li, fromUser, opens = fromUser) {
     script.shownUrl = url;
     sent = { url, site: hostOf(s.links[li].url), at: Date.now() };
     skip = { url: "", site: "" };
+    // A page that did not pre-open has now shown at its line: it no longer counts as failed (as with the helper).
+    if (script.prepared.get(url) === "failed") { script.prepared.set(url, "ready"); script.prepWhy.delete(url); drawScreen(); }
   }
   script.missedKey = "";
   script.ownUrl = "";
@@ -2690,14 +2818,21 @@ function markShown() {
 }
 
 // Pages pre-open by themselves (TOOLS-491 step 5; Lex, 2026-12-03: the Before recording list moves to
-// the Producer). Connecting the main screen puts every page the script opens on it in turn, PREOPEN_MS
-// each, so logins, cookie banners and slow sites are seen to before the take, and a site that cuts the
-// main screen off shows itself now: it is remembered and opens in a window of its own from then on. A
-// site already known to need a window of its own is left for its line or its link button (a browser lets
-// a page open only one window per click). Afterwards the main screen goes back to the page at the
-// reading line, or to its own waiting page while none is above it yet, so no page shows early on a
-// screen that may be recorded. Nothing shows on screen: the status line reads the progress out.
-let prepRun = null; // { script, timer, done, of } while the pages open
+// the Producer; 2026-12-04, TOOLS-540: all at once, and say only what failed). Connecting the main screen
+// opens every page the script opens at the same time, so logins, cookie banners and slow sites are seen
+// to before the take. With the helper each page gets its tab in the main screen's window, one ask after
+// the other with no wait (the tabs stay and keep loading). Without it each page opens in a window of its
+// own, all at once, that closes again after prepWait (3 s for up to three pages); a browser lets a page
+// open only one window per click unless pop-ups are allowed for the site, so a window that does not open
+// counts as failed (Pop-ups blocked: allow pop-ups for this site). A page whose window cuts itself off
+// (Cross-Origin-Opener-Policy) counts as failed too (the Prompter can no longer close that window) and is
+// remembered as a site that opens in a window of its own from then on; a site already known for that is
+// left for its line or its link button. Afterwards the main screen goes back to the page at the reading
+// line, or to its own waiting page while none is above it yet, so no page shows early on a screen that
+// may be recorded.
+// The status line reads out how many open, then only what failed; the failures, with why and a Retry,
+// are in the Main screen popover.
+let prepRun = null; // { script, timer, of, wins } while the pages open
 // A newer script or the start screen ends a run; the main screen shows its own waiting page, as the
 // page before belongs to the script before (the new one's own page comes as usual).
 function dropPrep() {
@@ -2705,6 +2840,8 @@ function dropPrep() {
   prepRun = null;
   if (run) {
     clearTimeout(run.timer);
+    // The old script's page windows close too: they cover the main screen's area, which may be recorded.
+    for (const { win } of run.wins) try { win.close(); } catch { /* gone already */ }
     if (connected() && !placing) screenWaits();
   }
   drawScreen(); // the new script's pages
@@ -2712,7 +2849,9 @@ function dropPrep() {
 const pagesHere = () => pagesToOpen(scripts.now.sections, screenUrl);
 function prepState(page) {
   const said = scripts.now.prepared.get(page.url);
-  if (said === "ready") return said;
+  // A page whose window cut itself off in this run stays named as failed until the next run, which leaves
+  // its site for its own window.
+  if (said === "ready" || said === "failed") return said;
   if (!helper.linked && cutsLink(scripts.now.sections[page.s].links[page.l])) return "own"; // the helper's tabs cannot be cut off
   return said || "wait";
 }
@@ -2724,46 +2863,119 @@ const takeRuns = () => obs.on && Boolean(obs.recording || obs.starting || obs.pe
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
   // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
-  if (takeRuns()) { connect(); setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording."); return; }
+  if (takeRuns()) { connect(); notDuringTake(); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
-  // A page that didn’t open is not marked opened, so this run tries it once more (and only once).
-  for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
+  // A page that didn’t open is not marked opened, so this run tries it once more.
+  clearFailed();
   const of = pagesHere().filter((p) => prepState(p) === "wait").length;
   if (!of) { connect(); return; }
   // Running before Connect, so the new main screen does not load the reading line's page first.
-  prepRun = { script: scripts.now, timer: 0, done: 0, of };
-  connect(); // from this click; it waits for the window placement answer when it asks (stepPrep waits too)
+  prepRun = { script: scripts.now, timer: 0, of, wins: [] };
+  connect(); // from this click; it waits for the window placement answer when it asks (startPrep waits too)
   if (!connected() && !helperOpening) { prepRun = null; return; } // blocked: Connect says so; the helper's window opens a moment later
-  stepPrep();
+  startPrep();
 }
-// One page at a time: the one before had its time, so it is ready, and the next one not open yet goes.
-function stepPrep() {
+function clearFailed() {
+  for (const [url, st] of scripts.now.prepared) if (st === "failed") scripts.now.prepared.delete(url);
+  scripts.now.prepWhy.clear();
+}
+// A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
+const notDuringTake = () => setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording.");
+// The popover's Retry: the pages that failed open again, on the main screen that is open now. The list of
+// failures hides while they open, so the keys move to the main screen's status words first (the main
+// button would close the main screen at a second Enter). A page whose window cut itself off is not tried
+// again: it opens in a window of its own at its line, and the status line says so.
+function retryPages() {
+  if (prepRun || !connected()) return;
+  if (takeRuns()) { notDuringTake(); return; }
+  if ($("#page-fails").contains(document.activeElement)) $("#screen-s").focus();
+  clearFailed();
+  const of = pagesHere().filter((p) => prepState(p) === "wait").length;
+  if (!of) { drawScreen(); setStatus("Those pages open in a window of their own at their line."); return; }
+  prepRun = { script: scripts.now, timer: 0, of, wins: [] };
+  startPrep();
+}
+// Every page still to open goes at once, once the main screen is ready for it.
+function startPrep() {
   const run = prepRun;
   if (!run) return;
   if (!scripts.current(run.script)) { prepRun = null; drawScreen(); return; }
-  if (helperOpening) { run.timer = setTimeout(stepPrep, 250); return; } // the helper's window opens a moment later
-  if (!connected()) { endPrep(); return; } // closed or cut off (also during the placement wait): what is left stays not open
-  if (placing) { run.timer = setTimeout(stepPrep, 250); return; } // the first Connect still waits to move its window
-  if (spotAsking) { run.timer = setTimeout(stepPrep, 250); return; } // the site question is up on the main screen
+  if (helperOpening) { run.timer = setTimeout(startPrep, 250); return; } // the helper's window opens a moment later
+  if (!connected()) { endPrep(); return; } // closed or cut off (also during the placement wait): the pages stay not open
+  if (placing || spotAsking) { run.timer = setTimeout(startPrep, 250); return; } // the window still waits to move, or the site question is up
   const script = run.script;
-  for (const [url, st] of script.prepared) if (st === "opening") script.prepared.set(url, "ready");
-  const page = pagesHere().find((p) => prepState(p) === "wait");
-  if (!page) { endPrep(); setStatus("All pages opened."); return; }
-  script.prepared.set(page.url, "opening");
-  showLink(page.s, page.l, true, false);
-  run.done++;
-  setStatus(`Opening pages · ${run.done} of ${run.of}: ${page.label}`);
+  const pages = pagesHere().filter((p) => prepState(p) === "wait");
+  if (!pages.length) { endPrep(); return; }
+  run.of = pages.length;
+  for (const p of pages) script.prepared.set(p.url, "opening");
+  setStatus(prepWords(run.of, 0, true));
   drawScreen();
-  run.timer = setTimeout(stepPrep, PREOPEN_MS);
+  if (helper.linked) prepByHelper(run, pages);
+  else prepByWindows(run, pages);
 }
-// The run ends (all opened, stopped, the list closed, or the main screen gone): a page still loading is
-// not ready (a site that cut the main screen off is remembered and now needs a window of its own), and
-// the main screen goes back to where the reading is.
+// With the helper: each page's tab, one ask after the other (they share the main screen's list of tabs).
+async function prepByHelper(run, pages) {
+  const script = run.script;
+  helperSeq++; // a page sent before the run no longer counts as on the main screen
+  for (const p of pages) {
+    const reply = await helper.ask(HELPER_ASKS.show, { url: p.url, area: screenArea(), click: false });
+    if (prepRun !== run) return; // stopped meanwhile (a take began, the main screen closed, another script)
+    if (reply.ok) script.prepared.set(p.url, "ready");
+    else failPage(script, p.url, reply.error === "no answer" || reply.error === "helper not answering" ? "The helper did not answer" : reply.error === "no main screen" ? "The main screen closed" : "The page did not open");
+    drawScreen();
+  }
+  script.shownUrl = ""; // the main screen shows the last of them: the reading line's page is sent again
+  finishPrep(run);
+}
+// Without the helper: a window of its own for each page, all at once, closed again after prepWait (a few
+// seconds, a little longer when many load together).
+function prepByWindows(run, pages) {
+  const script = run.script;
+  pages.forEach((p, i) => {
+    let win = null;
+    try { win = window.open(p.url, `${WINDOW_NAME}-page-${i}`, mainScreenFeatures(screenArea())); } catch { /* blocked */ }
+    if (win) run.wins.push({ win, page: p });
+    else failPage(script, p.url, "Pop-ups blocked: allow pop-ups for this site");
+  });
+  try { window.focus(); } catch { /* the keys stay where they are */ }
+  drawScreen();
+  if (!run.wins.length) { finishPrep(run); return; }
+  run.timer = setTimeout(() => {
+    for (const { win, page } of run.wins) {
+      // A window that reads as closed before its time cut itself off from the Prompter: its site would
+      // cut the main screen off too, so it opens in a window of its own from then on. The Prompter can
+      // no longer close that window either, so it is named as failed with what to do. A window closed by
+      // hand reads the same, so the words fit both.
+      if (win.closed) {
+        const host = hostOf(page.url);
+        const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
+        if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+        failPage(script, page.url, "Its window closed or cut itself off: close it by hand if it is still open");
+      } else script.prepared.set(page.url, "ready");
+    }
+    finishPrep(run);
+  }, prepWait(run.wins.length));
+}
+function failPage(script, url, why) {
+  script.prepared.set(url, "failed");
+  script.prepWhy.set(url, why);
+}
+// All pages had their go: one line says how it went.
+function finishPrep(run) {
+  if (prepRun !== run) return;
+  // Counted after the main screen goes back: the reading line's page then shows, and no longer counts as failed.
+  endPrep();
+  const failed = pagesHere().filter((p) => prepState(p) === "failed").length;
+  setStatus(`${prepWords(run.of, failed, false)}.`);
+}
+// The run ends (all had their go, stopped, or the main screen gone): a page still loading is not ready,
+// the pages' own windows close, and the main screen goes back to where the reading is.
 function endPrep(back = true) {
   const run = prepRun;
   if (!run) return;
   clearTimeout(run.timer);
   prepRun = null;
+  for (const { win } of run.wins) try { win.close(); } catch { /* gone already */ }
   const script = run.script;
   for (const [url, st] of script.prepared) if (st === "opening") script.prepared.delete(url);
   drawScreen();
@@ -2871,7 +3083,8 @@ function placeNext() {
     const note = noteBox();
     const pillAbove = !askPill.hidden && askPill.dataset.place === "above";
     const limit = Math.min(reading.y, pillAbove ? askPill.getBoundingClientRect().top : Infinity, note && !note.low ? note.top : Infinity);
-    const below = reading.y + parseFloat(getComputedStyle(main).lineHeight);
+    // Low, it also starts under the record light or Saves to (a phone with OBS off lets the line sit under Saves to).
+    const below = Math.max(reading.y + parseFloat(getComputedStyle(main).lineHeight), recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 0);
     const shown = [...nextList.children].filter((li) => getComputedStyle(li).display !== "none");
     const over = (low) => {
       nextUp.toggleAttribute("data-low", low);
@@ -3522,9 +3735,18 @@ function showCueMenu() {
   const pick = pasteDialog.querySelector(".cue-pick");
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
+  // CamFrame's switch is under Saves to: by the record light with OBS on; with OBS off, under OBS's dot, where on a
+  // computer Saves to shows only once the dot is pointed at or tabbed to, and on a touch screen always. A phone or a
+  // narrow window (640px and less, as the page's style has it) shows only its folder, not the words "Saves to" (TOOLS-541).
+  const dot = noHover.matches
+    ? "tap the folder line under the dot at the top"
+    : `point at the dot at the top (or tab to it) and open ${matchMedia("(max-width: 640px)").matches ? "the folder line" : "Saves to"} under it`;
   off.textContent = camframe.on
-    ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on."
-    : "Camera cues show here when CamFrame is connected: turn on CamFrame by the record light, and open CamFrame with its Prompter link on.";
+    ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
+      (obs.on ? "" : ` To turn CamFrame off, ${dot}.`)
+    : obs.on
+      ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
+      : `Camera cues show here when CamFrame is connected: ${dot}, turn on CamFrame there, and open CamFrame with its Prompter link on.`;
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {
@@ -3684,6 +3906,7 @@ document.addEventListener("mousemove", (e) => {
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
 window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
+noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); placePill(); }); // a touch screen shows Saves to at the top, and may give it room
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll
 // that is not heading where the voice's own move is going (a scrollbar the page hears no press on, as
@@ -3801,6 +4024,7 @@ markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : m
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
+obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
 // A tap on the closed strip only opens the rail (the scene that appears under the finger is not pressed);
 // the rail itself keeps focus, so it stays open until the next tap picks a scene or a take, or a tap elsewhere.
 let railOpening = false;
@@ -3841,12 +4065,13 @@ scenesPage.addEventListener("close", () => {
 });
 // A held Enter on the light presses it once, as a held R does (the browser repeats a held key's click).
 recLight.addEventListener("keydown", (e) => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); });
-obsPop.addEventListener("toggle", (e) => {
+// OBS's folder may have changed in OBS meanwhile; CamFrame's switch sits in the files popover, so opening it checks CamFrame again.
+obsPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.state === "on") askObsDir(); });
+filesPop.addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
-  if (obs.state === "on") askObsDir(); // OBS's folder may have changed in OBS meanwhile
+  if (obs.state === "on") askObsDir();
 });
-filesPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.state === "on") askObsDir(); });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
 main.addEventListener("click", (e) => {
@@ -3859,7 +4084,7 @@ main.addEventListener("click", (e) => {
   }
   showLink(Number(b.dataset.s), Number(b.dataset.l), true);
 });
-const KEEP_OPEN = new Set(["mcp", "connect", "copy-link"]);
+const KEEP_OPEN = new Set(["mcp", "connect", "copy-link", "retry-pages", "toggle-pages"]);
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
   const action = button?.dataset.action;
@@ -3877,6 +4102,8 @@ document.addEventListener("click", (e) => {
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
   else if (action === "connect") { if (button === connectBtn && connected() && !helper.linked) closeScreen(); else connectAndPreopen(); }
+  else if (action === "retry-pages") retryPages();
+  else if (action === "toggle-pages") showPages(pagesToggle.getAttribute("aria-expanded") !== "true");
   else if (action === "hint-ok") hideHint();
   else if (action === "ask-use") askUse();
   else if (action === "ask-skip") askSkip();
@@ -3957,6 +4184,8 @@ setLayout(prefs.read("layout"), false);
 setTextOnly(prefs.read("textOnly"), false);
 camframe.turn(prefs.read("camframe"));
 obsPassword.value = store.get(STORED.obsPassword) || "";
+obsAddressBox.value = store.get(STORED.obsAddress) || "";
+watchObsAccess();
 setObsOn(prefs.read("obs"));
 markStart();
 route();

@@ -44,8 +44,10 @@ export async function run({ browser, base, mode, out }) {
   const watch = (page) => {
     page.on("pageerror", (e) => errors.push(`record-light pageerror: ${e.message}`));
     page.on("console", (m) => {
-      // OBS closed or quit: the browser logs the refused connection, as expected while "not found".
-      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:4455|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
+      // OBS closed or quit: the browser logs the refused connection, as expected while "not found"
+      // (on OBS's own port or, for the address box, on another one on this computer). The same for CamFrame's
+      // address where a test turns CamFrame on and no CamFrame runs.
+      if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:\d+|127\.0\.0\.1:47833|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
     });
   };
   const open = async (page, script = SCRIPT) => {
@@ -55,7 +57,7 @@ export async function run({ browser, base, mode, out }) {
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".section").first().waitFor();
   };
-  // OBS's switch, its password box and CamFrame's switch sit in the OBS popover, opened from the dot beside the record light (TOOLS-499).
+  // OBS's switch, its address and password boxes sit in the OBS popover, opened from the dot beside the record light (TOOLS-499, TOOLS-541).
   const obsPop = async (page) => {
     if (!(await page.locator("#obs-pop:popover-open").count())) await page.locator(".obs-dot").click();
     await page.locator("#obs-pop:popover-open").waitFor();
@@ -136,10 +138,16 @@ export async function run({ browser, base, mode, out }) {
     const obsBtn = page.locator("#obs-pop .obs");
     assert.equal(await obsBtn.getAttribute("aria-pressed"), "false");
     assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), false, "no password box while the link is off");
+    assert.equal(await page.locator("#obs-pop .obs-addr").isVisible(), false, "no address box while the link is off");
+    assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover: it is in the folder settings (TOOLS-541)");
+    assert.equal(await page.locator("#obs-pop").getAttribute("aria-label"), "OBS");
     await obsBtn.click();
     await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on");
     assert.equal(await obsBtn.getAttribute("aria-label"), "OBS link: connected");
     assert.equal(await page.locator("#obs-pop .obs-pass").isVisible(), true);
+    assert.equal(await page.locator("#obs-pop .obs-addr").isVisible(), true, "the address box shows with the link on");
+    assert.equal(await page.locator("#obs-address").inputValue(), "", "empty: OBS on this computer, as before");
+    assert.equal(await page.locator("#obs-address").getAttribute("placeholder"), "127.0.0.1:4455");
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".obs-password"), "::placeholder").color), await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--muted)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }), "the password hint is the muted text colour (AA on its box)");
     await shot(page, "record-obs-pop-desktop", await page.locator("#obs-pop").boundingBox());
     await closePops(page);
@@ -994,6 +1002,8 @@ export async function run({ browser, base, mode, out }) {
     await s.locator("#obs-pop .obs").click(); // OBS off
     await until(s, () => document.querySelector(".rec").hasAttribute("data-off")); // only the OBS dot is left
     at = await where();
+    // A touch screen shows Saves to under OBS's dot with OBS off, but it takes room only while CamFrame is on
+    // (TOOLS-541), so the line goes back to where it was put.
     assert.equal(at.line, Math.round(390 * 0.08), `with OBS off the line goes back to where it was put: ${JSON.stringify(at)}`);
   } finally {
     await low.close();
@@ -1277,6 +1287,35 @@ export async function run({ browser, base, mode, out }) {
       }
     }
     ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
+
+    // With OBS off, a phone shows Saves to under OBS's dot all the time (TOOLS-541), and it takes room while
+    // CamFrame is on: the long cue's box starts below it then, so Saves to (and CamFrame's switch in it) is never under the box.
+    const off = await browser.newContext(SIDEWAYS);
+    await off.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
+    const q = await off.newPage();
+    watch(q);
+    try {
+      await open(q);
+      const agent = await linkAgent(q);
+      await toSection(q, 1);
+      assert.equal(await q.locator(".rec").getAttribute("data-off"), "", "OBS is off");
+      await agent("tools/call", { name: "push_suggestions", arguments: { items: [{ kind: "question", text: LONG }] } });
+      const at = await q.locator(".ask-pill").boundingBox();
+      await q.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+      await q.locator(".ask-box").waitFor();
+      const meet = await q.evaluate(() => {
+        const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const saves = r("#saves-btn"), box = r(".ask-box"), use = r(".ask-foot .btn:last-child"), dock = r(".dock");
+        const look = getComputedStyle(document.querySelector("#saves-btn"));
+        return { saves: saves.bottom, savesShown: saves.height > 0 && look.visibility === "visible" && look.opacity === "1", box: box.top, inView: box.bottom <= innerHeight && use.bottom <= box.bottom, clearOfDock: box.bottom <= dock.top };
+      });
+      assert.ok(meet.savesShown && meet.box >= meet.saves, `OBS off, CamFrame on, phone sideways: the cue's box starts below Saves to: ${JSON.stringify(meet)}`);
+      assert.ok(meet.inView && meet.clearOfDock, `OBS off, phone sideways: the box, with Skip and Use, stays on the screen above the control bar: ${JSON.stringify(meet)}`);
+      await shot(q, "record-light-long-cue-sideways-obs-off");
+    } finally {
+      await off.close();
+    }
+    ok("with OBS off and CamFrame on, on a phone held sideways, the longest cue's box starts below Saves to, which shows under OBS's dot, and Skip and Use stay in view above the control bar");
   }
 
   // A password typed again while OBS has taken a take's start and not begun it: the take is given up and read
@@ -1340,7 +1379,7 @@ export async function run({ browser, base, mode, out }) {
     });
     await connectNow();
     await pp.waitForTimeout(3600);
-    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "no page pre-opens while OBS records");
+    assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b") || window.__screen.pages.length > 0)), "no page pre-opens while OBS records, on the main screen or in a window of its own");
     assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
@@ -1349,11 +1388,54 @@ export async function run({ browser, base, mode, out }) {
     await toSection(pp, 2);
     await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
     await connectNow();
-    await until(pp, () => window.__screen.visits.includes("https://example.com/a"));
+    // Every page opens at once in a window of its own (TOOLS-540): a take started while they are open
+    // closes them at once, before the recording shows them.
+    await until(pp, () => window.__screen.openPages.includes("https://example.com/a"));
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await until(pp, () => window.__screen.openPages.length === 0);
     await pp.waitForTimeout(3600);
     assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b"))), "a take started while the pages open stops the run");
+    assert.equal(await pp.evaluate(() => window.__screen.openPages.length), 0, "the pages' own windows closed when the take started");
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
+    // Back to the start screen (as another script does) while the pages' windows are open: they close at
+    // once, well before the run's own wait (3 s) would close them, so the old script's pages never stay on
+    // the main screen's area.
+    await pp.reload();
+    await open(pp, linked);
+    await connectNow();
+    await until(pp, () => window.__screen.openPages.length > 0);
+    await pp.evaluate(() => document.querySelector('#open-menu [data-action="start"]').click());
+    await until(pp, () => window.__screen.openPages.length === 0, undefined, 1500);
+    await pp.locator('.empty [data-action="paste"]').waitFor();
+    // Retry during a take opens nothing either, and says why: the pages failed before the take (their
+    // windows refused), then a take started.
+    await pp.reload();
+    await open(pp, linked);
+    await toSection(pp, 2);
+    await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
+    await pp.evaluate(() => {
+      const real = window.open;
+      window.__refuse = true;
+      window.open = (url, name, ...rest) => (window.__refuse && name?.startsWith("prompter-main-screen-page") ? null : real(url, name, ...rest));
+    });
+    await connectNow();
+    await until(pp, () => document.querySelector("#screen-btn").dataset.state === "warn");
+    await pp.keyboard.press("r");
+    await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
+    await pp.evaluate(() => {
+      window.__refuse = false;
+      const status = document.querySelector(".status");
+      window.__said = [];
+      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+    });
+    await pp.mouse.move(DESKTOP.viewport.width / 2, DESKTOP.viewport.height - 20);
+    await pp.locator("#screen-btn").click();
+    await pp.locator('#page-fails [data-action="retry-pages"]').click();
+    await pp.waitForFunction(() => window.__said.includes("Pages not opened while recording."), null, { timeout: 3000 });
+    assert.equal(await pp.evaluate(() => window.__screen.pages.length), 0, "Retry during a take opens no page window");
+    await closePops(pp);
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
     // OBS has taken a take's start and not begun it yet: Connect in that gap only connects too, as the
@@ -1382,7 +1464,7 @@ export async function run({ browser, base, mode, out }) {
     await prep.close();
     await obs.stop();
   }
-  ok("pages never pre-open while OBS records: Connect during a take only connects (the status line says so), a take started while the pages open stops the run, and none pre-open while OBS has taken a take's start and not begun it");
+  ok("pages never pre-open while OBS records: Connect during a take only connects (the status line says so), a take started while the pages open stops the run, Retry during a take opens nothing and says why, and none pre-open while OBS has taken a take's start and not begun it");
   }
 
   // Two tabs of this browser (one device, one take book) on the same scene both show take 1. The first
@@ -1688,6 +1770,151 @@ export async function run({ browser, base, mode, out }) {
     await obs.stop();
   }
   ok("the Scenes page fits a phone (no sideways scroll, a long name cut, a scene with no number shown whole), its rows, Close and All scenes are 44px targets, and a tap on a row goes there");
+
+  // OBS on another computer or port (TOOLS-541): the address typed by the OBS dot is kept on this device and
+  // the link connects there afresh; an address that does not read is kept in the box, marked, and not used;
+  // an address where nothing answers says so, with the address; the browser's refusal says so too.
+  {
+    const elsewhere = await startObsStandin({ port: 0 });
+    const gone = await startObsStandin({ port: 0 });
+    const free = gone.port;
+    await gone.stop(); // nothing answers on this port any more
+    const ctx = await browser.newContext(DESKTOP);
+    await ctx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
+    const page = await ctx.newPage();
+    watch(page);
+    const status = () => page.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent);
+    try {
+      // With OBS on, the paste window's camera cue line leads to CamFrame's switch under Saves to.
+      await page.goto(base);
+      await page.locator('.empty [data-action="paste"]').click();
+      await page.locator(".paste-dialog[open]").waitFor();
+      assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on.", "OBS on: the way to CamFrame's switch starts at Saves to");
+      await page.keyboard.press("Escape");
+      await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+      await open(page);
+      await page.locator(".rec-light").hover();
+      await page.locator("#saves-btn").waitFor({ state: "visible" }); // the Saves to line it names shows by the record light
+      await page.mouse.move(700, 300);
+      await obsPop(page);
+      assert.equal(await page.locator(".obs-addr").isHidden(), false, "the address box shows while OBS is on");
+      await page.locator("#obs-address").fill(`127.0.0.1:${elsewhere.port}`);
+      await page.keyboard.press("Tab");
+      await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on", undefined, 10_000);
+      await obsUntil(() => elsewhere.clients() === 1, "the page reaches OBS at the address typed");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "the address is kept on this device");
+      assert.equal(await status(), "Connected");
+
+      // Focus has left the box by the time it is turned down, so the status line reads the reason out, once.
+      await page.evaluate(() => {
+        window.said = [];
+        const el = document.querySelector(".status");
+        new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+      await page.locator("#obs-address").fill("not an address:");
+      await page.keyboard.press("Tab");
+      await until(page, () => window.said.includes("OBS address not used: type an address like 192.168.1.20:4455."));
+      await page.waitForTimeout(300); // fixed wait on purpose: a second read-out would show nothing to wait for, so give it time to come
+      assert.equal(await page.evaluate(() => window.said.filter((t) => t.startsWith("OBS address not used")).length), 1, "read out once");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), "true", "an address that does not read is marked");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "and not used");
+      assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-state"), "on", "the link stays where it was");
+      // Why, in words under the box (not only in a hint on hover), tied to the box for screen readers; marked by a
+      // tinted fill, never a ring.
+      const hint = page.locator("#obs-address-hint");
+      assert.equal(await hint.isVisible(), true, "the reason shows under the box");
+      assert.equal(await hint.textContent(), "Not used: type an address like 192.168.1.20:4455");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-describedby"), "obs-address-hint", "the box points to it");
+      const look = await page.locator("#obs-address").evaluate((el) => {
+        const s = getComputedStyle(el);
+        const plain = document.createElement("input");
+        el.after(plain);
+        const base = getComputedStyle(plain).backgroundColor;
+        plain.remove();
+        return { ring: s.boxShadow, fill: s.backgroundColor, base };
+      });
+      assert.equal(look.ring, "none", "no ring around a bad address");
+      assert.notEqual(look.fill, look.base, "a tinted fill marks it instead");
+      await shot(page, "record-obs-address-invalid");
+
+      await page.locator("#obs-address").fill(`127.0.0.1:${free}`);
+      await page.keyboard.press("Tab");
+      assert.equal(await page.locator("#obs-address").getAttribute("aria-invalid"), null, "a good address clears the mark");
+      assert.equal(await page.locator("#obs-address-hint").isVisible(), false, "and its reason");
+      await obsUntil(() => elsewhere.clients() === 0, "the old connection is let go");
+      await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      assert.equal(await status(), `Not found at 127.0.0.1:${free}`, "not found, with the address");
+      assert.ok((await page.locator(".rec-light").getAttribute("title")).includes(`127.0.0.1:${free}`), "the light's hint names the address");
+      await shot(page, "record-obs-address-not-found");
+
+      await page.locator("#obs-address").fill("");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), null, "an empty box is this computer again");
+      assert.equal(await page.locator("#obs-address").getAttribute("placeholder"), "127.0.0.1:4455");
+
+      // CamFrame's switch is in the files popover now, under Saves to (Lex: OBS's popover is for recording).
+      await closePops(page);
+      assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
+      await page.locator(".saves").click();
+      await page.locator("#files-pop:popover-open .camframe").waitFor();
+      assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false");
+    } finally {
+      await ctx.close();
+      await elsewhere.stop();
+    }
+
+    // The browser refused this page's local network access: the link says so in place of "not found".
+    const denied = await browser.newContext(DESKTOP);
+    await denied.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+      navigator.permissions.query = async () => ({ state: "denied", onchange: null });
+    }, free);
+    const dp = await denied.newPage();
+    watch(dp);
+    try {
+      await open(dp);
+      await until(dp, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      await obsPop(dp);
+      assert.equal(await dp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+      assert.equal(await dp.locator("#obs-address").inputValue(), `127.0.0.1:${free}`, "the kept address is shown in the box");
+      await closePops(dp);
+      assert.ok((await dp.locator(".rec-light").getAttribute("title")).startsWith("Browser blocked OBS"), "the light says the browser blocked it");
+    } finally {
+      await denied.close();
+    }
+
+    // The browser's answer changes while the page is open (asked, then said no): not found turns into blocked,
+    // and that is read out once.
+    const later = await browser.newContext(DESKTOP);
+    await later.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+      window.access = [];
+      navigator.permissions.query = async () => { const status = { state: "prompt", onchange: null }; window.access.push(status); return status; };
+      window.said = [];
+      addEventListener("DOMContentLoaded", () => {
+        const el = document.querySelector(".status");
+        new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+      });
+    }, free);
+    const lp = await later.newPage();
+    watch(lp);
+    try {
+      await open(lp);
+      await until(lp, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
+      await until(lp, () => window.said.includes("OBS link: OBS not found."));
+      await lp.evaluate(() => { for (const status of window.access) { status.state = "denied"; status.onchange?.(); } });
+      await until(lp, () => window.said.includes("OBS link: the browser blocked it."));
+      await lp.waitForTimeout(300); // fixed wait on purpose: a second read-out would show nothing to wait for, so give it time to come
+      assert.equal(await lp.evaluate(() => window.said.filter((t) => t === "OBS link: the browser blocked it.").length), 1, "read out once");
+      await obsPop(lp);
+      assert.equal(await lp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+    } finally {
+      await later.close();
+    }
+  }
+  ok("OBS on another address: the address typed by the OBS dot is kept on this device and the link connects there afresh; a bad address is marked and not used; nothing at the address says Not found at that address; an empty box is this computer again; a browser refusal says Blocked by the browser; CamFrame's switch is under Saves to");
 
   assert.deepEqual(errors, [], errors.join("\n"));
   ok("no page or console errors");

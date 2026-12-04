@@ -30,7 +30,8 @@ import { voiceStart } from "./follow.mjs";
  *   them reached the reading line) and `missedKey` (the page that belongs on the main screen now but could
  *   not go there: no main screen, cut off, or held back; "" when none);
  * - `prepared`: the pre-open run's word on each page it opened (by the address the main screen loads):
- *   "opening" while it loads there, "ready" once it had its time, "failed" when its tab could not be made;
+ *   "opening" while it loads, "ready" once it had its time, "failed" when it could not open; `prepWhy`
+ *   holds a failed page's reason in plain words ("Pop-ups blocked: allow pop-ups for this site", "The helper did not answer", ...);
  * - `pushOwed`: opened from the start screen, its link is still owed a new history entry (so Back returns
  *   there); a script opened before that link lands takes the entry over;
  * - `spots` (the spotlights by data-spot: { start, end, words }, the spoken lines, by data-k, they stay on
@@ -61,6 +62,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "" 
     passed: 0,
     missedKey: "",
     prepared: new Map(),
+    prepWhy: new Map(),
     pushOwed: false,
     spots: [],
     spotOn: -1,

@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT, makeLink, parse } from "../../src/core.mjs";
+import { startObsStandin } from "../obs-standin.mjs";
 
 const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
@@ -75,18 +76,41 @@ export const SPEECH_STUB = () => {
   delete window.webkitSpeechRecognition;
 };
 // Replaces window.open with a fake main-screen window that records every
-// address it is sent to: window.__screen.visits.
+// address it is sent to: window.__screen.visits. A page that opens in a
+// window of its own while the main screen opens (a name starting
+// "prompter-main-screen-page") gets a fake of its own:
+// window.__screen.pages lists their addresses, window.__screen.openPages
+// the ones not closed yet.
 export const SCREEN_STUB = () => {
   const visits = [];
-  let href = "about:blank";
-  const fake = {
-    closed: false,
-    document: { title: "", body: { style: {}, textContent: "" } },
-    location: { get href() { return href; }, set href(url) { href = url; visits.push(url); } },
-    close() { this.closed = true; },
+  const others = [];
+  const makeFake = (onVisit) => {
+    let href = "about:blank";
+    return {
+      closed: false,
+      document: { title: "", body: { style: {}, textContent: "" } },
+      location: { get href() { return href; }, set href(url) { href = url; onVisit(url); } },
+      close() { this.closed = true; },
+      focus() {},
+    };
   };
-  window.__screen = { visits, get closed() { return fake.closed; } };
-  window.open = (url) => { if (url) fake.location.href = url; return fake; };
+  const fake = makeFake((url) => visits.push(url));
+  window.__screen = {
+    visits,
+    get closed() { return fake.closed; },
+    get pages() { return others.map((w) => w.location.href); },
+    get openPages() { return others.filter((w) => !w.closed).map((w) => w.location.href); },
+  };
+  window.open = (url, name) => {
+    if (name?.startsWith("prompter-main-screen-page")) {
+      const own = makeFake(() => {});
+      if (url) own.location.href = url;
+      others.push(own);
+      return own;
+    }
+    if (url) fake.location.href = url;
+    return fake;
+  };
 };
 
 // A script with a top link and an inline link mid-section, then a section
@@ -379,13 +403,15 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(sw <= iw + 1, `${label}: page is ${sw}px wide in a ${iw}px viewport`);
   };
   // Each control has its own home in the v10 bar (TOOLS-499): Follow my voice is a bar button, the main
-  // screen's switch sits in its popover, OBS and CamFrame in the popover by the record light, the
-  // reading look (sliders, width steps, layout, Show) in Look's. openPop opens one; viaPop presses a
-  // control there, then closes the popover as a click outside would.
-  const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#obs-pop" };
+  // screen's switch sits in its popover, OBS's in the popover by the record light, CamFrame's in the files
+  // popover under Saves to (TOOLS-541; by the record light with OBS on, under OBS's dot with OBS off), the reading look (sliders, width steps,
+  // layout, Show) in Look's. openPop opens one; viaPop presses a control there, then closes the popover
+  // as a click outside would.
+  const POP_OF = { ".screen": "#screen-pop", ".obs": "#obs-pop", ".camframe": "#files-pop" };
   const openPop = async (page, pop) => {
     if (await page.locator(`${pop}:popover-open`).count()) return;
     if (pop === "#obs-pop") await page.locator(".rec-row .obs-dot").click();
+    else if (pop === "#files-pop") { await page.locator(".rec-light").hover(); await page.locator("#saves-btn").click(); }
     else await (await dock(page, pop === "#screen-pop" ? "#screen-btn" : "#look-btn")).click();
     await page.locator(`${pop}:popover-open`).waitFor();
   };
@@ -399,11 +425,12 @@ export async function run({ browser, base, mode, dist, out }) {
   // While the main screen is open its own button closes it (v10), so a Connect pressed again while it
   // is open comes from the note above the bar ("Connect main screen").
   const connectAgain = (page) => page.locator('.screen-hint [data-action="connect"]').dispatchEvent("click");
-  // Connect main screen pre-opens every page of the script, one at a time (PREOPEN_MS each); a check
-  // about what the reading line sends waits that run out first. With the fake main screen
-  // (SCREEN_STUB) its visits start empty again, so they hold only what the reading line sends.
-  // (Before the run starts, the first Connect may still wait for the browser's window placement answer.)
-  const preopenEnd = (page) => page.waitForFunction(() => document.querySelector(".status").textContent === "All pages opened.", null, { timeout: 60000 });
+  // Connect main screen opens every page of the script by itself, all at once in windows of their own
+  // (closed again after PREOPEN_MS); a check about what the reading line sends waits that run out
+  // first. With the fake main screen (SCREEN_STUB) its visits start empty again, so they hold only
+  // what the reading line sends. (Before the run starts, the first Connect may still wait for the
+  // browser's window placement answer.)
+  const preopenEnd = (page) => page.waitForFunction(() => /^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(document.querySelector(".status").textContent), null, { timeout: 60000 });
   const connectQuiet = async (page) => {
     await viaPop(page, ".screen");
     await preopenEnd(page);
@@ -1206,11 +1233,38 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(page, "#screen-btn")).click();
   await popAbove(page, "#screen-pop", "#screen-btn", "desktop main screen");
   assert.deepEqual([await page.locator("#screen-s").textContent(), await page.locator("#screen-toggle").textContent()], ["Not open", "Open"], "no second screen known yet: a plain Open");
+  // TOOLS-540: the list of pages waits behind Show pages; the old note is a short link to install the helper.
+  assert.ok(await page.locator("#page-group").isHidden(), "the list of pages is not shown by itself");
+  const showPages = page.locator('#screen-pop [data-action="toggle-pages"]');
+  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Show pages", "false"]);
+  await showPages.click();
+  assert.ok(await page.locator("#screen-pop").isVisible(), "Show pages keeps the popover open");
+  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Hide pages", "true"]);
   assert.equal(await page.locator("#screen-pop h4").textContent(), "Pages for this script");
   assert.ok(await page.locator("#page-rows .row").count() >= 1, "the script's pages are listed");
   assert.match(await page.locator("#page-rows .row .s").first().textContent(), /Opens with the main screen$/);
-  assert.equal(await page.locator("#screen-pop .note").textContent(), "Helper and pop-up permission are set up in the Producer.");
+  assert.equal(await page.locator("#screen-pop .note").count(), 0, "the old note about the Producer is gone");
+  const helperLink = page.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible');
+  assert.equal(await helperLink.count(), 1, "one short link to the helper");
+  assert.equal((await helperLink.textContent()).trim(), "Install the helper");
+  assert.ok(await helperLink.isVisible(), "the helper link shows while the helper is not installed");
+  assert.equal(await page.locator("#page-fails").isHidden(), true, "nothing failed: no failure block");
+  await showPages.click();
+  assert.ok(await page.locator("#page-group").isHidden(), "Hide pages folds the list away again");
   await page.keyboard.press("Escape");
+  // A browser that cannot take the helper (Firefox, Safari, a phone: no Chromium userAgentData) gets no link.
+  {
+    const noHelperCtx = await browser.newContext(DESKTOP);
+    await noHelperCtx.addInitScript(NO_SPEECH);
+    await noHelperCtx.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined, configurable: true }));
+    const NH = await noHelperCtx.newPage();
+    await NH.goto(page.url());
+    await NH.locator(".section").first().waitFor();
+    await (await dock(NH, "#screen-btn")).click();
+    await NH.locator("#screen-pop").waitFor();
+    assert.equal(await NH.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link where the helper cannot be installed");
+    await noHelperCtx.close();
+  }
   // Width handles beside the column: dragging one out widens the text, the arrow keys step it.
   const edgeAt = async (id) => page.locator(id).boundingBox();
   // The text's own edges: the column without its padding.
@@ -1248,16 +1302,253 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(page, "#look-btn")).click();
   await page.locator('#look-pop [data-width-step="medium"]').click();
   await page.keyboard.press("Escape");
-  // OBS off: only a small dot shows where the record button sits (the takes folder line and its
-  // popover come with OBS: best-mark.mjs); the dot opens the OBS and CamFrame switches.
-  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility())), [false, false, true], "OBS off: only the dot");
+  // OBS off: only a small dot shows where the record button sits, with Saves to coming under it on hover or focus (the
+  // record light and the 0- mark come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the
+  // files popover Saves to opens (TOOLS-541).
+  await page.mouse.move(700, 300);
+  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, false, true], "OBS off: only the dot, until a hover or focus");
   await page.locator(".rec-row .obs-dot").click();
   await page.locator("#obs-pop:popover-open").waitFor();
   assert.equal(await page.locator("#obs-pop .obs").count(), 1, "the OBS switch");
-  assert.equal(await page.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, off by default");
+  assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
   await page.keyboard.press("Escape");
+  // The paste window's camera cue line leads the way there: Saves to, under OBS's dot.
+  await (await dock(page, ".open-btn")).click();
+  await page.locator("#open-menu:popover-open").waitFor();
+  await page.locator('#open-menu [data-action="paste"]').click();
+  await page.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: point at the dot at the top (or tab to it) and open Saves to under it, turn on CamFrame there, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
+  await page.keyboard.press("Escape");
+  await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
-  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens the OBS switches");
+  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
+
+  // CamFrame on with OBS off (TOOLS-541, Lex: keep the switch visible): the Saves to line comes under OBS's dot,
+  // so CamFrame's switch in the files popover can turn it off. Once it is off, Saves to still comes, to turn it on again.
+  const cfCtx = await browser.newContext(DESKTOP);
+  await cfCtx.addInitScript(NO_SPEECH);
+  await cfCtx.addInitScript(() => localStorage.setItem("prompter-camframe", "on"));
+  const cf = await cfCtx.newPage();
+  const cfWatch = (p, label) => {
+    p.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
+    p.on("console", (m) => {
+      // No CamFrame runs here, so its address refuses the connection: expected while it looks. And as in watch:
+      // a static server has no Worker, so Wait for MCP's token request gets a 404 there.
+      if (mode === "static" && m.location()?.url?.includes("/api/")) return;
+      if (m.type() === "error" && !/ERR_CONNECTION_REFUSED/.test(m.text())) errors.push(`${label} console: ${m.text()} (${m.location()?.url})`);
+    });
+  };
+  cfWatch(cf, "CamFrame on, OBS off");
+  await cf.goto(`${base}/#demo`);
+  await cf.locator(".section").first().waitFor();
+  assert.equal(await cf.locator(".rec-light").isVisible(), false, "OBS off: no record light");
+  await (await dock(cf, ".open-btn")).click();
+  await cf.locator('#open-menu [data-action="paste"]').click();
+  await cf.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, point at the dot at the top (or tab to it) and open Saves to under it.", "OBS off: the line names a way to the switch that can be seen");
+  await cf.keyboard.press("Escape");
+  await cf.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  // By keyboard: Tab from the dot reaches Saves to, and Enter opens the files popover.
+  await cf.locator(".rec-row .obs-dot").focus();
+  await cf.keyboard.press("Tab");
+  assert.deepEqual(await cf.evaluate(() => [document.activeElement.id, document.activeElement.checkVisibility({ visibilityProperty: true })]), ["saves-btn", true], "keyboard: Tab from the dot reaches Saves to, shown");
+  await cf.keyboard.press("Enter");
+  await cf.locator("#files-pop:popover-open").waitFor();
+  await cf.keyboard.press("Escape");
+  await cf.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  await cf.locator(".rec-row .obs-dot").hover();
+  await cf.locator("#saves-btn").waitFor({ state: "visible" });
+  await cf.locator("#saves-btn").click();
+  await cf.locator("#files-pop:popover-open").waitFor();
+  const cfSwitch = cf.locator("#files-pop .camframe");
+  assert.deepEqual([await cfSwitch.getAttribute("aria-pressed"), await cfSwitch.textContent()], ["true", "Turn off"], "CamFrame's switch shows it on");
+  await cfSwitch.click();
+  assert.deepEqual([await cfSwitch.getAttribute("aria-pressed"), await cfSwitch.textContent()], ["false", "Turn on"], "the switch shows it off");
+  assert.equal(await cf.evaluate(() => localStorage.getItem("prompter-camframe")), null, "and the device forgets it");
+  await cf.keyboard.press("Escape");
+  await cf.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  await cf.locator(".rec-row .obs-dot").hover();
+  assert.deepEqual(await cf.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, true, true], "CamFrame off, OBS off: Saves to still comes under the dot, to turn it on again");
+  await cfCtx.close();
+  ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
+
+  // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
+  // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
+  // and Tab reaches it first.
+  const offCtx = await browser.newContext(DESKTOP);
+  await offCtx.addInitScript(NO_SPEECH);
+  const off = await offCtx.newPage();
+  cfWatch(off, "CamFrame off, OBS off");
+  await off.goto(`${base}/#demo`);
+  await off.locator(".section").first().waitFor();
+  const firstInPop = () => off.evaluate(() => {
+    const pop = document.querySelector("#files-pop");
+    const rows = pop.querySelector(".camframe-rows").getBoundingClientRect();
+    return [...pop.children].every((el) => el.matches(".camframe-rows") || !el.checkVisibility() || el.getBoundingClientRect().top >= rows.bottom);
+  });
+  // By keyboard: Tab from the dot reaches Saves to, Enter opens the files popover, Tab reaches CamFrame's switch first.
+  await off.locator(".rec-row .obs-dot").focus();
+  await off.keyboard.press("Tab");
+  assert.deepEqual(await off.evaluate(() => [document.activeElement.id, document.activeElement.checkVisibility({ visibilityProperty: true })]), ["saves-btn", true], "OBS and CamFrame off: Tab from the dot reaches Saves to, shown");
+  await off.keyboard.press("Enter");
+  await off.locator("#files-pop:popover-open").waitFor();
+  assert.equal(await firstInPop(), true, "OBS off: CamFrame's row comes first in the files popover");
+  await off.keyboard.press("Tab");
+  assert.equal(await off.evaluate(() => document.activeElement.matches("#files-pop .camframe")), true, "keyboard: the first Tab in the popover reaches CamFrame's switch");
+  await off.keyboard.press("Enter");
+  assert.equal(await off.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "keyboard: Enter turns CamFrame on");
+  await off.keyboard.press("Enter");
+  assert.equal(await off.evaluate(() => localStorage.getItem("prompter-camframe")), null, "keyboard: Enter again turns it off");
+  await off.keyboard.press("Escape");
+  await off.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  // By mouse: hovering the dot brings Saves to, a click opens the popover, a click on the switch turns CamFrame on.
+  await off.mouse.move(700, 300);
+  await off.locator(".rec-row .obs-dot").hover();
+  await off.locator("#saves-btn").waitFor({ state: "visible" });
+  await off.locator("#saves-btn").click();
+  await off.locator("#files-pop:popover-open").waitFor();
+  await off.locator("#files-pop .camframe").click();
+  assert.deepEqual([await off.locator("#files-pop .camframe").getAttribute("aria-pressed"), await off.evaluate(() => localStorage.getItem("prompter-camframe"))], ["true", "on"], "mouse: a click turns CamFrame on, with OBS off");
+  await off.keyboard.press("Escape");
+  await off.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  // OBS on puts CamFrame's row back at the end of the popover (12px above it), and OBS off brings it first again.
+  const rowPlace = () => off.evaluate(() => {
+    const rows = document.querySelector("#files-pop .camframe-rows");
+    return [rows === rows.parentElement.firstElementChild ? "first" : rows === rows.parentElement.lastElementChild ? "last" : "between", getComputedStyle(rows).marginTop, getComputedStyle(rows).marginBottom];
+  });
+  assert.deepEqual(await rowPlace(), ["first", "0px", "12px"], "OBS off: CamFrame's row first, 12px under it");
+  await off.locator(".rec-row .obs-dot").click();
+  await off.locator("#obs-pop:popover-open").waitFor();
+  await off.locator("#obs-pop .obs").click(); // OBS on (no OBS runs: its link looks and finds nothing, which changes nothing here)
+  await off.keyboard.press("Escape");
+  await off.waitForFunction(() => !document.querySelector(".rec").hasAttribute("data-off"));
+  assert.deepEqual(await rowPlace(), ["last", "12px", "0px"], "OBS on: CamFrame's row back at the end, 12px above it");
+  await off.evaluate(() => document.querySelector("#obs-pop").showPopover()); // the dot hides while OBS is on
+  await off.locator("#obs-pop .obs").click(); // OBS off again
+  await off.keyboard.press("Escape");
+  await off.waitForFunction(() => document.querySelector(".rec").hasAttribute("data-off"));
+  assert.deepEqual(await rowPlace(), ["first", "0px", "12px"], "OBS off again: CamFrame's row first again");
+  await offCtx.close();
+  ok("CamFrame off with OBS off: Saves to shows under OBS's dot on hover or focus, CamFrame's row comes first in its popover, and CamFrame turns on by mouse and by keyboard; OBS on puts the row back at the end, OBS off first again");
+
+  // The same on a phone (no hover, so Saves to always shows with OBS off): Text only's card and the reading line,
+  // dragged to the top, stay below it while CamFrame is on. Once CamFrame is off, Saves to stays to turn it on again,
+  // but takes no room: the line goes back up as high as it may.
+  const cfPhone = await browser.newContext(MOBILE);
+  await cfPhone.addInitScript(NO_SPEECH);
+  await cfPhone.addInitScript(() => {
+    localStorage.setItem("prompter-camframe", "on");
+    localStorage.setItem("prompter-text-only", "on");
+    localStorage.setItem("prompter-line", "0.01");
+  });
+  const cfp = await cfPhone.newPage();
+  cfWatch(cfp, "CamFrame on, OBS off, phone");
+  await cfp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await cfp.locator(".section").first().waitFor();
+  await scrollToSection(cfp, 1);
+  await cfp.locator(".next-up").waitFor();
+  await cfp.locator("#saves-btn").waitFor({ state: "visible" });
+  await cfp.waitForFunction(() => [".next-up", "#saves-btn"].every((s) => !document.querySelector(s).getAnimations().length)); // both settled where they stay
+  const below = () => cfp.evaluate(() => {
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    const card = document.querySelector(".next-up");
+    return {
+      card: card.hasAttribute("data-low") || card.getBoundingClientRect().top >= saves.bottom,
+      line: document.querySelector(".reading-line").getBoundingClientRect().top >= saves.bottom,
+    };
+  });
+  assert.deepEqual(await below(), { card: true, line: true }, "phone: the card and the line dragged to the top stay below Saves to");
+  // Where the line is drawn (--line), and where it would be with nothing above it (the highest it may go).
+  const lineAt = () => cfp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]);
+  const [heldAt, highest] = await lineAt();
+  assert.equal(heldAt > highest, true, "the line waits lower than it would without Saves to");
+  await (await dock(cfp, ".open-btn")).click();
+  await cfp.locator('#open-menu [data-action="paste"]').click();
+  await cfp.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await cfp.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, tap the folder line under the dot at the top.", "phone: the way to CamFrame's switch needs no pointing or tabbing");
+  await cfp.keyboard.press("Escape");
+  await cfp.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  assert.deepEqual(await cfp.evaluate(() => {
+    const b = document.querySelector("#saves-btn");
+    return [b.checkVisibility({ visibilityProperty: true, opacityProperty: true }), b.innerText.includes("Saves to"), /[\\/]/.test(b.innerText)];
+  }), [true, false, true], "phone: the folder line the sentence names is on screen, a folder with no words before it");
+  await cfp.locator("#saves-btn").click();
+  await cfp.locator("#files-pop:popover-open").waitFor();
+  await cfp.locator("#files-pop .camframe").click();
+  assert.equal(await cfp.evaluate(() => localStorage.getItem("prompter-camframe")), null, "phone: CamFrame's switch turns it off");
+  await cfp.keyboard.press("Escape");
+  await cfp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  assert.equal(await cfp.locator("#saves-btn").isVisible(), true, "CamFrame off: Saves to stays, to turn it on again");
+  assert.deepEqual(await lineAt(), [highest, highest], "CamFrame off: Saves to stays, and the line goes back up as high as it may");
+  await cfPhone.close();
+  // A phone with OBS and CamFrame off: Saves to shows, but the reading line put near the top stays where it was put
+  // (TOOLS-541 release fix 2: a phone reader keeps the whole screen).
+  const plainPhone = await browser.newContext(MOBILE);
+  await plainPhone.addInitScript(NO_SPEECH);
+  await plainPhone.addInitScript(() => localStorage.setItem("prompter-line", "0.08"));
+  const pp = await plainPhone.newPage();
+  cfWatch(pp, "OBS and CamFrame off, phone");
+  await pp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await pp.locator(".section").first().waitFor();
+  await pp.locator("#saves-btn").waitFor({ state: "visible" });
+  assert.deepEqual(await pp.evaluate(() => [parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line")), Math.round(innerHeight * 0.08)]).then(([at, put]) => at === put), true, "phone, OBS and CamFrame off: the line put at 8% sits at 8%, not below Saves to");
+  // Saves to sits over the middle of the line there; the line's band beside it still takes a drag.
+  assert.deepEqual(await pp.evaluate(() => {
+    const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line"));
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    return [document.elementFromPoint(Math.max(4, saves.left / 2), y)?.className, document.elementFromPoint(Math.min(innerWidth - 4, (saves.right + innerWidth) / 2), y)?.className];
+  }), ["line-handle", "line-handle"], "phone, OBS and CamFrame off: the line at 8% can still be dragged beside Saves to");
+  assert.equal(await pp.evaluate(() => document.querySelector(".toast").hasAttribute("data-low")), true, "phone, OBS and CamFrame off: with the line under Saves to, the speech note goes low, never over Saves to");
+  // A long typed folder name widens Saves to as far as it goes: the line still takes a drag at both edges.
+  await pp.locator("#saves-btn").click();
+  await pp.locator("#files-pop:popover-open").waitFor();
+  await pp.locator("#folder-name").fill("a-very-long-project-folder-name-for-the-tests");
+  await pp.keyboard.press("Escape");
+  await pp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  assert.deepEqual(await pp.evaluate(() => {
+    const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--line"));
+    const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+    return { typed: document.querySelector("#saves-btn").textContent.includes("a-very-long"), left: document.elementFromPoint(8, y)?.className, right: document.elementFromPoint(innerWidth - 8, y)?.className, bands: saves.left >= 16 && innerWidth - saves.right >= 16 };
+  }), { typed: true, left: "line-handle", right: "line-handle", bands: true }, "phone, a long folder name: at least 16px of the line beside Saves to on each side still takes a drag");
+  await plainPhone.close();
+  // The smallest phone, with a long typed folder name (its folder gets a short mark past 40 letters): the folder line is cut short
+  // on one line and nothing scrolls sideways.
+  const tiny = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 700 } });
+  await tiny.addInitScript(NO_SPEECH);
+  const tp = await tiny.newPage();
+  cfWatch(tp, "OBS off, 320px phone");
+  await tp.goto(await makeLink(TEXT_ONLY_SCRIPT, "lex", base));
+  await tp.locator(".section").first().waitFor();
+  await tp.locator("#saves-btn").click();
+  await tp.locator("#files-pop:popover-open").waitFor();
+  await tp.locator("#folder-name").fill("a-very-long-project-folder-name-for-tests");
+  await tp.keyboard.press("Escape");
+  await tp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
+  const tinyFits = await tp.evaluate(() => {
+    const b = document.querySelector("#saves-btn"), v = document.querySelector("#saves-v");
+    return { sideways: document.documentElement.scrollWidth <= innerWidth, inside: b.getBoundingClientRect().right <= innerWidth - 16, cut: v.scrollWidth > v.clientWidth, oneLine: v.getClientRects().length === 1 && v.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(v).lineHeight || "20"), named: v.textContent.startsWith("a-very-long-project-folder-name") };
+  });
+  assert.deepEqual(tinyFits, { sideways: true, inside: true, cut: true, oneLine: true, named: true }, "320px phone, OBS off: the folder line is cut short on one line, inside the page, and nothing scrolls sideways");
+  await tiny.close();
+  // A narrow window with a mouse (600px): Saves to's words are hidden there, so the paste window names the folder line,
+  // and the folder line's name for screen readers still says Saves to.
+  const narrow = await browser.newContext({ viewport: { width: 600, height: 800 }, hasTouch: false });
+  await narrow.addInitScript(NO_SPEECH);
+  const np = await narrow.newPage();
+  cfWatch(np, "OBS off, 600px window with a mouse");
+  await np.goto(`${base}/#demo`);
+  await np.locator(".section").first().waitFor();
+  await (await dock(np, ".open-btn")).click();
+  await np.locator('#open-menu [data-action="paste"]').click();
+  await np.locator(".paste-dialog[open]").waitFor();
+  const narrowCue = await np.locator(".cue-off").textContent();
+  assert.deepEqual([narrowCue.includes("folder line"), narrowCue.includes("Saves to")], [true, false], `600px with a mouse: the sentence names the folder line, as Saves to's words are hidden: ${narrowCue}`);
+  await np.keyboard.press("Escape");
+  await np.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  assert.deepEqual(await np.evaluate(() => { const b = document.querySelector("#saves-btn"); return [b.innerText.includes("Saves to"), (b.getAttribute("aria-label") || "").includes("Saves to")]; }), [false, true], "600px: no Saves to on screen, but its name for screen readers says Saves to");
+  await narrow.close();
+  ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it while CamFrame is on; with CamFrame off the line keeps its place; a narrow window with a mouse names the folder line");
 
   // Reading look: text size, scroll speed and width (remembered after a reload), line height,
   // paragraph spacing, layout and show. Nothing else lives there in v10.
@@ -1265,7 +1556,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
   assert.deepEqual(await page.locator("#look-pop").evaluate((el) => [...el.querySelectorAll(".setting:not([hidden])")].map((row) => row.querySelector("label, span[id]").textContent.trim())),
     ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing", "Layout", "Show"], "the sliders, then layout and show");
-  assert.equal(await page.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
   assert.equal(await page.locator("#look-pop").locator("input, select, button, textarea").count(), 17, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, nothing else");
   // Sliders: range fields (src/ui/). Their own behaviour and close-ups: range-field.mjs here;
   // this checks the page's sliders keep that shape inside Look. Slider parts cannot be read
@@ -2916,18 +3207,28 @@ export async function run({ browser, base, mode, dist, out }) {
   await popups(true);
   await cutCtx.close();
 
-  // ---- Pre-open (TOOLS-491 steps 2 and 5): Connect puts every page the script opens on the main screen in turn ----
+  // ---- Pre-open (TOOLS-491 steps 2 and 5, TOOLS-540): opening the main screen opens every page the script opens, all at once ----
   // Lex, 2026-11-27: "pre-open all pages before recording"; 2026-12-03: no Before recording popup, the
-  // pages open by themselves when the main screen connects. Each page once, a few seconds each; a site
-  // known to cut the main screen off is left for its own window. Afterwards the main screen goes back
-  // to the page at the reading line. The progress is read out on the status line only.
+  // pages open by themselves when the main screen connects; 2026-12-04 (TOOLS-540): "open automatically
+  // all the pages and let me know when something fails", and faster. Without the helper each page opens
+  // in a window of its own, all at the same time, and closes again after a few seconds; the main screen
+  // itself only gets the page at the reading line at the end. A site known to cut the main screen off is
+  // left for its own window. One short line says how it goes; only a page that failed is named, with why
+  // and a Retry.
+  {
   const prepCtx = await browser.newContext(DESKTOP);
   await prepCtx.addInitScript(NO_SPEECH);
   await prepCtx.addInitScript(() => { if (!localStorage.getItem("prompter-cut-sites")) localStorage.setItem("prompter-cut-sites", JSON.stringify(["cut1.localhost"])); });
-  // window.__noPopups stands in for the browser's pop-up blocker; window.__said lists what the status line read out.
+  // window.__noPopups stands in for the browser's pop-up blocker: true blocks every window, "pages" every
+  // window but the main screen (the one the click may open), "some" every page window but the first;
+  // window.__said lists what the status line read out.
   await prepCtx.addInitScript(() => {
     const real = window.open;
-    window.open = function (...args) { return window.__noPopups ? null : real.apply(this, args); };
+    window.open = function (...args) {
+      const page = args[1] !== "prompter-main-screen";
+      const blocked = window.__noPopups === true || (window.__noPopups === "pages" && page) || (window.__noPopups === "some" && page && !String(args[1]).endsWith("-page-0"));
+      return blocked ? null : real.apply(this, args);
+    };
     window.__said = [];
     addEventListener("DOMContentLoaded", () => {
       const el = document.querySelector(".status");
@@ -2936,46 +3237,112 @@ export async function run({ browser, base, mode, dist, out }) {
   });
   const PW = await prepCtx.newPage();
   watch(PW, "pre-open");
-  const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening pages|^All pages opened/.test(s)));
+  const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening \d+ pages?…$|^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)));
+  const ended = (n) => PW.waitForFunction((n) => window.__said.filter((s) => /^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)).length >= n, n, { timeout: 15000 });
+  // Every window that opens, in order: the first is the main screen, the rest are pages in windows of their own.
+  const wins = [];
+  prepCtx.on("page", (p) => wins.push(p));
   const PREP_SCRIPT = `### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\nA plain page first.\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\nIt opens here.\n\n### **2 · AGAIN · 02:00**\n\n- Plain again: ${site}/plain\n\nThe first page again.\nShown twice.\n\n### **3 · RULES · 03:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window.\n\n### **4 · EXTRA · 04:00**\n\n- Extra: ${site}/extra\n\nOne more page.\nThe last one.\n`;
   await PW.goto(await makeLink(PREP_SCRIPT, "lex", base));
   await PW.locator(".section").first().waitFor();
   await scrollToSection(PW, 1); // the reading line at After: the main screen comes back to it afterwards
   await PW.mouse.wheel(0, 0);
   assert.equal(await PW.locator(".prep-btn, dialog.prep").count(), 0, "no Before recording button or popup any more");
+  const clicked = Date.now();
   const [prepWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
-  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain"], "Connect starts it by itself; the status line reads the progress");
+  // All three pages open at the same time, each in a window of its own, while the main screen waits.
+  await PW.waitForFunction(() => window.__said.includes("Opening 3 pages…"), null, { timeout: 5000 });
+  const pageWins = () => wins.slice(1).filter((w) => !w.isClosed());
+  for (let i = 0; i < 40 && pageWins().length < 3; i++) await PW.waitForTimeout(50); // polls the test's own window list, which no page shows
+  const firstOpen = Date.now() - clicked;
+  const urls = await Promise.all(pageWins().map(async (w) => { await w.waitForURL(/\/(plain|after|extra)$/, { timeout: 5000 }); return w.url(); }));
+  assert.deepEqual(urls.sort(), [`${site}/after`, `${site}/extra`, `${site}/plain`],
+    "every page at once, each once (a page shown twice opens once); the site that cuts the main screen off is left for its own window");
+  assert.notEqual(prepWin.url(), `${site}/plain`, "the main screen does not show the pages one by one");
+  await ended(1);
+  const tookMs = Date.now() - clicked;
+  assert.deepEqual(await opening(), ["Opening 3 pages…", "All 3 open."], "one short line while they open, one when all are open");
+  assert.ok(tookMs < 6000, `all pages open in one go, not one after another (before TOOLS-540 about 9.9 s for three pages): ${tookMs} ms (first page window at ${firstOpen} ms)`);
+  console.log(`  pre-open timing (pop-up path, 3 pages): ${tookMs} ms from Connect to "All 3 open."`);
+  assert.ok(await PW.evaluate(() => document.hasFocus()), "the keys stay with the Prompter after the pages' windows");
   await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 6000 });
-  await prepWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 3: Plain", "Opening pages · 2 of 3: After", "Opening pages · 3 of 3: Extra", "All pages opened."],
-    "each page once, in reading order (a page shown twice opens once); the site that cuts the main screen off is left for its own window");
-  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen is back at the page at the reading line, marked as showing");
+  assert.equal(pageWins().length, 0, "the pages' own windows close again once they are open");
+  assert.equal(await PW.locator('.section[data-i="1"] .link[data-shown="true"]').count(), 1, "afterwards the main screen shows the page at the reading line, marked as showing");
   assert.equal(await PW.locator(".note-row:not([hidden]), dialog[open]").count(), 0, "nothing pops up on screen");
+  assert.equal(await PW.locator("#screen-s").textContent(), "All 3 open", "the main screen's own line says so");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
   // (While connected, the main screen's button closes it: v10. With the helper it opens it again: helper.mjs.)
-  // A fresh load (nothing opened yet). Blocked first: nothing runs. Then the run, where the reading line
-  // moving sends nothing; at the end the page at the reading line goes back on the main screen.
-  // The main screen stays open (closed within 30 s of a page, it would count as cut off): a reload's
-  // Connect finds the same named window.
+  // A fresh load (nothing opened yet). The browser blocks the pages' windows (pop-ups not allowed for the
+  // site): each page that did not open is named with why, a Retry and the helper's link, on the main
+  // screen's own control. The main screen stays open (closed within 30 s of a page, it would count as cut
+  // off): a reload's Connect finds the same named window. First only some are blocked, then all.
   await PW.reload(); // the same link: a real load, not only the same address again
   await PW.locator(".section").first().waitFor();
-  await PW.evaluate(() => { window.__noPopups = true; });
+  // The reading line at Plain (a page that opens): a failed page shown at the reading line no longer counts as failed.
+  await scrollToSection(PW, 0);
+  await PW.evaluate(() => { window.__noPopups = "some"; });
   await viaPop(PW, ".screen");
-  await PW.waitForTimeout(600);
-  assert.deepEqual(await opening(), [], "blocked: nothing runs");
-  await PW.evaluate(() => { window.__noPopups = false; });
-  await viaPop(PW, ".screen");
-  const runWin = prepWin;
-  await runWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 3 pages…", "2 of 3 pages did not open."], "a fresh load opens every page again; only what failed is said");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "warn", "the bar's Main screen button shows that something failed");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("aria-label"), "Main screen: on, 2 pages did not open");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-tip"), "Main screen: on, 2 pages did not open", "the tooltip says it too, not only the dot's colour");
+  await openPop(PW, "#screen-pop");
+  assert.equal(await PW.locator("#screen-s").textContent(), "2 pages did not open");
+  assert.ok(await PW.locator("#page-fails").isVisible(), "the pages that failed show by themselves, without Show pages");
+  assert.ok(await PW.locator("#page-group").isHidden(), "the full list stays folded away");
+  const BLOCKED = "Pop-ups blocked: allow pop-ups for this site";
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["After", "Extra"], "only the pages that did not open");
+  assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), [BLOCKED, BLOCKED], "why, in plain words, and what to do");
+  assert.ok(await PW.locator('#page-fails a.helper-link[href="/helper/prompter-helper.zip"]').isVisible(), "the helper's link next to the failure");
+  assert.equal(await PW.locator("#screen-pop a.helper-link:visible").count(), 1, "the helper's link once");
+  const retry = PW.locator('#page-fails [data-action="retry-pages"]');
+  assert.equal(await retry.textContent(), "Retry");
+  // Retry from the keyboard while every window is refused: the keys stay in the popover.
+  await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
+  await retry.focus();
+  await PW.keyboard.press("Enter");
+  await ended(1);
+  // Every window was refused at once, so nothing is loading: the failure is the only line (no "Opening…" first).
+  assert.deepEqual(await opening(), ["2 of 2 pages did not open."], "blocked ones are said, once");
+  assert.ok(await PW.evaluate(() => Boolean(document.activeElement?.closest("#screen-pop"))), "after Retry the keys are still in the popover");
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["After", "Extra"]);
+  await PW.evaluate(() => { window.__noPopups = false; window.__said.length = 0; });
+  await retry.click();
+  assert.ok(await PW.locator("#screen-pop").isVisible(), "Retry keeps the popover open");
+  assert.ok(await PW.evaluate(() => Boolean(document.activeElement?.closest("#screen-pop"))), "while Retry runs the keys stay in the popover");
+  // While it runs, the reading line moving sends nothing; the end puts back the page at the reading line.
+  await PW.waitForFunction(() => window.__said.includes("Opening 2 pages…"), null, { timeout: 5000 });
   await scrollToSection(PW, 4);
-  await PW.waitForTimeout(1200);
-  assert.notEqual(runWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 12000 });
-  assert.deepEqual((await opening()).slice(0, 1), ["Opening pages · 1 of 3: Plain"], "a fresh load opens every page again");
-  await runWin.waitForURL(`${site}/extra`, { timeout: 5000 });
+  await PW.waitForTimeout(800); // proves nothing is sent: there is no change to wait for
+  assert.notEqual(prepWin.url(), `${site}/extra`, "while it runs, the reading line sends nothing to the main screen");
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 2 pages…", "All 2 open."], "Retry opens the pages that failed");
+  assert.ok(await PW.locator("#page-fails").isHidden(), "nothing failed any more: the failure block goes");
+  assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
+  await prepWin.waitForURL(`${site}/extra`, { timeout: 5000 });
   assert.equal(await PW.locator('.section[data-i="4"] .link[data-shown="true"]').count(), 1, "the end puts back the page at the reading line");
+  await PW.keyboard.press("Escape");
+  // A fresh load where the browser refuses every page window (pop-ups not allowed; the main screen is the
+  // one window the click may open): every page window fails, but the reading line's page then shows on the
+  // main screen, so it is not counted or listed. A page that shows on the main screen at its line no longer
+  // counts as failed, so the bar's dot clears once all of them have shown.
+  await PW.reload();
+  await PW.locator(".section").first().waitFor();
+  await scrollToSection(PW, 0); // the reading line at Plain
+  await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
+  await viaPop(PW, ".screen");
+  await ended(1);
+  assert.deepEqual(await opening(), ["2 of 3 pages did not open."], "every page window refused: the reading line's page shows anyway, nothing loading first");
+  await prepWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["After", "Extra"], "the list names as many as the status line, without the reading line's page");
+  for (const [i, path] of [[0, "plain"], [1, "after"], [4, "extra"]]) {
+    await scrollToSection(PW, i);
+    await prepWin.waitForURL(`${site}/${path}`, { timeout: 5000 });
+  }
+  await PW.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on", null, { timeout: 5000 });
+  assert.equal(await PW.locator("#screen-btn").getAttribute("aria-label"), "Main screen: on, all pages open", "every page has shown at its line: nothing counts as failed any more");
+  await PW.evaluate(() => { window.__noPopups = false; });
   // A script whose first page is far below the reading line: afterwards the main screen shows its own waiting page.
   const introLines = Array.from({ length: 14 }, (_, i) => `Opening line ${i + 1}, with no page yet.`).join("\n\n");
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
@@ -2984,22 +3351,49 @@ export async function run({ browser, base, mode, dist, out }) {
   // The main screen is still open: its button closes it, then opens it for this script.
   await Promise.all([prepWin.waitForEvent("close"), viaPop(PW, ".screen")]);
   const [endWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
-  await endWin.waitForURL(`${site}/after`, { timeout: 5000 });
-  await PW.waitForFunction(() => window.__said.includes("All pages opened."), null, { timeout: 8000 });
-  assert.deepEqual(await opening(), ["Opening pages · 1 of 1: After", "All pages opened."]);
-  await endWin.waitForURL("about:blank", { timeout: 5000 });
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."]);
   await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
+  assert.equal(endWin.url(), "about:blank");
   assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
   // A script that opens no page: Connect only.
   await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
   await PW.locator(".section").first().waitFor();
   await Promise.all([endWin.waitForEvent("close"), viaPop(PW, ".screen")]);
   await PW.evaluate(() => { window.__said.length = 0; });
-  await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
+  const [wordsWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await PW.waitForTimeout(600);
   assert.deepEqual(await opening(), [], "no pages: Connect only");
+  // A site not yet known to cut windows off: its page's window cuts itself off from the Prompter, so it
+  // cannot be closed from here and would stay over the main screen. It counts as failed, says so, and
+  // its site is remembered so the next run leaves it for its own window.
+  await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\n\n### **1 · MORE RULES · 01:00**\n\n- More rules: ${cut2}/cuts\n\nAnother site that cuts.\n`, "lex", base));
+  await PW.locator(".section").first().waitFor();
+  await Promise.all([wordsWin.waitForEvent("close"), viaPop(PW, ".screen")]);
+  await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; });
+  const before = wins.length;
+  await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 2 pages…", "1 of 2 pages did not open."], "a window that cut itself off is not counted as open");
+  await openPop(PW, "#screen-pop");
+  assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["More rules"]);
+  assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), ["Its window closed or cut itself off: close it by hand if it is still open"], "why, and what to do");
+  assert.ok((await PW.evaluate(() => JSON.parse(localStorage.getItem("prompter-cut-sites")))).includes("cut2.localhost"), "the site is remembered");
+  const cutWin = wins.slice(before).find((w) => !w.isClosed() && w.url().startsWith(cut2));
+  assert.ok(cutWin, "its window is still open: the Prompter cannot close it");
+  // Its Retry opens nothing (the site now opens in a window of its own at its line) and says so.
+  await PW.evaluate(() => { window.__said.length = 0; });
+  const beforeRetry = wins.length;
+  await PW.locator('#page-fails [data-action="retry-pages"]').click();
+  await PW.waitForFunction(() => window.__said.includes("Those pages open in a window of their own at their line."), null, { timeout: 3000 });
+  assert.equal(await PW.locator("#page-fails").isHidden(), true, "the failure is gone from the popover");
+  assert.ok((await PW.evaluate(() => window.__said)).includes("Those pages open in a window of their own at their line."), "the status line says what happens instead");
+  assert.equal(wins.length, beforeRetry, "no page window opens");
+  await cutWin.close(); // by hand
+  await PW.keyboard.press("Escape");
   await prepCtx.close();
-  ok("pre-open: Connect main screen puts each page the script opens on the main screen by itself, once each, in reading order, a few seconds each, then the page at the reading line again (or the main screen's own waiting page); a site that cuts the main screen off is left for its own window; the status line reads the progress, nothing pops up; blocked, nothing runs; while it runs the reading line sends nothing; Reconnect while connected runs nothing again, a fresh load runs again; no Before recording button or popup");
+  ok("pre-open (TOOLS-540): opening the main screen opens every page the script opens by itself, all at the same time in windows of their own that close again (about 3 s for three pages, before about 10 s), once each, the keys staying with the Prompter; then the main screen shows the page at the reading line (or its own waiting page); a site that cuts the main screen off is left for its own window, and a new one that cuts its window off is named as failed (close it by hand if it is still open) and remembered, its Retry opening nothing and saying it opens in a window of its own at its line; one short line says how it goes (Opening 3 pages…, All 3 open), nothing pops up; a blocked page is named on the main screen's control with why (Pop-ups blocked: allow pop-ups for this site), a Retry and the helper's link, and the bar's button and its tooltip show it; Retry from the keyboard keeps the keys in the popover; while it runs the reading line sends nothing; no Before recording button or popup");
+  }
   await new Promise((done) => standIn.close(done));
   ok("a page that cuts the main screen off (Cross-Origin-Opener-Policy, as the Dutch Data Protection Authority's page), or a closed main screen window: the bar's Main screen button says off, one plain note above the control bar names the site (no border, ring or highlight; read out once) with one button, Open a new main screen, and no alert; the next page opens a new main screen by itself (blocked: the note says so, once); the site is remembered on this device and opens in a window of its own from then on (once per page by itself, the keys back to the Prompter), so the main screen stays connected, and comes off the list when that window stays connected; the longest note fits 195px; also when the next page comes before the Prompter looked and for a slow site; Reconnect does not send again a page that may have cut it off");
 
@@ -3166,7 +3560,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(muteWin.url(), "about:blank", "still waiting: the settled scroll's page is held back");
   await preopenEnd(ML);
   await ML.waitForTimeout(800);
-  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt`, `${base}/fonts/OFL.txt?next=1`], "then the pages pre-open; the page that came during the wait comes last and stays (sent once)");
+  assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt?next=1`], "then the pages pre-open in windows of their own (TOOLS-540); the page that came during the wait goes on the main screen and stays (sent once)");
   assert.deepEqual(await ML.evaluate(() => window.__moved), [], "with no answer the window stays where it is");
   await muteCtx.close();
   // A link chosen by hand during the wait is the newest choice: the page held before it is not sent
@@ -3270,7 +3664,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await GW.evaluate(() => window.__deny());
   await preopenEnd(GW);
   await GW.waitForTimeout(500);
-  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?b=1`, `${base}/fonts/OFL.txt?c=1`], "the second Connect pre-opens the pages on the new main screen when the wait ends, and it stays on the held page C (sent once)");
+  assert.deepEqual(newVisits, [`${base}/fonts/OFL.txt?c=1`], "the second Connect pre-opens the pages in windows of their own when the wait ends (TOOLS-540), and the new main screen gets the held page C (sent once)");
   await goneCtx.close();
   // A page held before the waiting window closed does not go over the new main screen's page.
   const heldCtx = await browser.newContext(DESKTOP);
@@ -3344,7 +3738,8 @@ export async function run({ browser, base, mode, dist, out }) {
   await RW.waitForTimeout(1500); // page B is held now
   assert.equal(againWin.url(), "about:blank", "page B waits");
   await RW.evaluate(() => window.__deny());
-  await againWin.waitForURL(`${base}/fonts/OFL.txt?b=1`, { timeout: 3000 });
+  // The pages open in windows of their own first (TOOLS-540), for PREOPEN_MS; then page B goes to it.
+  await againWin.waitForURL(`${base}/fonts/OFL.txt?b=1`, { timeout: 6000 });
   await againCtx.close();
   // Answered once with no second screen: later Connects do not ask again, so the Prompter does not
   // jump to the front and the new window shows no waiting line.
@@ -3885,6 +4280,9 @@ export async function run({ browser, base, mode, dist, out }) {
   const cam = fakeCamFrame();
   await cam.start();
   const camCtx = await browser.newContext(DESKTOP);
+  // CamFrame's switch is in the files popover under Saves to, which shows by the record light with OBS on
+  // (TOOLS-541; with OBS off, under OBS's dot). No OBS runs here: its link stays not found, and the browser logs the refused connection.
+  await camCtx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
   const C = await camCtx.newPage();
   C.on("pageerror", (e) => errors.push(`camframe pageerror: ${e.message}`));
   C.on("console", (m) => {
@@ -3909,18 +4307,18 @@ export async function run({ browser, base, mode, dist, out }) {
     const rest = getComputedStyle(el.querySelector(".cue-rest"));
     return { what: what.color, weight: what.fontWeight, rest: rest.color, size: parseFloat(getComputedStyle(el).fontSize) / parseFloat(getComputedStyle(el.closest(".script")).fontSize) };
   });
-  assert.equal(cueLook.what, "oklch(0.763 0.027 282)", "the camera words are small and dimmed like a reminder (TOOLS-486)");
+  assert.equal(cueLook.what, "oklch(0.763 0.027 282)", "the camera words are dimmed like a reminder (TOOLS-486)");
   assert.equal(cueLook.weight, "700", "and bold, so they still read as an instruction");
   assert.equal(cueLook.rest, "oklch(0.763 0.027 282)", "the line's other words stay muted");
-  assert.ok(cueLook.size > 0.5, "a little larger than an ordinary reminder (half the text size)");
+  assert.ok(Math.abs(cueLook.size - 0.75) < 0.01, "three quarters of the text size, like a reminder (TOOLS-543)");
   await passCue(0);
   await C.waitForTimeout(700);
   assert.deepEqual(cam.seen, [], "off by default: nothing is sent, not even a status check");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await C.evaluate(() => window.scrollTo(0, 0));
-  await openPop(C, "#obs-pop");
-  // CamFrame has its own row in OBS's popover: a dot, a word for how the link is doing and a switch.
-  const camBtn = C.locator("#obs-pop .camframe");
+  await openPop(C, "#files-pop");
+  // CamFrame has its own row in the files popover: a dot, a word for how the link is doing and a switch.
+  const camBtn = C.locator("#files-pop .camframe");
   const camLook = () => camBtn.evaluate((el) => {
     const row = el.closest(".row");
     return { state: el.dataset.state, pressed: el.getAttribute("aria-pressed"), label: el.getAttribute("aria-label"), title: el.title, text: el.textContent,
@@ -3956,10 +4354,10 @@ export async function run({ browser, base, mode, dist, out }) {
   const statusChecks = () => cam.seen.filter((r) => r.path === "/camframe/status").length;
   for (let i = 0; i < 2; i++) {
     const checksBefore = statusChecks();
-    await C.evaluate(() => document.querySelector("#obs-pop").hidePopover());
-    await openPop(C, "#obs-pop");
+    await C.evaluate(() => document.querySelector("#files-pop").hidePopover());
+    await openPop(C, "#files-pop");
     for (let t = 0; t < 40 && statusChecks() === checksBefore; t++) await C.waitForTimeout(50);
-    assert.ok(statusChecks() > checksBefore, "reopening OBS's popover checks CamFrame again");
+    assert.ok(statusChecks() > checksBefore, "reopening the files popover checks CamFrame again");
   }
   await C.waitForTimeout(200);
   assert.equal(await C.evaluate(() => window.__camframeSaid), 0, "the same state is not read out again on every check");
@@ -3988,8 +4386,8 @@ export async function run({ browser, base, mode, dist, out }) {
   let dropChecks = 1;
   await C.evaluate(() => { window.__camframeSaid = 0; });
   cam.answer = (path) => (path === "/camframe/status" && dropChecks-- > 0 ? { broken: true } : null);
-  await C.evaluate(() => document.querySelector("#obs-pop").hidePopover());
-  await openPop(C, "#obs-pop");
+  await C.evaluate(() => document.querySelector("#files-pop").hidePopover());
+  await openPop(C, "#files-pop");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state !== "on", null, { timeout: 5000 });
   const camReconnecting = await camLook();
   assert.deepEqual([camReconnecting.state, camReconnecting.label, camReconnecting.animation, camReconnecting.words], ["reconnecting", "CamFrame link: reconnecting", "blink", "Reconnecting…"], "one miss: reconnecting, a blinking dot, not lost");
@@ -4061,9 +4459,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await passCue(3);
   for (let t = 0; t < 40 && cam.cues().length === sentBeforeToggle; t++) await C.waitForTimeout(50);
   assert.ok(cam.cues().length > sentBeforeToggle, "the cue is on its way before the switch");
-  await openPop(C, "#obs-pop");
-  await C.locator("#obs-pop .camframe").click();
-  await C.locator("#obs-pop .camframe").click();
+  await openPop(C, "#files-pop");
+  await C.locator("#files-pop .camframe").click();
+  await C.locator("#files-pop .camframe").click();
   await C.keyboard.press("Escape");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await C.waitForTimeout(2500);
@@ -4090,7 +4488,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.locator(".section").first().waitFor();
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeReload, "the reloaded page checks CamFrame without the box being touched");
-  assert.equal(await C.locator("#obs-pop .camframe").getAttribute("aria-pressed"), "true");
+  assert.equal(await C.locator("#files-pop .camframe").getAttribute("aria-pressed"), "true");
   // The browser may put the page back where it was (not every server's page gets that), a little
   // after it is drawn. Either way opening the page sends nothing; when it is back past cues 0 and 1,
   // they stay unsent.
@@ -4160,7 +4558,7 @@ export async function run({ browser, base, mode, dist, out }) {
       .observe(row, { attributes: true, attributeFilter: ["data-state"] });
   });
   await cam.stop();
-  await openPop(C, "#obs-pop");
+  await openPop(C, "#files-pop");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 15_000 });
   assert.deepEqual(await C.evaluate(() => window.__camStates), ["reconnecting", "lost"], "reconnecting first; not found only after several missed checks in a row");
   const camLost = await camLook();
@@ -4185,19 +4583,20 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeBack, "a status check follows the cue");
   await cam.stop();
-  await openPop(C, "#obs-pop");
-  await C.locator("#obs-pop .camframe").click();
+  await openPop(C, "#files-pop");
+  await C.locator("#files-pop .camframe").click();
   assert.equal((await camLook()).state, "off");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await camCtx.close();
-  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold but small and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in OBS's popover (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
+  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
 
   // ---- Camera layouts: the Prompter saves the two layout Scenes in a CamFrame with API 2 ----
   await cam.start();
   cam.seen.length = 0;
   cam.answer = null;
   const layCtx = await browser.newContext(DESKTOP);
-  await layCtx.addInitScript(() => { if (location.protocol.startsWith("http")) localStorage.setItem("prompter-camframe", "on"); });
+  // OBS on too, so Saves to and CamFrame's switch under it show (TOOLS-541).
+  await layCtx.addInitScript(() => { if (location.protocol.startsWith("http")) { localStorage.setItem("prompter-camframe", "on"); localStorage.setItem("prompter-obs", "on"); } });
   const LY = await layCtx.newPage();
   LY.on("pageerror", (e) => errors.push(`layouts pageerror: ${e.message}`));
   LY.on("console", (m) => {
@@ -4232,8 +4631,8 @@ export async function run({ browser, base, mode, dist, out }) {
     for (let t = 0; cam.saves().length < n; t += 50) { assert.ok(t < 5000, `waiting for ${n} saves, got ${cam.saves().length}`); await LY.waitForTimeout(50); }
     await LY.waitForTimeout(300);
   };
-  // A status check now, as opening OBS's popover starts one (it cannot open behind the window).
-  const checkNow = () => LY.evaluate(() => document.querySelector("#obs-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
+  // A status check now, as opening the files popover starts one (it cannot open behind the window).
+  const checkNow = () => LY.evaluate(() => document.querySelector("#files-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
   const SMALL = { name: "Live small corner", size: "small", position: "bottom-right" };
   const LARGE = { name: "Live right large", size: 432, position: "right", withinRight: 0.3 };
   const snapshot = (name) => ({ id: name, name, kind: "snapshot", size: 400, position: { x: 28, y: 104 } });
@@ -4302,9 +4701,9 @@ export async function run({ browser, base, mode, dist, out }) {
 
   // Freeing a slot and turning the camera button off and on saves both (3 + 2 of 6).
   cam.layouts.details = ["A", "B", "C"].map(snapshot);
-  await openPop(LY, "#obs-pop");
-  await LY.locator("#obs-pop .camframe").click();
-  await LY.locator("#obs-pop .camframe").click();
+  await openPop(LY, "#files-pop");
+  await LY.locator("#files-pop .camframe").click();
+  await LY.locator("#files-pop .camframe").click();
   await LY.keyboard.press("Escape");
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await savesReach(2);
@@ -4380,9 +4779,9 @@ export async function run({ browser, base, mode, dist, out }) {
   cam.seen.length = 0;
   await openLayoutsLoad();
   await savesReach(1);
-  await openPop(LY, "#obs-pop");
-  await LY.locator("#obs-pop .camframe").click();
-  await LY.locator("#obs-pop .camframe").click();
+  await openPop(LY, "#files-pop");
+  await LY.locator("#files-pop .camframe").click();
+  await LY.locator("#files-pop .camframe").click();
   await LY.keyboard.press("Escape");
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await savesReach(2);
@@ -4472,7 +4871,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // Not connected: no list, one line instead; focus on the list goes to the text.
   await LY.locator(".cue-select").focus();
   await cam.stop();
-  await LY.evaluate(() => document.querySelector("#obs-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
+  await LY.evaluate(() => document.querySelector("#files-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
   await LY.waitForFunction(() => ["reconnecting", "lost"].includes(document.querySelector(".camframe").dataset.state), null, { timeout: 15_000 });
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 30_000 });
   assert.equal(await LY.locator(".cue-pick").isHidden(), true);
@@ -4860,9 +5259,11 @@ export async function run({ browser, base, mode, dist, out }) {
     await TP.waitForTimeout(900);
     const card = await TP.evaluate(() => {
       const r = document.querySelector(".next-up").getBoundingClientRect();
-      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
+      const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+      return { fits: r.left >= 0 && r.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth, top: r.top, belowSaves: saves.height > 0 && r.top >= saves.bottom, aboveLine: r.bottom < document.querySelector(".reading-line").getBoundingClientRect().top };
     });
-    assert.deepEqual([card.fits, card.top < 40, card.aboveLine], [true, true, true], "a card at the top, above the reading line, nothing scrolls sideways");
+    // With OBS off a phone always shows Saves to under OBS's dot (TOOLS-541): the card starts below it, never prints over it.
+    assert.deepEqual([card.fits, card.top < 140, card.belowSaves, card.aboveLine], [true, true, true, true], "a card near the top, below Saves to, above the reading line, nothing scrolls sideways");
     assert.equal((await stripRows(TP)).length, 2, "the switch that just happened and the next one");
     assert.equal(await TP.evaluate(() => { const cs = getComputedStyle(document.querySelector(".script")); return cs.paddingLeft === cs.paddingRight; }), true, "the column's sides stay even");
     await shot(TP, "text-only-mobile");
@@ -4890,12 +5291,14 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(high, { open: true, missed: true, clear: true, hint: true, uncovered: true }, "Missed and Open in view; the card clear of the reading line and above the main screen note");
     await shot(TH, "text-only-mobile-high-line");
     await highPhone.close();
-    // A very small phone window with two long reminders next: too tall at the top and too tall above the
+    // A very small window with two long reminders next: too tall at the top and too tall above the
     // control bar, so the row further ahead waits and the card keeps clear of the line being read.
-    const tinyPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    // (A mouse window: on a touch screen with OBS off the card starts below Saves to and the line may sit
+    // under it, so a 240px phone cannot keep both clear; that case is checked just below.)
+    const tinyPhone = await browser.newContext({ viewport: { width: 320, height: 240 } });
     await tinyPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
     const TT = await tinyPhone.newPage();
-    watch(TT, "text only, tiny phone");
+    watch(TT, "text only, tiny window");
     await TT.goto(await makeLink(longRows, "lex", base));
     await TT.locator(".next-up").waitFor();
     await TT.waitForTimeout(300);
@@ -4930,11 +5333,43 @@ export async function run({ browser, base, mode, dist, out }) {
       return { rows: rows.length, inView: card.top >= 0 && card.bottom <= innerHeight, clear: card.bottom < y || card.top >= y + row };
     }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
+    // A tiny phone with OBS and CamFrame off (TOOLS-541 release fix 2): the card never slides under Saves to,
+    // stays on screen with its first row, upright and held sideways.
+    const savesPhone = await browser.newContext({ ...MOBILE, viewport: { width: 320, height: 240 } });
+    await savesPhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
+    const SP = await savesPhone.newPage();
+    watch(SP, "text only, tiny phone, Saves to");
+    await SP.goto(await makeLink(longRows, "lex", base));
+    await SP.locator(".next-up").waitFor();
+    await SP.locator("#saves-btn").waitFor({ state: "visible" });
+    const besideSaves = () => SP.evaluate(() => {
+      const card = document.querySelector(".next-up").getBoundingClientRect();
+      const saves = document.querySelector("#saves-btn").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
+      return { apart: card.bottom <= saves.top || card.top >= saves.bottom || card.right <= saves.left || card.left >= saves.right,
+        first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight };
+    });
+    await SP.waitForTimeout(300); // the card is placed after layout settles and shows no sign when done; the check is that it stays put
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "320×240 phone, OBS off: the card's first row on screen, never under Saves to");
+    await shot(SP, "text-only-tiny-phone-saves");
+    await SP.setViewportSize({ width: 844, height: 390 });
+    await SP.waitForTimeout(300); // the card is placed again after the resize and shows no sign when done
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "phone held sideways, OBS off: the card's first row on screen, never under Saves to");
+    // The line dragged up under Saves to on a small phone held sideways: the card goes low, and low still starts below Saves to.
+    await SP.evaluate(() => localStorage.setItem("prompter-line", "0.04"));
+    await SP.setViewportSize({ width: 568, height: 320 });
+    await SP.reload();
+    await SP.locator(".next-up").waitFor();
+    await SP.locator("#saves-btn").waitFor({ state: "visible" });
+    await SP.waitForTimeout(300); // the card is placed after layout settles and shows no sign when done
+    assert.deepEqual(await besideSaves(), { apart: true, first: true, inView: true }, "568×320 phone, line under Saves to: the low card's first row on screen, never under Saves to");
+    await savesPhone.close();
     // A phone with the line high and "Reconnecting to speech…" just above it: the card at the top would
-    // run into the note, so it goes low, clear of the note and of the line being read.
+    // run into the note, so it goes low, clear of the note and of the line being read. (The line sits just
+    // low enough for the note to fit under Saves to, which shows at the top on a phone: TOOLS-541.)
     const notePhone = await browser.newContext(MOBILE);
     await notePhone.addInitScript(SPEECH_STUB);
-    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.15"); localStorage.setItem("prompter-voice-ok", "yes"); });
+    await notePhone.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-line", "0.22"); localStorage.setItem("prompter-voice-ok", "yes"); });
     const TN = await notePhone.newPage();
     watch(TN, "text only phone, speech note");
     await TN.goto(await makeLink(longRows, "lex", base));
@@ -4963,7 +5398,7 @@ export async function run({ browser, base, mode, dist, out }) {
       const pillPhone = await browser.newContext(MOBILE);
       await pillPhone.addInitScript(([t]) => {
         localStorage.setItem("prompter-text-only", "on");
-        localStorage.setItem("prompter-line", "0.12");
+        localStorage.setItem("prompter-line", "0.2"); // just under Saves to, which shows at the top on a phone with OBS off (TOOLS-541)
         if (!localStorage.getItem("prompter-agent")) localStorage.setItem("prompter-agent", JSON.stringify({ token: t, createdAt: Date.now() }));
       }, [stripToken]);
       const TQ = await pillPhone.newPage();
@@ -4980,9 +5415,15 @@ export async function run({ browser, base, mode, dist, out }) {
         const pill = box(".ask-pill");
         const y = box(".reading-line").top;
         const overlap = !(card.bottom <= pill.top || card.top >= pill.bottom || card.right <= pill.left || card.left >= pill.right);
-        return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60 };
+        return { place: document.querySelector(".ask-pill").dataset.place, overlap, clear: card.bottom < y || card.top > y + 60, underSaves: pill.top >= box("#saves-btn").bottom };
       });
-      assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true }, "the pill just above the line, the card clear of both");
+      assert.deepEqual(await apart(), { place: "above", overlap: false, clear: true, underSaves: true }, "the pill just above the line and below Saves to, the card clear of both");
+      // A shorter phone brings the line up to where the pill would fit above it only by sliding under Saves to: it goes elsewhere.
+      await TQ.setViewportSize({ width: 390, height: 640 });
+      await TQ.waitForTimeout(300); // the pill keeps its place when it fits, so there is no change to wait for: give the resize time to land
+      assert.equal((await apart()).underSaves, true, "with the line just under Saves to, the pill never goes above it under Saves to");
+      await TQ.setViewportSize({ width: 390, height: 844 });
+      await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
       // The cue box covers the card: the keyboard cannot reach it behind the box.
       await TQ.locator(".ask-pill").click();
       await TQ.locator(".ask-box").waitFor();
@@ -4998,7 +5439,7 @@ export async function run({ browser, base, mode, dist, out }) {
       await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "above");
       await TQ.setViewportSize({ width: 390, height: 440 });
       await TQ.waitForFunction(() => document.querySelector(".ask-pill").dataset.place === "low");
-      assert.deepEqual(await apart(), { place: "low", overlap: false, clear: true }, "on a short screen the pill goes low, and the card above it");
+      assert.deepEqual(await apart(), { place: "low", overlap: false, clear: true, underSaves: true }, "on a short screen the pill goes low, and the card above it");
       await pillPhone.close();
     }
     // A script with nothing hidden: Text only draws the column exactly where Everything does.
@@ -5107,6 +5548,12 @@ export async function run({ browser, base, mode, dist, out }) {
   await fileCam.start();
   await o.goto(fileUrl + new URL(await makeLink(CUE_SCRIPT, "lex", base)).hash);
   await o.locator(".section").first().waitFor();
+  // CamFrame's switch is under Saves to, which this test reaches by the record light with OBS on (TOOLS-541): a stand-in OBS at its own
+  // address answers, so the copy logs no refused connection.
+  const fileObs = await startObsStandin();
+  await o.evaluate((port) => localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`), fileObs.port);
+  await viaPop(o, ".obs");
+  await o.waitForFunction(() => document.querySelector("#obs-pop .obs").dataset.state === "on", null, { timeout: 10_000 });
   await viaPop(o, ".camframe");
   await o.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   await passCueOn(o, 0);
@@ -5115,6 +5562,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(fileCam.seen.length && fileCam.seen.every((r) => r.origin === "null"), "a file:// copy calls CamFrame from Origin null");
   await fileCam.stop();
   await offline.close();
+  await fileObs.stop();
   ok("offline: file:// start screen (Copy MCP copies the open server's message, no live states) and demo, file:// #s= link and an embedded offline copy all work; the CamFrame link from a file:// copy sends its cue with Origin null");
 
   assert.deepEqual(errors, [], errors.join("\n"));

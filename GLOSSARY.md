@@ -42,7 +42,7 @@ A list line that starts with `-` or `*`, shown with an orange dot.
 _Avoid_: bullet (in screens and messages to Lex)
 
 **Reminder**:
-A line in square brackets, `[like this]`, meant for the reader and not said aloud; small and muted on screen. Still open for Lex: reminder or note (see the open questions at the end).
+A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, three quarters of the text size and never under 28px (TOOLS-543). Still open for Lex: reminder or note (see the open questions at the end).
 _Avoid_: note (on screen, until Lex decides)
 
 **Camera cue**:
@@ -112,10 +112,14 @@ _Avoid_: Settings
 Opens from the control bar's Main screen button: opens or closes the main screen, and lists the script's pages and where each one is.
 
 **OBS popover**:
-Opens from the dot by the record light: the OBS link, its password and the CamFrame link.
+Opens from the dot by the record light: the OBS link, its address and its password.
 
 **Files popover**:
-Opens from the saves line under the record light: the project folder, each scene's takes with their star, and best-takes.md.
+Opens from the saves line under the record light: the project folder, each scene's takes with their star, best-takes.md and the CamFrame link.
+
+**Saves line**:
+The line under the record light (with OBS off, under OBS's dot) that reads "Saves to" and the project folder; it opens the Files popover. On a phone or a narrow window it shows only the folder, so words on screen call it **the folder line** there.
+_Avoid_: Saves to button
 
 **Width**:
 How wide the script column is, from 20 to 100 % of the window, with the steps **Narrow**, **Medium** and **Full**.
@@ -136,8 +140,15 @@ The control bar's menu for opening a script (a file or a paste), copying the ope
 The dialog where a script is pasted, with the **Camera cues** list to insert one.
 
 **Pre-open**:
-On opening the main screen, every page the script uses opens once on the main screen by itself before the take, then the main screen goes back to the reading line's page.
+On opening the main screen, every page the script uses opens once by itself, all at once, before the take (a tab each in the helper's window, or a window of its own each without the helper), then the main screen goes back to the reading line's page. Only a page that did not open is named, with its reason and a **Retry** button.
 _Avoid_: Before recording (the old dialog, now on the Producer)
+
+**Show pages**:
+The button in the Main screen popover that unfolds the full list of the script's pages and how each pre-opened; folded away by default, as only failures need a look.
+
+**Install the helper**:
+The one short link in the Main screen popover to the browser helper's download, shown only while the helper is not linked and the browser can take it.
+_Avoid_: helper instructions, install text
 
 ### Following and the main screen
 
@@ -204,7 +215,10 @@ The connection to CamFrame on the person's computer, which moves the camera for 
 One of the two CamFrame Scenes the Prompter can make: "Live small corner" and "Live right large".
 
 **OBS link**:
-The connection to OBS on the person's computer, to start and stop recording.
+The connection to OBS, on this computer or another one at the OBS address, to start and stop recording.
+
+**OBS address**:
+Where the OBS link finds OBS: the IP and port from OBS's Show Connect Info, such as 192.168.1.20:4455. Empty means this computer, 127.0.0.1:4455.
 
 **Record light**:
 The small light at the top centre that shows the scene and take ("S2 · T1") and whether OBS is recording; R, Enter or a click starts and stops a take.

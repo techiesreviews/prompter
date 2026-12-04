@@ -198,15 +198,15 @@
     border: 2px solid var(--ql); border-radius: 0.3em; background: var(--panel);
   }
   .ql small { display: block; margin-block-end: 0.3em; font: 500 max(12px, 0.28em)/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
-  .note { color: var(--muted); font-size: 0.5em; font-weight: 500; }
-  /* A camera cue line reads as an instruction, link on or off, small and
-     dimmed: a camera mark and "Camera: face small" in bold, its other words plain. */
-  .cue { font-size: 0.56em; }
+  /* Reminder, camera cue and spotlight lines (TOOLS-543, Lex: "way too small for me to read ... set a
+     minimum size"): three quarters of the text size, never under 28px, so they read from the recording spot. */
+  .note { color: var(--muted); font-size: max(28px, 0.75em); font-weight: 500; }
+  /* A camera cue line reads as an instruction, link on or off, dimmed like a
+     reminder: a camera mark and "Camera: face small" in bold, its other words plain. */
   .cue-icon { margin-inline-end: 0.35em; vertical-align: -0.12em; }
   .cue-what { font-weight: 700; }
   /* A spotlight line (TOOLS-491 step 5) reads like a cue: a zoom mark, "Spotlight:" in bold and the words.
      When the main screen could not spotlight them it says so on the line itself, like Text only's Missed. */
-  .spot { font-size: 0.56em; }
   .spot-state { font-weight: 700; color: var(--accent); }
   .spot-state:empty { display: none; }
   /* Paragraphs. In the Lines layout each row of a paragraph (it ends after a
@@ -311,6 +311,8 @@
     }
     /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
     :root:has(.rec:not([hidden], [data-off])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
+    /* Without hover, Saves to always shows under OBS's dot with OBS off (TOOLS-541): the card starts below it too, never over it. */
+    @media (hover: none) { :root:has(.rec[data-off]:not([hidden])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); } }
     .next-up[data-low] { inset-block: auto calc(var(--dock-h, 88px) + 8px); } /* above the control bar and any note over it */
     :root:has(.ask-pill[data-place="low"]:not([hidden])) .next-up[data-low] { inset-block-end: max(calc(var(--dock-h, 88px) + 56px), calc(136px + env(safe-area-inset-bottom, 0px))); } /* and above the low cue pill (the speech note, when low too: placeNext) */
     .next-up-label { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
@@ -392,6 +394,11 @@
     :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
       inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
     }
+    @media (hover: none) { /* and below Saves to, which always shows under OBS's dot with OBS off (TOOLS-541) */
+      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box {
+        inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
+      }
+    }
   }
   .ask-box:focus { outline: none; } /* no ring or edge on the box (Lex, 2026-11-25); its buttons keep theirs */
   .ask-text {
@@ -449,22 +456,21 @@
   .clock[data-running="false"] { color: var(--muted); }
   .clock[data-late="true"] { color: var(--accent); }
   /* Main screen and Follow my voice: a dot when on (green) or opening (grey, blinking); the main
-     screen counts its pages while they open (the badge). */
+     screen's dot takes the accent once a page did not open (warn). */
   .screen-btn { display: inline-flex; gap: 7px; align-items: center; }
-  .badge { font: 600 12px/1 var(--font-body); background: var(--chip-hover); color: var(--text); border-radius: 999px; padding: 3px 6px; }
-  .badge[hidden] { display: none; }
   .dock-btn .state-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--ok); display: none; }
-  .dock-btn[data-state="on"] .state-dot { display: block; }
+  .dock-btn:is([data-state="on"], [data-state="warn"]) .state-dot { display: block; }
+  .dock-btn[data-state="warn"] .state-dot { background: var(--accent); }
   .dock-btn[data-state="busy"] .state-dot { display: block; background: var(--muted); animation: blink 1s infinite; }
-  .dock-btn .state-dot, .badge {
+  .dock-btn .state-dot {
     opacity: 0; transform: scale(.95);
     transition: opacity var(--t-out-small) var(--ease-out), transform var(--t-out-small) var(--ease-out), display var(--t-out-small) allow-discrete;
   }
-  .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) {
+  .dock-btn:is([data-state="on"], [data-state="warn"], [data-state="busy"]) .state-dot {
     opacity: 1; transform: none;
     transition: opacity var(--t-in-small) var(--ease-enter), transform var(--t-in-small) var(--ease-enter), display var(--t-in-small) allow-discrete;
   }
-  @starting-style { .dock-btn:is([data-state="on"], [data-state="busy"]) .state-dot, .badge:not([hidden]) { opacity: 0; transform: scale(.95); } }
+  @starting-style { .dock-btn:is([data-state="on"], [data-state="warn"], [data-state="busy"]) .state-dot { opacity: 0; transform: scale(.95); } }
   @media (hover: hover) and (pointer: fine) {
     .dock-btn:hover { background: var(--panel-2); }
     .dock-btn.auto:hover { background: var(--accent-hover); }
@@ -476,6 +482,8 @@
     font: 500 13px/1.2 var(--font-body); color: var(--text); background: var(--chip); box-shadow: var(--shadow);
     opacity: 0; visibility: hidden;
   }
+  /* The Main screen tip says its state, which can be long: it wraps instead of running off a narrow window. */
+  .screen-btn::after { white-space: normal; inline-size: max-content; max-inline-size: min(200px, 80vw); text-align: center; }
   .dock-btn:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) and (pointer: fine) { .dock-btn:hover::after { opacity: 1; visibility: visible; transition-delay: 300ms; } }
   .dock-btn[aria-expanded="true"]::after { display: none; }
@@ -613,8 +621,8 @@
   .rec > * { pointer-events: auto; }
   .rec-row { display: flex; gap: 4px; align-items: center; }
   .rec > .rec-row { position: relative; z-index: 1; }
-  /* OBS off: only its dot shows. */
-  .rec[data-off] > :not(.rec-row), .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
+  /* OBS off: only its dot shows, with Saves to under it, as CamFrame's switch is in the files popover (TOOLS-541). */
+  .rec[data-off] > :not(.rec-row, .saves), .rec[data-off] .rec-row > :not(.obs-dot) { display: none; }
   /* The link to OBS: a dot (grey off, blinking while it connects, green on) that opens OBS's popover. */
   .obs-dot { position: relative; display: grid; place-items: center; inline-size: 24px; block-size: 40px; padding: 0; background: transparent; border: 0; border-radius: 8px; cursor: pointer; }
   .obs-dot::before { content: ""; inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--dim); }
@@ -760,11 +768,18 @@
     .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
     .scene-takes { grid-column: 2; justify-content: flex-start; }
   }
-  .obs-pass { display: grid; gap: 6px; margin-block: 4px 8px; }
-  .obs-pass[hidden] { display: none; }
-  .obs-pass label { font-weight: 600; font-size: 14px; }
-  .obs-pass input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
-  .obs-pass input::placeholder { color: var(--muted); opacity: 1; }
+  /* OBS's address (TOOLS-541) and password, under its row. */
+  :is(.obs-addr, .obs-pass) { display: grid; gap: 6px; margin-block: 4px 8px; }
+  :is(.obs-addr, .obs-pass)[hidden] { display: none; }
+  :is(.obs-addr, .obs-pass) label { font-weight: 600; font-size: 14px; }
+  :is(.obs-addr, .obs-pass) input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
+  :is(.obs-addr, .obs-pass) input::placeholder { color: var(--muted); opacity: 1; }
+  .obs-addr input[aria-invalid="true"] { background: color-mix(in oklch, var(--accent) 22%, var(--chip)); } /* an address that does not read: kept, not used */
+  .obs-addr-hint { margin: 0; font-size: 13px; color: var(--muted); }
+  .obs-addr-hint[hidden] { display: none; }
+  /* CamFrame's link, in the folder popover under the 0- mark; first with OBS off (TOOLS-541). */
+  .camframe-rows { margin-block-start: 12px; }
+  .camframe-rows:first-child { margin-block: 0 12px; }
   /* The 0- mark (TOOLS-500): where the takes go, and whether the best take's files get 0- in front. */
   .obs-mark[hidden] { display: none; }
   .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -846,7 +861,7 @@
   .pop .dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--dim); margin-block-start: 1px; }
   .pop .row.ok .dot { background: var(--ok); }
   .pop .row.busy .dot { background: var(--muted); animation: blink 1s infinite; }
-  .pop .row b { display: block; font-weight: 600; font-size: 14px; }
+  .pop .row b { display: block; font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
   .pop .row .s { display: block; font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
   /* The main screen's row: "Open on" names the screen as the system calls it, which can be long. The button wraps
      at 9em, and goes under the words when they would have less than 7em beside it (a narrow window), rather than squeezing them. */
@@ -857,8 +872,14 @@
   .pop .row.ok .s { color: var(--muted); }
   .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
   .pop p { margin: 0 0 12px; color: var(--muted); }
-  .pop .note { margin: 12px 0 0; font-size: 13px; color: var(--dim); }
-  .pop .actions { display: flex; gap: 8px; justify-content: flex-end; margin-block-start: 12px; }
+  .pop .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-block-start: 12px; }
+  .pop .actions:not(:has(> :not([hidden]))) { display: none; } /* nothing left to show in it */
+  /* A page that did not open: the accent dot, its reason, Retry and the helper's link (TOOLS-540). */
+  .pop .row.warn .dot { background: var(--accent); }
+  .pop .row.warn .s { color: var(--text); }
+  .pop .helper-link { margin-inline-end: auto; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+  .pop .helper-link[hidden] { display: none; }
+  @media (hover: hover) and (pointer: fine) { .pop .helper-link:hover { color: var(--text); } }
   @keyframes blink { 50% { opacity: 0.25; } }
 
   @media (max-width: 1000px) { .edge { display: none; } }
@@ -876,7 +897,7 @@
     .rec:is(:hover, .near, :has(:focus-visible)) .rec-star,
     .rec:is(:hover, :has(:focus-visible)) .saves, body:has(#files-pop:popover-open) .saves { transition: opacity var(--fly-in) ease-out, visibility 0s !important; }
     .rec:has(:focus-visible) .saves, .rec:has(.rec-star:focus-visible) .rec-star { transition: none !important; }
-    .edge, .files .f, .md .ln, .badge, .dock-btn .state-dot { transition: none; }
+    .edge, .files .f, .md .ln, .dock-btn .state-dot { transition: none; }
     .files .f.new, .pop .row.busy .dot, .rec-star[data-busy], .dock-btn[data-state="busy"] .state-dot, .obs-dot[data-state="busy"]::before { animation: none; }
   }
 
@@ -933,7 +954,8 @@
   <div class="edge" id="edge-l" role="slider" tabindex="0" aria-label="Text width, left edge" aria-valuemin="20" aria-valuemax="100"></div>
   <div class="edge" id="edge-r" role="slider" tabindex="0" aria-label="Text width, right edge" aria-valuemin="20" aria-valuemax="100"></div>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
-  <!-- With OBS off only its dot shows (data-off): the record light, the star and where takes save come with OBS. -->
+  <!-- With OBS off only its dot shows (data-off), with where takes save under it, as that opens CamFrame's switch
+       (TOOLS-541): the record light and the star come with OBS. -->
   <div class="rec" id="rec" role="group" aria-label="Record light" data-off>
     <div class="rec-row">
       <button class="rec-light" type="button" data-action="rec" aria-keyshortcuts="R"><span class="rec-dot" aria-hidden="true"></span><span class="rec-tag"></span><span class="rec-time">00:00</span></button>
@@ -993,9 +1015,8 @@
     <button class="dock-btn look-btn" id="look-btn" type="button" popovertarget="look-pop" aria-label="Reading look" data-tip="Reading look">
       <svg width="24" height="22" viewBox="0 0 26 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 19 8 5l6 14M4.5 14h7"/><path d="M16.5 19l4-9 4 9M17.8 16h5.4"/></svg>
     </button>
-    <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen">
+    <button class="dock-btn screen-btn" id="screen-btn" type="button" popovertarget="screen-pop" data-state="off" aria-label="Main screen: off" data-tip="Main screen: off">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-      <span class="badge" id="screen-badge" aria-hidden="true" hidden></span>
       <span class="state-dot" aria-hidden="true"></span>
     </button>
     <button class="dock-btn voice-btn" id="voice-btn" type="button" data-state="off" aria-pressed="false" aria-label="Follow my voice" data-tip="Follow my voice" hidden>
@@ -1046,6 +1067,10 @@
     <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
     <button class="btn obs-mark-fix" type="button" hidden></button>
   </fieldset>
+  <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light; app.js puts it first with OBS off). -->
+  <div class="rows camframe-rows">
+    <div class="row camframe-row"><span class="dot"></span><span><b>CamFrame</b><span class="s camframe-s">Off</span></span><button class="btn switch camframe" type="button" aria-pressed="false" data-state="off" aria-label="CamFrame link: off">Turn on</button></div>
+  </div>
 </div>
 
 <div class="pop look-pop" id="look-pop" popover aria-label="Reading look">
@@ -1105,13 +1130,20 @@
 <!-- The main screen; the script's pages open by themselves once it is on (prepRun in app.js). -->
 <div class="pop screen-pop" id="screen-pop" popover aria-label="Main screen">
   <div class="rows">
-    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
+    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
+  </div>
+  <div class="group" id="page-fails" role="group" aria-label="Pages that did not open" hidden>
+    <div class="rows" id="fail-rows"></div>
+    <div class="actions"><a class="helper-link" id="fail-helper" download hidden>Install the helper</a><button class="btn" type="button" data-action="retry-pages">Retry</button></div>
+  </div>
+  <div class="actions pages-foot">
+    <a class="helper-link" id="screen-helper" download>Install the helper</a>
+    <button class="btn" id="pages-toggle" type="button" data-action="toggle-pages" aria-expanded="false" aria-controls="page-group" hidden>Show pages</button>
   </div>
   <div class="group" id="page-group" hidden>
     <h4>Pages for this script</h4>
     <div class="rows" id="page-rows"></div>
   </div>
-  <p class="note">Helper and pop-up permission are set up in the Producer.</p>
 </div>
 
 <!-- Follow my voice: asked the first time only. -->
@@ -1120,15 +1152,13 @@
   <div class="actions"><button class="btn" id="voice-no" type="button">Not now</button><button class="btn primary" id="voice-yes" type="button">Turn on</button></div>
 </div>
 
-<!-- The links to OBS and CamFrame, by the record light. -->
-<div class="pop obs-pop" id="obs-pop" popover aria-label="OBS and CamFrame">
+<!-- The link to OBS, by the record light: on this computer, or at the address typed here (TOOLS-541). -->
+<div class="pop obs-pop" id="obs-pop" popover aria-label="OBS">
   <div class="rows">
     <div class="row obs-row"><span class="dot"></span><span><b>OBS</b><span class="s obs-s">Off</span></span><button class="btn switch obs" type="button" aria-pressed="false" data-state="off" aria-label="OBS link: off">Turn on</button></div>
   </div>
+  <div class="setting obs-addr" hidden><label for="obs-address">OBS address</label><input id="obs-address" class="obs-address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="127.0.0.1:4455"><p class="obs-addr-hint" id="obs-address-hint" hidden>Not used: type an address like 192.168.1.20:4455</p></div>
   <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false" placeholder="Only if OBS asks for one"></div>
-  <div class="rows">
-    <div class="row camframe-row"><span class="dot"></span><span><b>CamFrame</b><span class="s camframe-s">Off</span></span><button class="btn switch camframe" type="button" aria-pressed="false" data-state="off" aria-label="CamFrame link: off">Turn on</button></div>
-  </div>
 </div>
 
 <dialog class="dialog paste-dialog" aria-labelledby="paste-title">
