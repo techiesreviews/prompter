@@ -3722,8 +3722,10 @@ function showCueMenu() {
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
   // CamFrame's switch is under Saves to: by the record light with OBS on; with OBS off, under OBS's dot, where on a
-  // computer Saves to shows only once the dot is pointed at or tabbed to (TOOLS-541).
-  const dot = "point at the dot at the top (or tab to it) and open Saves to under it";
+  // computer Saves to shows only once the dot is pointed at or tabbed to, and on a touch screen always (TOOLS-541).
+  const dot = matchMedia("(hover: none)").matches
+    ? "open Saves to under the dot at the top"
+    : "point at the dot at the top (or tab to it) and open Saves to under it";
   off.textContent = camframe.on
     ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
       (obs.on ? "" : ` To turn CamFrame off, ${dot}.`)
