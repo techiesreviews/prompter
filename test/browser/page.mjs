@@ -2339,7 +2339,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await viaPop(bare, ".screen"); // no pre-open to wait for: there is no page
   await bare.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on");
   assert.deepEqual([await bare.locator("#screen-btn").getAttribute("data-state"), await bare.locator("#screen-btn").getAttribute("aria-label")],
-    ["on", "Main screen: on"], "a script with no pages: the button's name claims no pages are open");
+    ["on", "Main screen: on"], "a script with no pages: the button's name does not say all pages are open");
   await bare.close();
   const visits = () => L.evaluate(() => window.__screen.visits.slice());
   const lastVisit = async () => (await visits()).at(-1);

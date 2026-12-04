@@ -40,6 +40,9 @@ test("a spotlight's words keep their stops: they run past them to a Face sentenc
   assert.deepEqual(spotCue('Spotlight: "St. Louis plan"'), { spot: { words: "St. Louis plan" } }, "quotes keep such a stop in");
   assert.deepEqual(spotCue("Spotlight: “St. Louis. The plan”."), { spot: { words: "St. Louis. The plan" } });
   assert.equal(spotRest("Spotlight: “St. Louis. The plan”. Point at it."), "Point at it.", "after the closing quote a note can follow");
+  assert.deepEqual(classify("[Spotlight: “Settings. Face ID”]"), { type: "note", text: "Spotlight: “Settings. Face ID”", spot: { words: "Settings. Face ID" } }, "quotes keep a Face word in too");
+  assert.deepEqual(spotCue("Spotlight: the table; point at it"), { spot: { words: "the table; point at it" } }, "only a full stop before a capital, or a Face sentence, ends words without quotes");
+  assert.deepEqual(spotCue("Spotlight: the table. 30 seconds here."), { spot: { words: "the table. 30 seconds here" } });
 });
 
 test("a spotlight with no spoken line after it in its section is a warning: it never goes on", () => {
@@ -50,6 +53,7 @@ test("a spotlight with no spoken line after it in its section is a warning: it n
     assert.deepEqual([problems[0].severity, problems[0].line], ["warning", 5]);
     assert.match(problems[0].message, /no spoken line after it in this section, so it never goes on/);
   }
+  assert.equal(check("### **1 · DEMO · 00:00**\n\n[Spotlight: the table]\n\nQL: What now?\n", "default").problems.filter((p) => p.code === "spotlight").length, 1, "a main question line is not spoken");
   for (const spoken of ["Look here.", "- a point", "> **Next: more.**", "Right now: look."]) {
     assert.deepEqual(check(`### **1 · DEMO · 00:00**\n\n[Spotlight: the table]\n\n${spoken}\n`, "default").problems.filter((p) => p.code === "spotlight"), [], spoken);
   }
