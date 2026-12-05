@@ -9,6 +9,7 @@ import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey, markMoves,
   takeReady, obsRemux, folderBest, nameOf, TAKES_KEPT, dirName, takesPlace, wrongFolder, titleCase, bestTakesMd,
+  FAVOURITES, FAVOURITES_KEPT, favouritesValue,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -2449,6 +2450,49 @@ test("TOOLS-500: the link reads the folder OBS records to; null while OBS is out
   obs.answer = null;
   l.turn(false);
   assert.equal(await l.recordDir(), null, "the link off: not known");
+});
+
+test("TOOLS-500 spike: the favourites list keeps one name per scene folder, newest first, at most 20", () => {
+  assert.deepEqual(FAVOURITES, { parameterCategory: "TechiesPrompter", parameterName: "Favourites" });
+  const a3 = "proj/02-intro/scene-02-intro-take-03";
+  const a5 = "proj/02-intro/scene-02-intro-take-05";
+  const b1 = "proj/03-demo/scene-03-demo-take-01";
+  assert.equal(favouritesValue(null, a3), a3, "nothing yet: just this one");
+  assert.equal(favouritesValue("", a3), a3);
+  assert.equal(favouritesValue(a3, b1), `${b1}|${a3}`, "another scene: both kept, newest first");
+  assert.equal(favouritesValue(`${b1}|${a3}`, a5), `${a5}|${b1}`, "the same scene: the old favourite makes way");
+  assert.equal(favouritesValue(`${b1}|${a3}`, "proj/02-intro/"), `proj/02-intro/|${b1}`, "an empty file part: the scene has no favourite now");
+  const many = Array.from({ length: 25 }, (_, i) => `proj/${String(i + 10)}-s/scene-${String(i + 10)}-s-take-01`).join("|");
+  const kept = favouritesValue(many, a3).split("|");
+  assert.equal(kept.length, FAVOURITES_KEPT);
+  assert.equal(FAVOURITES_KEPT, 20);
+  assert.equal(kept[0], a3);
+});
+
+test("TOOLS-500 spike: the link tells OBS the favourite take through a profile setting the add-on reads", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  const a3 = "proj/02-intro/scene-02-intro-take-03";
+  const b1 = "proj/03-demo/scene-03-demo-take-01";
+  assert.equal(await l.markFavourite(a3), true);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], a3);
+  assert.equal(await l.markFavourite(b1), true);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`, "read first, then the merged list");
+  const sets = obs.requests("SetProfileParameter").filter((r) => r.requestData?.parameterCategory === "TechiesPrompter");
+  assert.equal(sets.length, 2);
+  obs.answer = (type) => (type === "SetProfileParameter" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.markFavourite(a3), false, "refused: not marked");
+  obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.markFavourite(a3), false, "the old list unread: not marked");
+  assert.equal(obs.requests("SetProfileParameter").filter((r) => r.requestData?.parameterCategory === "TechiesPrompter").length, 3, "and nothing written over it");
+  obs.answer = null;
+  delete obs.profile["TechiesPrompter/Favourites"];
+  await Promise.all([l.markFavourite(a3), l.markFavourite(b1)]);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`, "two stars at once: neither is lost");
+  l.turn(false);
+  assert.equal(await l.markFavourite(a3), false, "the link off: not marked");
 });
 
 test("TOOLS-500: the 0- mark's folder is checked against the one OBS records to, by name", () => {

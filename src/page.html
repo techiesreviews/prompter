@@ -475,12 +475,34 @@
     .dock-btn:hover { background: var(--panel-2); }
     .dock-btn.auto:hover { background: var(--accent-hover); }
   }
-  /* Tooltips: on hover with a mouse, and on keyboard focus; never over an open popover. */
+  /* Tooltips: on hover with a mouse, and on keyboard focus; never over an open popover. Each bar
+     button is an anchor with its own name, and its tip and popover sit next to it (TOOLS-556). */
+  .open-btn { --anchor: --open-btn; }
+  .dock-btn.prev { --anchor: --prev-btn; }
+  .dock-btn.auto { --anchor: --auto-btn; }
+  .dock-btn.next { --anchor: --next-btn; }
+  .dock-btn.clock { --anchor: --clock-btn; }
+  .look-btn { --anchor: --look-btn; }
+  .screen-btn { --anchor: --screen-btn; }
+  .voice-btn { --anchor: --voice-btn; }
+  .camframe-btn { --anchor: --camframe-btn; }
+  .dock-btn { anchor-name: var(--anchor); }
   .dock-btn::after {
     content: attr(data-tip); position: absolute; inset-block-end: calc(100% + 12px); inset-inline-start: 50%; translate: -50% 0;
     padding: 6px 10px; border-radius: 8px; white-space: nowrap; pointer-events: none;
     font: 500 13px/1.2 var(--font-body); color: var(--text); background: var(--chip); box-shadow: var(--shadow);
     opacity: 0; visibility: hidden;
+  }
+  /* With anchor positioning the tip sits above its button, slides along the bar to stay 8px inside
+     the window, and goes under the button when there is no room above. The check names position-area,
+     as Chrome 125 to 128 knew position-anchor under older names for the rest. */
+  @supports (position-area: block-start span-all) {
+    .dock-btn::after {
+      position: fixed; position-anchor: var(--anchor); inset: auto; translate: none;
+      margin: 0; margin-block-end: 12px; margin-inline: 8px;
+      position-area: block-start span-all;
+      position-try-fallbacks: block-start span-inline-end, block-start span-inline-start, flip-block;
+    }
   }
   /* The Main screen tip says its state, which can be long: it wraps instead of running off a narrow window. */
   .screen-btn::after { white-space: normal; inline-size: max-content; max-inline-size: min(200px, 80vw); text-align: center; }
@@ -500,9 +522,10 @@
   .note-row .btn.primary { font-size: 19px; padding: 8px 16px; }
   @media (pointer: coarse) { .note-row .btn { min-block-size: 44px; } } /* 44px targets on phones */
 
-  /* Popovers, raised (no border or ring). Open sits above its bar button (anchor positioning); the
-     others, and Open where the browser has no anchors, are placed by app.js (place): centred over
-     the bar button or the record light, beside the scene rail. */
+  /* Popovers, raised (no border or ring). Each sits next to the button that opens it with anchor
+     positioning: the bar's above their button, OBS and Saves to under the record light. Where the
+     browser has no anchors, app.js (place) centres them over the bar button or the record light,
+     beside the scene rail. */
   .pop {
     position: fixed; inset: auto; margin: 0; padding: 16px;
     inline-size: min(360px, calc(100vw - 32px)); max-block-size: min(72vh, 640px); overflow: auto; overscroll-behavior: contain;
@@ -512,9 +535,29 @@
   .pop.wide { inline-size: min(780px, calc(100vw - 32px)); }
   .pop h4 { margin: 0 0 6px; font: 500 12px/1.4 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
   .open-pop { margin: 0 8px 12px; padding: 8px; inline-size: max-content; max-inline-size: calc(100vw - 16px); max-block-size: none; border-radius: 14px; min-inline-size: 240px; }
-  .open-btn { anchor-name: --open-btn; }
-  @supports (position-anchor: --a) {
-    .open-pop { position-anchor: --open-btn; position-area: top; position-try-fallbacks: top span-right, top span-left, bottom; }
+  .rec-row .obs-dot { anchor-name: --obs-dot; }
+  .rec .saves { anchor-name: --saves-btn; }
+  /* On a short window a popover takes the side with more room and is never taller than that room
+     (100% is the room the position area gives it), so it scrolls inside instead of running off. */
+  @supports (position-area: block-start span-all) {
+    .open-pop { position-anchor: --open-btn; }
+    .look-pop { position-anchor: --look-btn; }
+    .screen-pop { position-anchor: --screen-btn; }
+    .voice-pop { position-anchor: --voice-btn; }
+    .obs-pop { position-anchor: --obs-dot; }
+    .files-pop { position-anchor: --saves-btn; }
+    .pop:is(.open-pop, .look-pop, .screen-pop, .voice-pop) {
+      margin: 0; margin-block-end: 12px; margin-inline: 8px; --pop-dy: 4px; transform-origin: bottom center;
+      max-block-size: min(72vh, 640px, calc(100% - 12px)); position-try-order: most-block-size;
+      position-area: block-start span-all;
+      position-try-fallbacks: block-start span-inline-end, block-start span-inline-start, flip-block;
+    }
+    .pop:is(.obs-pop, .files-pop) {
+      margin: 0; margin-block-start: 8px; margin-inline: 8px;
+      max-block-size: min(72vh, 640px, calc(100% - 8px)); position-try-order: most-block-size;
+      position-area: block-end span-all;
+      position-try-fallbacks: block-end span-inline-end, block-end span-inline-start, flip-block;
+    }
   }
   @media (prefers-reduced-motion: no-preference) {
     .pop {
@@ -1141,13 +1184,8 @@
     <div class="rows" id="fail-rows"></div>
     <div class="actions"><a class="helper-link" id="fail-helper" download hidden>Install the helper</a><button class="btn" type="button" data-action="retry-pages">Retry</button></div>
   </div>
-  <div class="actions pages-foot">
+  <div class="actions">
     <a class="helper-link" id="screen-helper" download>Install the helper</a>
-    <button class="btn" id="pages-toggle" type="button" data-action="toggle-pages" aria-expanded="false" aria-controls="page-group" hidden>Show pages</button>
-  </div>
-  <div class="group" id="page-group" hidden>
-    <h4>Pages for this script</h4>
-    <div class="rows" id="page-rows"></div>
   </div>
 </div>
 

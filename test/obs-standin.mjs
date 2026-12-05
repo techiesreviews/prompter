@@ -56,6 +56,8 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
     answer: null,
     seen: [],
     record: { active: false, path: "", format: "%CCYY-%MM-%DD %hh-%mm-%ss", directory: "D:\\Stream", remux: null },
+    /** Other profile parameters the page set, by "Category/Name" (as OBS keeps any in the profile's file). */
+    profile: {},
     connections: 0,
     /** How long after answering StopRecord the recording has really stopped (OBS answers first). */
     stopLag: 20,
@@ -117,11 +119,12 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
         if (requestData.parameterCategory === "Output" && requestData.parameterName in params()) reply(true, { parameterValue: params()[requestData.parameterName], defaultParameterValue: "%CCYY-%MM-%DD %hh-%mm-%ss" });
         // Auto remux (the profile's Video/AutoRemux): `record.remux` "true" or "false", null for OBS's own default (on).
         else if (requestData.parameterCategory === "Video" && requestData.parameterName === "AutoRemux") reply(true, { parameterValue: obs.record.remux, defaultParameterValue: "true" });
-        else reply(true, { parameterValue: null, defaultParameterValue: null });
+        else reply(true, { parameterValue: obs.profile[`${requestData.parameterCategory}/${requestData.parameterName}`] ?? null, defaultParameterValue: null });
         break;
       case "GetRecordDirectory": reply(true, { recordDirectory: obs.record.directory }); break;
       case "SetProfileParameter":
         if (requestData.parameterCategory === "Output" && requestData.parameterName === "FilenameFormatting") obs.record.format = String(requestData.parameterValue);
+        else obs.profile[`${requestData.parameterCategory}/${requestData.parameterName}`] = requestData.parameterValue ?? null;
         reply(true);
         break;
       case "StartRecord":

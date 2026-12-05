@@ -15,4 +15,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # LuaJIT runs the OBS add-on's tests (test/obs-addon.test.mjs); OBS runs its scripts in the same Lua.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends luajit
       - run: node --test test/*.test.mjs
