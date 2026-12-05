@@ -760,10 +760,16 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(await playLook(), PLAY_ON_WAITING, "Play shows auto-scroll on, waiting for the cue");
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_OFF_WAITING, "a click turns it off, and Play shows it");
+    // Turning auto-scroll off settles the nearest line onto the reading line, as it always does; when auto-scroll
+    // had moved a little before the box opened (a slower server), that settle is a small move, never a line on.
+    await A.waitForTimeout(300);
+    const atOff = await A.evaluate(() => scrollY);
+    const lineH = await A.locator("[data-k]").first().evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    assert.ok(Math.abs(atOff - atPause) < lineH, `off only settles onto the nearest line: ${atPause} -> ${atOff} (line ${lineH}px)`);
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_ON_WAITING, "a second click turns it on again, and Play shows it");
     await A.waitForTimeout(300);
-    assert.equal(await A.evaluate(() => scrollY), atPause, "on or off, the script waits for the box");
+    assert.equal(await A.evaluate(() => scrollY), atOff, "on or off, the script waits for the box");
     // Space on a focused button of the control bar means auto-scroll while the box shows too, as it does without
     // the box: Play shows the change, the script still waits, and Look does not open.
     await (await dock(A, ".auto")).focus();
@@ -775,7 +781,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await A.waitForTimeout(300);
     assert.deepEqual(
       [await A.evaluate(() => scrollY), await A.locator("#look-pop").evaluate((p) => p.matches(":popover-open")), await askBox.isVisible()],
-      [atPause, false, true],
+      [atOff, false, true],
       "the script still waits for the box, Look stays closed and the cue still shows",
     );
     await askBox.focus(); // back from the control bar, so Enter is Use again
@@ -791,7 +797,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await A.keyboard.press("PageUp");
     await A.keyboard.press("ArrowLeft");
     assert.deepEqual(await boxRow(), ["audience", AUD.text, "●○○"]);
-    assert.equal(await A.evaluate(() => scrollY), atPause, "no section jump");
+    assert.equal(await A.evaluate(() => scrollY), atOff, "no section jump");
     // A new cue while one is being read: the box stays on it, and the oldest drops off (at most three wait).
     await agentCall(token, "push_suggestions", { items: [STEER] });
     assert.deepEqual(await boxRow(), ["audience", AUD.text, "○●○"], "still on the audience question, now second");
@@ -842,6 +848,7 @@ export async function run({ browser, base, mode, dist, out }) {
     await askBox.waitFor();
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_OFF_WAITING);
+    await A.waitForTimeout(300); // the pause's settle onto the nearest line has ended
     await A.mouse.click(12, 12);
     await askBox.waitFor({ state: "hidden" });
     const stopped = await A.evaluate(() => scrollY);
@@ -877,7 +884,8 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(await askBox.evaluate((b) => [b.scrollWidth <= b.clientWidth, b.querySelector(".ask-text").scrollWidth <= b.querySelector(".ask-text").clientWidth]), [true, true], "a long link wraps");
     await A.keyboard.press("Escape"); // skips the link cue
     // A tap beside the box closes it; the cue waits behind the pill again.
-    await A.mouse.click(195, 12);
+    // (Clear of the OBS dot, whose 44px touch target sits over the top centre on a phone.)
+    await A.locator(".ask-veil").click({ position: { x: 300, y: 70 } });
     await askBox.waitFor({ state: "hidden" });
     assert.equal((await pillRow())[1], "★Talking point+1");
     // No room right of the text on a phone: the pill sits just above the reading line, never over it.
@@ -998,7 +1006,7 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.equal(await act.textContent(), "Waiting for MCP");
     await shot(A, "mcp-manual-desktop");
     await A.keyboard.press("Escape");
-    assert.equal(await box.isHidden(), true, "closing the menu hides it");
+    await box.waitFor({ state: "hidden", timeout: 3000 }); // closing the menu hides it (a moment later on a busier server)
     ok("without a clipboard the message shows selected in the Open menu, to copy by hand");
   } else {
     await A.waitForFunction(() => document.querySelector("#open-menu .mcp-label").textContent === "No connection, try again");
@@ -1169,7 +1177,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await page.locator(".link").count(), 4);
   const introFirst = await page.locator(".section").nth(1).locator("p").first().getAttribute("class");
   assert.equal(introFirst, "ql");
-  assert.match(await page.evaluate(() => location.hash), /&p=lex$/);
+  assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
   await page.waitForTimeout(250);
@@ -4048,7 +4056,7 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.equal((await agentRpc(mToken, "initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "my-helper-mcp-client", version: "1" } })).status, 200);
     await m.waitForFunction(() => document.querySelector(".open-btn").getAttribute("aria-label") === "Open · MCP connected to My Helper");
     assert.equal(await m.locator(".empty .mcp-action").textContent(), "Disconnect MCP", "the start screen shows only Disconnect MCP, no agent row");
-    assert.equal((await agentCall(mToken, "show_script", { markdown: EXAMPLE_SCRIPT })).isError, undefined);
+    assert.equal((await agentCall(mToken, "show_script", { markdown: EXAMPLE_SCRIPT, title: "Kit check" })).isError, undefined); // a title is required (TOOLS-499)
     await m.locator(".section").first().waitFor();
     assert.equal(await m.locator(".section").count(), 5, "the agent's script opens from the start screen");
     await (await dock(m, ".open-btn")).click();
