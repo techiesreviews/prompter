@@ -239,10 +239,10 @@ The starred take of a scene, shown as a gold ★.
 _Avoid_: best, pick, keeper (in screens)
 
 **0- mark**:
-The choice "Best take's files: 0- in front", which puts `0-` before the favourite take's file names so it sorts first in its folder. The OBS add-on will do the renaming (ADR 0011); without it there will be no 0-, and the Prompter will say so.
+The choice "Best take's files: 0- in front", which puts `0-` before the favourite take's file names so it sorts first in its folder. The Prompter tells the OBS add-on, which does the renaming (ADR 0011); without the add-on there is no 0-, and the Files popover says so in one line with the add-on's link. With "Plain name" the Prompter sends nothing, so marks already given stay.
 
 **OBS add-on**:
-The small file added to OBS once, on the recording computer, that puts the 0- mark on the favourite take's files and keeps best-takes.md.
+The small file added to OBS once, on the recording computer, that puts the 0- mark on the favourite take's files and keeps best-takes.md. It is the only thing that writes best-takes.md, and only in project folders the Prompter named. It tells the Prompter it is running by writing the time into OBS's settings on each two-second look.
 _Avoid_: helper (that is the browser add-on), plugin
 
 **Project folder**:

@@ -1,4 +1,4 @@
--- Techies Prompter: favourite take (TOOLS-500 spike).
+-- Techies Prompter: favourite take (TOOLS-500).
 --
 -- Add once in OBS > Tools > Scripts. When the Prompter stars a take, it writes the take's name into
 -- this OBS profile's settings (section "TechiesPrompter", key "Favourites"). This script reads that
@@ -8,10 +8,16 @@
 -- "Automatically remux to mp4" on, not before the mp4 is there (or three minutes have passed). While
 -- OBS records but does not say which file, it waits for Stop. It never replaces a file that is
 -- already there, and it touches nothing outside the scene folders the Prompter names.
+--
+-- It also keeps best-takes.md in the project's folder: the Prompter sends the file's text (key
+-- "BestTakes": the project, "|", the text in %XX form) and this script writes it when it changes,
+-- only into a project folder the favourites name and that is already there. On every look it writes
+-- the time into key "AddOn", so the Prompter knows the add-on runs.
 
 obs = obslua
 
-local CATEGORY, NAME = "TechiesPrompter", "Favourites"
+local CATEGORY, NAME, BEST, ALIVE = "TechiesPrompter", "Favourites", "BestTakes", "AddOn"
+local BEST_FILE = "best-takes.md"
 local MARK = "0-"
 local LOOK_MS = 2000
 local UNSURE_LOOKS = 90 -- 90 looks of 2 s: how long a remux that does not come is waited for
@@ -23,6 +29,7 @@ local settled = false -- every move of the current favourites is done
 local value = nil -- the favourites as last read
 local dir = nil -- the record folder, without a slash at the end
 local looks = 0
+local best_done = nil -- the BestTakes value last handled (written, or refused for good)
 
 local function warn_once(text)
   if logged[text] then return end
@@ -172,13 +179,48 @@ local function tidy(fav)
   return done
 end
 
+-- best-takes.md from the Prompter's text, when it changed. Only into a project folder the
+-- favourites name and that is there; a folder not there is tried again on the next look.
+local function write_best()
+  local now = obs.config_get_string(obs.obs_frontend_get_profile_config(), CATEGORY, BEST)
+  if not now or now == best_done or not dir then return end
+  local project, coded = now:match("^([%l%d%-]+)|(.+)$")
+  local named = false
+  for _, fav in ipairs(parse(value)) do
+    if project and fav.folder:match("^[^/]+") == project then named = true end
+  end
+  if not named then
+    best_done = now
+    return
+  end
+  local folder = dir .. "/" .. project
+  local d = obs.os_opendir(folder)
+  if not d then
+    warn_once("Techies Prompter: did not write " .. BEST_FILE .. ": " .. folder .. " is not there")
+    return
+  end
+  obs.os_closedir(d)
+  local text = coded:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+  if obs.os_quick_write_utf8_file(folder .. "/" .. BEST_FILE, text, #text, false) then
+    best_done = now
+  else
+    warn_once("Techies Prompter: could not write " .. folder .. "/" .. BEST_FILE .. " yet; trying again")
+  end
+end
+
+local function alive(text)
+  obs.config_set_string(obs.obs_frontend_get_profile_config(), CATEGORY, ALIVE, text)
+end
+
 local function look()
   looks = looks + 1
+  alive(tostring(os.time()))
   local now = obs.config_get_string(obs.obs_frontend_get_profile_config(), CATEGORY, NAME)
   if now ~= value then
     value, settled = now, false
     read_dir()
   end
+  write_best()
   if settled or not dir or not value then return end
   local all = true
   for _, fav in ipairs(parse(value)) do
@@ -198,11 +240,13 @@ end
 
 function script_description()
   return "Techies Prompter: puts \"0-\" in front of the favourite take's files once OBS has finished "
-    .. "with them, and takes it off the scene's other takes. The Prompter says which take is the favourite."
+    .. "with them, and takes it off the scene's other takes. It keeps best-takes.md in the project's "
+    .. "folder. The Prompter says which take is the favourite."
 end
 
 function script_load(settings)
   read_dir()
+  alive(tostring(os.time()))
   obs.obs_frontend_add_event_callback(on_event)
   obs.timer_add(look, LOOK_MS)
 end
@@ -210,4 +254,5 @@ end
 function script_unload()
   obs.timer_remove(look)
   obs.obs_frontend_remove_event_callback(on_event)
+  alive("")
 end

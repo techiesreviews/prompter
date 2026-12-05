@@ -38,7 +38,7 @@ test("each setting keeps the key the live site saves under", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(SETTINGS).map(([name, s]) => [name, s.key])), LIVE_KEYS);
   assert.deepEqual(STORED, {
     lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
+    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name",
     folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address",
   });
   const all = [...Object.values(SETTINGS).map((s) => s.key), ...Object.values(STORED)];

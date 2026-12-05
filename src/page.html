@@ -827,11 +827,8 @@
   .obs-mark[hidden] { display: none; }
   .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .obs-mark-note b { color: var(--text); font-weight: 600; }
-  .obs-mark-says:not(:empty)::before { content: " "; }
-  .obs-mark-fix { margin-block-start: 8px; padding: 8px 14px; font-size: 14px; }
-  .obs-mark-fix[hidden] { display: none; }
-  @media (pointer: coarse) { .obs-mark-fix { min-block-size: 44px; } }
-  .obs-mark .seg:has(input:disabled) label { cursor: default; color: var(--dim); }
+  .obs-mark-note[hidden] { display: none; }
+  .obs-mark-note a { color: var(--text); text-decoration: underline; }
 
   /* The column's width on its two edges (TOOLS-499 v10): very faint while the pointer is over the
      words, clear on hover; drag either one, or the arrow keys on it. app.js places them. */
@@ -1112,8 +1109,9 @@
       <label><input type="radio" name="best-mark" value="off" checked>Plain name</label>
       <label><input type="radio" name="best-mark" value="on">0- in front</label>
     </div>
-    <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
-    <button class="btn obs-mark-fix" type="button" hidden></button>
+    <p class="obs-mark-note"><span class="obs-mark-folder"></span></p>
+    <p class="obs-mark-note obs-mark-plain">Plain leaves any 0- already given in place.</p>
+    <p class="obs-mark-note obs-mark-addon" hidden>Add the OBS add-on to get the 0- mark: <a href="https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua" target="_blank" rel="noopener">techies-prompter-favourite.lua</a>, then OBS &gt; Tools &gt; Scripts &gt; +.</p>
   </fieldset>
   <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light; app.js puts it first with OBS off). -->
   <div class="rows camframe-rows">

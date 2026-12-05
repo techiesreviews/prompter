@@ -23,6 +23,8 @@ function fake.reset()
   fake.callbacks = {}
   fake.logs = {}
   fake.renames = {} -- "from -> to", in order, the ones that worked
+  fake.written = {} -- full path -> text, the files the add-on wrote
+  fake.writes = 0
 end
 fake.reset()
 
@@ -36,6 +38,11 @@ end
 function fake.config_get_bool(cfg, section, name)
   local v = fake.config_get_string(cfg, section, name)
   return v == "true" or v == "1"
+end
+function fake.config_set_string(cfg, section, name, value)
+  assert(cfg == config, "a config the fake does not know")
+  assert(type(value) == "string", "config_set_string takes a string")
+  fake.profile[section .. "/" .. name] = value
 end
 
 function fake.obs_frontend_get_current_record_output_path() return fake.record_dir end
@@ -102,6 +109,19 @@ function fake.os_rename(from, to)
   fake.files[from] = nil
   fake.renames[#fake.renames + 1] = from .. " -> " .. to
   return 0
+end
+
+-- Writes a whole text file (true when it worked), as util/platform.h's os_quick_write_utf8_file.
+-- Like a real disk, it fails when the folder is not there.
+function fake.os_quick_write_utf8_file(path, text, len, marker)
+  assert(type(text) == "string" and len == #text, "the length is the text's bytes")
+  assert(marker == false, "no byte order mark: a plain .md file")
+  local folder = path:match("^(.*)/[^/]+$")
+  if not folder or #children(folder) == 0 then return false end
+  fake.files[path] = len
+  fake.written[path] = text
+  fake.writes = fake.writes + 1
+  return true
 end
 
 function fake.timer_add(fn, ms) fake.timers[fn] = ms end

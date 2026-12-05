@@ -2,7 +2,7 @@
 
 Lex, 2026-12-05: "It saves, but the zero-dash for the favorite one is not saved, so we need to think of another way."
 
-This note gives the cause and the choices. How a take is marked has not changed yet; Lex picks one of the options first.
+This note gives the cause and the choices. Since the TOOLS-500 build the browser no longer renames anything: the star tells the OBS add-on, which puts the 0- on and keeps best-takes.md (ADR 0011, [the add-on spike](spikes/tools-500-obs-addon.md)). The rest of this note describes the old way.
 
 ## How the 0- mark works today
 

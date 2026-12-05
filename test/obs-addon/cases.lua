@@ -278,6 +278,66 @@ case("says in plain words what it does", function()
   check(type(text) == "string" and text:find("0%-") and text:find("favourite"), "a description that names the 0- mark")
 end)
 
+-- The Prompter's best-takes.md text, as it sends it: "project|" and the text in %XX form.
+local function best(project, text)
+  return project .. "|" .. text:gsub("[^%w%-_%.!~%*'%(%)]", function(c) return string.format("%%%02X", c:byte()) end)
+end
+local MD = "# Proj: best takes\nUpdated 5 Dec 2026\n\n- 02 Intro: take 3 of 3\n  02-intro/0-scene-02-intro-take-03\n"
+local MD_PATH = "D:/Stream/proj/best-takes.md"
+
+case("tells the Prompter it runs: the time, written at once and on every look", function()
+  start({}, NO_REMUX)
+  local first = tonumber(fake.profile["TechiesPrompter/AddOn"])
+  check(first and math.abs(first - os.time()) <= 2, "the time in seconds, got " .. tostring(fake.profile["TechiesPrompter/AddOn"]))
+  fake.profile["TechiesPrompter/AddOn"] = "1"
+  fake.tick()
+  check(tonumber(fake.profile["TechiesPrompter/AddOn"]) >= first, "written again on the look")
+end)
+
+case("taken out of OBS: the time is cleared, so the Prompter says the add-on is missing", function()
+  start({}, NO_REMUX)
+  script_unload()
+  check(fake.profile["TechiesPrompter/AddOn"] == "", "cleared, got " .. tostring(fake.profile["TechiesPrompter/AddOn"]))
+end)
+
+case("writes best-takes.md in the project's folder from the Prompter's text", function()
+  start({ [F .. T3 .. ".mkv"] = 200 }, with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["TechiesPrompter/BestTakes"] = best("proj", MD) }))
+  fake.tick()
+  check(fake.written[MD_PATH] == MD, "the text as the Prompter sent it, got " .. tostring(fake.written[MD_PATH]))
+  fake.tick(3)
+  check(fake.writes == 1, "written once while it stays the same, got " .. fake.writes)
+end)
+
+case("the star moved: best-takes.md is written again with the new text", function()
+  start({ [F .. T3 .. ".mkv"] = 200, [F .. T4 .. ".mkv"] = 200 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["TechiesPrompter/BestTakes"] = best("proj", MD) }))
+  fake.tick()
+  local moved = MD:gsub("take 3 of 3", "take 4 of 4"):gsub("take%-03", "take-04")
+  fake.profile["TechiesPrompter/Favourites"] = "proj/02-intro/" .. T4
+  fake.profile["TechiesPrompter/BestTakes"] = best("proj", moved)
+  fake.tick()
+  check(fake.written[MD_PATH] == moved, "the new text")
+  check(fake.writes == 2, "two writes, got " .. fake.writes)
+end)
+
+case("best-takes.md only in a project folder the favourites name and that is there", function()
+  local files = { [F .. T3 .. ".mkv"] = 200, ["D:/Stream/other/01-hi/scene-01-hi-take-01.mkv"] = 100 }
+  for _, bad in ipairs({
+    best("other", MD), -- a folder there, but no favourite names it
+    best("../proj", MD), -- not a project name
+    best("Proj", MD),
+    "proj", -- no text part
+  }) do
+    start(files, with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["TechiesPrompter/BestTakes"] = bad }))
+    fake.tick(2)
+    check(fake.writes == 0, "nothing written for " .. bad)
+  end
+  start({}, with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["TechiesPrompter/BestTakes"] = best("proj", MD) }))
+  fake.tick(2)
+  check(fake.writes == 0, "the project's folder is not there: nothing written")
+  check(warnings() == 1, "one warning in the script log, got " .. warnings())
+end)
+
 local failed = 0
 for _, c in ipairs(cases) do
   local ok, err = pcall(c.fn)
