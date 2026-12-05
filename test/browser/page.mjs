@@ -1381,6 +1381,26 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfCtx.close();
   ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
 
+  // TOOLS-555: on a Mac with an Apple chip (Chrome says the chip), the not-found click asks the site for that Mac's file.
+  const macCtx = await browser.newContext(DESKTOP);
+  await macCtx.addInitScript(NO_SPEECH);
+  await macCtx.addInitScript(() => {
+    localStorage.setItem("prompter-camframe", "on");
+    Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ platform: "macOS", getHighEntropyValues: async () => ({ architecture: "arm" }) }), configurable: true });
+  });
+  const mac = await macCtx.newPage();
+  cfWatch(mac, "CamFrame download on a Mac");
+  await mac.goto(`${base}/#demo`);
+  await mac.locator(".section").first().waitFor();
+  await mac.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
+  await mac.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+  await (await dock(mac, "#camframe-btn")).click();
+  const macOpened = await mac.evaluate(() => window.__opened.map((a) => a[0]));
+  const macLive = await mac.evaluate(() => /^https?:$/.test(location.protocol));
+  assert.deepEqual(macOpened, [macLive ? "/api/camframe-download?for=mac-arm64" : "https://github.com/techiesreviews/camframe/releases/latest"], "an Apple-chip Mac gets its own file from the site (the release page off the site)");
+  await macCtx.close();
+  ok("CamFrame download: an Apple-chip Mac's click asks the site for the arm64 disk image");
+
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
   // and Tab reaches it first.
@@ -4670,7 +4690,8 @@ export async function run({ browser, base, mode, dist, out }) {
   // cameframe to connect with the prompter. when clicking it, it downloads latest release of camframe"): the bar's
   // button keeps its orange dot, its tip is that one line, and a click opens the download in a new tab (the link stays on).
   const downloadTip = "Download CamFrame to connect with the Prompter";
-  assert.deepEqual(await barLook(), ["warn", "true", `CamFrame link: not found. ${downloadTip}`, downloadTip], "not found: the bar's button has an orange dot and the one-line download tip");
+  const lostName = `CamFrame link: not found. ${downloadTip} (opens in a new tab)`;
+  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "not found: the bar's button has an orange dot and the one-line download tip; it opens a tab now, so no pressed state");
   await shot(C, "camframe-lost-desktop");
   await C.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
   await C.keyboard.press("Escape");
@@ -4693,7 +4714,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(opened.length, 1, "one click opens one download");
   assert.match(opened[0][0], /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
   assert.deepEqual(opened[0].slice(1), ["_blank", "noopener"], "in a new tab, so the Prompter stays open");
-  assert.deepEqual(await barLook(), ["warn", "true", `CamFrame link: not found. ${downloadTip}`, downloadTip], "the click does not turn the link off: it keeps looking for CamFrame");
+  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "the click does not turn the link off: it keeps looking for CamFrame");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "still remembered on");
   await openPop(C, "#files-pop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
@@ -4712,6 +4733,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await passCue(0);
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeBack, "a status check follows the cue");
+  assert.deepEqual(await barLook(), ["on", "true", "CamFrame link: connected", "CamFrame link: connected"], "found again: the bar's button is the on/off switch again");
   await cam.stop();
   await openPop(C, "#files-pop");
   await C.locator("#files-pop .camframe").click();
