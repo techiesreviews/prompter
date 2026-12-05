@@ -217,7 +217,14 @@ export async function run({ browser, base, out }) {
     });
     const prompterWindow = await worker.evaluate(async () => (await chrome.windows.getAll()).map((w) => w.id));
     await P.evaluate(() => { window.__said.length = 0; });
-    await connectNow();
+    // Open pressed from the keyboard: once the helper answers, Open goes and the keys stay in the
+    // popover's status words, not the page body (TOOLS-552).
+    await (await dock("#screen-btn")).click();
+    await P.locator("#screen-pop .screen").focus();
+    await P.keyboard.press("Enter");
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
+    assert.deepEqual(await P.evaluate(() => [document.activeElement.id, document.querySelector(".screen").hidden]), ["screen-s", true], "Open from the keyboard with the helper: the keys stay in the popover");
+    await P.keyboard.press("Escape");
     const [calls, screenWindow] = await worker.evaluate(async () => {
       const [screen] = Object.values(await chrome.storage.session.get(null));
       return [self.__calls, screen.windowId];
