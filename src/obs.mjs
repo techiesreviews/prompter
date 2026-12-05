@@ -115,6 +115,25 @@ export function isTakeName(format) {
 /** The mark in front of the favourite take's files (TOOLS-500): it sorts them to the top of the folder. */
 export const BEST_MARK = "0-";
 
+/**
+ * Where the Prompter tells the favourite-take OBS add-on (obs/techies-prompter-favourite.lua) which takes
+ * are the favourites (TOOLS-500 spike): a setting in OBS's profile that the add-on reads every two seconds.
+ */
+export const FAVOURITES = { parameterCategory: "TechiesPrompter", parameterName: "Favourites" };
+/** How many scene folders the favourites setting remembers. */
+export const FAVOURITES_KEPT = 20;
+
+/**
+ * The favourites setting after `name` is starred: newest first, one take per scene folder, joined by "|".
+ * `name` is a take name ("proj/02-intro/scene-02-intro-take-03"), or a scene folder with a slash at the end
+ * ("proj/02-intro/") when that scene has no favourite any more.
+ */
+export function favouritesValue(old, name) {
+  const folder = (n) => n.slice(0, n.lastIndexOf("/") + 1);
+  const rest = String(old ?? "").split("|").filter((n) => n && folder(n) !== folder(name));
+  return [name, ...rest].slice(0, FAVOURITES_KEPT).join("|");
+}
+
 /** A folder's name as words, first letter big: "Melapress black friday" for `melapress-black-friday`. */
 export function titleCase(slug) {
   const words = String(slug).split("-").join(" ");
@@ -1201,5 +1220,17 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     } catch { return null; }
   }
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux, recordDir });
+  /**
+   * Tells the favourite-take add-on that `name` is now its scene's favourite (TOOLS-500 spike); see
+   * favouritesValue. True once OBS has it; false while OBS is out of reach or refuses.
+   */
+  async function markFavourite(name) {
+    try {
+      const old = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
+      await request("SetProfileParameter", { ...FAVOURITES, parameterValue: favouritesValue(old, name) });
+      return true;
+    } catch { return false; }
+  }
+
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux, recordDir, markFavourite });
 }
