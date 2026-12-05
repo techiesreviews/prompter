@@ -3782,7 +3782,7 @@ widthSteps.forEach((btn) => btn.addEventListener("click", () => setWidth(btn.dat
 layoutInputs.forEach((input) => input.addEventListener("change", () => setLayout(input.value)));
 showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly(input.value === "text")));
 markInputs.forEach((input) => input.addEventListener("change", () => {
-  prefs.save("bestMark", input.value === "on");
+  if (!prefs.save("bestMark", input.value === "on")) obs.forgetFavourites(); // a star still waiting for OBS is dropped
   drawMark();
   sendFavourites(); // Plain sends nothing; the 0- already given stays
 }));
