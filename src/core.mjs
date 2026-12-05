@@ -614,6 +614,45 @@ export function lineJoins(texts) {
 }
 
 /**
+ * The kind of block a spoken item belongs to: "para" for a spoken line (`say`, `next`, `now`),
+ * "points" for a point, null for anything not spoken (a reminder, cue, link line, mark or gap).
+ */
+export function spokenKind(it) {
+  return it.type === "say" || it.type === "next" || it.type === "now" ? "para" : it.type === "bullet" ? "points" : null;
+}
+
+/**
+ * A section's items as blocks: a paragraph (lines that follow each other), a run of points, a
+ * reminder or cue ("note"), a link line ("mark"). A gap item starts a new paragraph and is not a
+ * block itself. `space` is the room before it: " brk" a new paragraph (after a blank line or
+ * points, or a reminder, cue or link line after spoken words), " half" points under the sentence
+ * leading into them (its `lead`), "" a quarter of the text size, as a reminder, cue or link line
+ * heads what follows it. With `hide` (Text only) reminders, cues and link lines are not blocks:
+ * each ends the paragraph before it and goes in the next block's `hidden` (an "end" block holds
+ * those after the last one).
+ */
+export function blocksOf(items, hide = false) {
+  const blocks = [];
+  let gap = false;
+  let hidden = []; // Text only: the reminders, cues and link lines since the last block
+  for (const it of items) {
+    if (it.type === "gap") { gap = true; continue; }
+    const kind = spokenKind(it) || (it.type === "mark" ? "mark" : "note");
+    if (hide && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
+    const prev = blocks.at(-1);
+    if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
+    let space = "";
+    if (prev && kind === "points" && prev.kind === "para") { space = " half"; prev.lead = true; }
+    else if (prev && (gap || prev.kind === "points" || (kind !== "para" && prev.kind === "para"))) space = " brk";
+    blocks.push({ kind, items: [it], space, hidden });
+    hidden = [];
+    gap = false;
+  }
+  if (hidden.length) blocks.push({ kind: "end", items: [], space: "", hidden });
+  return blocks;
+}
+
+/**
  * The link that belongs on the main screen at a reading point: the most recent
  * one above the reading line. `si` is the section at the reading line and
  * `reached` the index (in its links) of the last inline link the reading line
