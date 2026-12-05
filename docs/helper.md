@@ -30,8 +30,8 @@ sites your script's spotlights use. It then looks only for those words on that p
 6. Click **Load unpacked** and pick the inner `prompter-helper` folder (the one with `manifest.json`
    in it).
 7. "Techies Prompter helper" now shows in the list. Go back to the Prompter tab and reload it (F5).
-8. Press **Main screen** in the control bar, then **Open**. Once the main screen is open, the same
-   button says **Open again** (without the helper it says **Close**).
+8. Press **Main screen** in the control bar, then **Open**. Once the main screen is open, the
+   popover says **Main screen** and **Connected**.
 
 If the browser later asks whether to keep developer mode extensions, choose to keep them.
 
