@@ -1240,6 +1240,16 @@ function setCamframeOn(on) {
   camframe.turn(prefs.save("camframe", on));
 }
 
+// The CamFrame download (TOOLS-555): which computer this is, with a Mac's chip asked for once at load (only
+// Chromium browsers tell it), so the click itself opens the tab at once. The link stays on and finds CamFrame
+// once it runs.
+let camframeArch = "";
+const camframeSays = () => ({ platform: navigator.userAgentData?.platform || navigator.platform || "", userAgent: navigator.userAgent, touch: navigator.maxTouchPoints || 0 });
+if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then((v) => { camframeArch = v.architecture || ""; }, () => {});
+function downloadCamframe() {
+  window.open(camframeDownloadUrl(camframeComputer({ ...camframeSays(), arch: camframeArch }), live), "_blank", "noopener");
+}
+
 // CamFrame's row in the files popover (under "Saves to", TOOLS-541) says how the link is doing: a status word, a dot that
 // blinks while looking or reconnecting and is green when connected, and the switch's name and
 // title. Connected (not after a reconnect) and not found are read out once.
@@ -1280,8 +1290,10 @@ function drawCamframe() {
   // The bar's button shows the same on its dot: blinking while it looks, green connected, orange not found.
   camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
   camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
-  camframeBarBtn.setAttribute("aria-label", name);
-  camframeBarBtn.dataset.tip = camframeBtn.title; // with the same help when not found
+  // Not found: one short line, and a click downloads CamFrame (TOOLS-555); the files popover keeps the longer help.
+  const lost = camframe.state === "lost";
+  camframeBarBtn.setAttribute("aria-label", lost ? `${name}. ${CAMFRAME_DOWNLOAD_TIP}` : name);
+  camframeBarBtn.dataset.tip = lost ? CAMFRAME_DOWNLOAD_TIP : name;
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
@@ -4008,7 +4020,7 @@ showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly
 markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
 markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : markPick()));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
-camframeBarBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+camframeBarBtn.addEventListener("click", () => (camframe.state === "lost" ? downloadCamframe() : setCamframeOn(!camframe.on)));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
