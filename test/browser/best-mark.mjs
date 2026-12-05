@@ -239,16 +239,27 @@ export async function run({ browser, base, out }) {
     await bestNames(obs, 1, "and best-takes.md's text with it");
     ok("a star made while OBS is closed is kept and sent as soon as OBS is back");
 
-    // Plain: nothing goes to OBS, and the marks already given stay.
-    await settings(page);
+    // Plain picked while a star made with OBS closed still waits: the waiting star is dropped, so nothing
+    // reaches OBS once it is back, and the marks already given stay.
+    await obs.stop();
+    await until(page, () => document.querySelector(".rec-light").dataset.state !== "idle");
+    await railStar(page, 2);
+    await openFiles(page);
     await page.locator('.obs-mark label:has(input[value="off"])').click();
     assert.equal((await row(page)).on, false);
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), null, "off is the default: nothing kept");
     await closeFiles(page);
-    await railStar(page, 2);
+    obs = await startObsStandin({ port: 4455 });
+    obs.profile[FAVOURITES] = fav(1); // what OBS kept from before it closed
+    const told = () => obs.requests("SetProfileParameter").filter((r) => r.requestData?.parameterCategory === "TechiesPrompter").length;
+    await until(page, () => document.querySelector(".rec-light").dataset.state === "idle", undefined, 15000);
+    await page.waitForTimeout(1500); // fixed wait on purpose: proves the dropped star is not sent, so there is no state to wait for
+    assert.equal(told(), 0, "Plain: the star made while OBS was closed is not sent once it is back");
+    assert.equal(obs.profile[FAVOURITES], fav(1), "Favourites unchanged");
+    await railStar(page, 1);
     await page.waitForTimeout(1500); // fixed wait on purpose: proves Plain sends nothing, so there is no state to wait for
-    assert.equal(obs.profile[FAVOURITES], fav(1), "Plain sends nothing");
-    ok("Plain sends nothing to OBS");
+    assert.equal(told(), 0, "Plain sends nothing");
+    ok("Plain sends nothing to OBS, also a star made while OBS was closed and still waiting for it");
   } finally {
     clearInterval(addOnLooks);
     await ctx.close();

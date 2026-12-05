@@ -1200,19 +1200,21 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
    * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
    * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
    * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
-   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed before it.
+   * and sent with the next star or as soon as the link is back. True once OBS has this star's favourites and
+   * those owed before it (best-takes.md's text, if refused, stays owed and goes with the next send).
    */
   // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
   const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
   const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
-  // True when OBS took what was owed as this send started (a star that comes in meanwhile has its own send);
-  // false when OBS refused it or was out of reach, even if a newer star has since taken its place.
+  // True when OBS took the favourites owed as this send started (a star that comes in meanwhile has its own
+  // send); false when OBS refused them or was out of reach, even if a newer star has since taken their place.
   function sendOwed() {
     const run = marking.then(async () => {
       const names = [...owed];
       const best = [...owedBest];
+      let starred = false; // the favourites are in OBS: the add-on gives the 0- whatever happens to the text
       try {
         if (names.length) {
           let value = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
@@ -1220,6 +1222,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           for (const n of [...names].reverse()) value = favouritesValue(value, n, kept);
           await request("SetProfileParameter", { ...FAVOURITES, parameterValue: value });
           owed = owed.filter((n) => !names.includes(n));
+          starred = true;
         }
         if (best.length) {
           let value = (await request("GetProfileParameter", BEST_TAKES))?.parameterValue;
@@ -1228,7 +1231,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
         }
         return true;
-      } catch { return false; /* kept: sent again with the next star or when the link is back */ }
+      } catch { return starred; /* the rest kept: sent again with the next star or when the link is back */ }
     });
     marking = run;
     return run;
@@ -1238,7 +1241,12 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     if (best) { owedBest.delete(best.project); owedBest.set(best.project, best.text); }
     return sendOwed();
   }
+  /** Drops what OBS has not taken yet ('Plain name' picked: Plain sends nothing, also once OBS is back). */
+  function forgetFavourites() {
+    owed = [];
+    owedBest.clear();
+  }
   sendWhenBack = () => { if (owed.length || owedBest.size) sendOwed(); };
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped, recordDir, markFavourite, addOn });
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, recordDir, markFavourite, forgetFavourites, addOn });
 }
