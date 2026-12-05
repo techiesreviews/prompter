@@ -102,7 +102,13 @@ export async function run({ browser, base, mode, out }) {
     assert.ok(token, "the copied message carries the agent's token");
     let id = 1;
     const agent = async (method, params) => {
-      const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: id++, method, params }) });
+      let res;
+      // The suite's many agents share one address, so /mcp's rate limit may answer 429: wait as it says, as the page suite does.
+      for (let tries = 0; ; tries++) {
+        res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: id++, method, params }) });
+        if (res.status !== 429 || tries === 3) break;
+        await new Promise((done) => setTimeout(done, (Number(res.headers.get("retry-after")) || 5) * 1000 + 200));
+      }
       assert.equal(res.status, 200, `${method} is answered`);
       return (await res.json()).result;
     };
@@ -1237,7 +1243,8 @@ export async function run({ browser, base, mode, out }) {
   if (mode === "wrangler") {
     const LONG = "Ask where the recorded files end up on the computer, and how a viewer finds the right take again a week later. ".repeat(3).slice(0, 300).trim();
     assert.ok(LONG.length > 290 && LONG.length <= 300, "the cue is as long as a cue may be");
-    for (const [where, options, name] of [["a phone held sideways (844×390)", SIDEWAYS, "sideways"], ["a laptop (1280×800)", LAPTOP, "laptop"]]) {
+    const SHORT = { ...SIDEWAYS, viewport: { width: 667, height: 320 } }; // so short that the words stop at their 26px floor
+    for (const [where, options, name] of [["a phone held sideways (844×390)", SIDEWAYS, "sideways"], ["a short phone held sideways (667×320)", SHORT, "sideways-short"], ["a laptop (1280×800)", LAPTOP, "laptop"]]) {
       obs = await startObsStandin({ port: 4455 });
       const c = await browser.newContext(options);
       await c.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
@@ -1270,12 +1277,14 @@ export async function run({ browser, base, mode, out }) {
             inView: b.top >= 0 && b.bottom <= innerHeight && use.bottom <= b.bottom,
             clearOfDock: b.bottom <= dock.top,
             lines: text.clientHeight / parseFloat(getComputedStyle(text).lineHeight),
+            size: getComputedStyle(text).fontSize, scrolls: text.scrollHeight > text.clientHeight,
           };
         });
         assert.equal(meet.covered, false, `${where}: the cue's box does not cover the record light: ${JSON.stringify(meet)}`);
         assert.ok(meet.onLight, `${where}: the light is what a tap at its place reaches: ${JSON.stringify(meet)}`);
         assert.ok(meet.inView && meet.clearOfDock, `${where}: the box, with Skip and Use, stays on the screen and clear of the control bar: ${JSON.stringify(meet)}`);
-        assert.ok(meet.lines >= 2, `${where}: at least two lines of the cue show at once: ${JSON.stringify(meet)}`);
+        if (options === SHORT) assert.ok(meet.size === "26px" && meet.scrolls, `${where}: the words stop at 26px and the cue scrolls: ${JSON.stringify(meet)}`);
+        else assert.ok(meet.lines >= 2, `${where}: at least two lines of the cue show at once: ${JSON.stringify(meet)}`);
         await shot(q, `record-light-long-cue-${name}`);
         await press(meet.x, meet.y);
         await until(q, () => document.querySelector(".rec-light").dataset.state === "idle");
@@ -1286,7 +1295,7 @@ export async function run({ browser, base, mode, out }) {
         await obs.stop();
       }
     }
-    ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
+    ok("the longest cue (300 characters) never covers the record light, on a phone held sideways (844×390 and, with the words at their 26px floor, 667×320) and on a laptop (1280×800): a tap or click on the light stops the take, the cue stays open, and Skip and Use stay in view above the control bar");
 
     // With OBS off, a phone shows Saves to under OBS's dot all the time (TOOLS-541), and it takes room while
     // CamFrame is on: the long cue's box starts below it then, so Saves to (and CamFrame's switch in it) is never under the box.
