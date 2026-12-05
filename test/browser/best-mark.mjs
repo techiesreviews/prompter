@@ -107,6 +107,9 @@ export async function run({ browser, base, out }) {
     const entry = (obs.profile[BEST] || "").split(" ").find((e) => e.startsWith(`${project}|`)) || "";
     return { project: entry ? project : "", text: decodeURIComponent(entry.slice(project.length + 1)) };
   };
+  // The page sends best-takes.md after the star, two OBS answers later, so wait for it as for the star.
+  const bestNames = (obs, take, what, timeout = 4000) =>
+    obsUntil(() => bestText(obs).text.includes(`scene-02-second-part-take-0${take}`), `${what}: ${obs.profile[BEST]}`, timeout);
 
   let obs = await startObsStandin({ port: 4455 });
   let addOnLooks = null; // the add-on running: it writes a new time on each look, also into OBS once it is back
@@ -194,6 +197,7 @@ export async function run({ browser, base, out }) {
     await until(page, () => document.querySelector(".rec-light .rec-tag").textContent === "S2 · T1");
     await record(page, obs);
     await favouriteIs(obs, fav(1), "a new take carries the star: OBS is told it is the favourite");
+    await bestNames(obs, 1, "best-takes.md goes to the project's folder");
     const best = bestText(obs);
     assert.equal(best.project, "melapress-black-friday", "best-takes.md goes to the project's folder");
     assert.match(best.text, /scene-02-second-part-take-01/, "best-takes.md names the best take");
@@ -232,7 +236,7 @@ export async function run({ browser, base, out }) {
     await railStar(page, 1);
     obs = await startObsStandin({ port: 4455 });
     await favouriteIs(obs, fav(1), "the star made while OBS was closed reaches it once it is back", 15000);
-    assert.match(bestText(obs).text, /scene-02-second-part-take-01/, "and best-takes.md's text with it");
+    await bestNames(obs, 1, "and best-takes.md's text with it");
     ok("a star made while OBS is closed is kept and sent as soon as OBS is back");
 
     // Plain: nothing goes to OBS, and the marks already given stay.
