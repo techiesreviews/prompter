@@ -543,7 +543,7 @@ function render({ redraw = false } = {}) {
 // below the record light. Where the browser has CSS anchor positioning it places them all (TOOLS-556);
 // elsewhere place() puts them there by hand, and again when the window changes size.
 // Follow my voice's question has no button of its own: openNear() names the one it shows by.
-const anchored = CSS.supports?.("position-anchor: --a") ?? false;
+const anchored = CSS.supports?.("position-area: block-start span-all") ?? false;
 const invokerOf = (pop) => document.querySelector(`[popovertarget="${pop.id}"]`);
 let invoker = null; // the last button that opened a popover
 document.addEventListener("click", (e) => { const b = e.target.closest?.("[popovertarget]"); if (b) invoker = b; }, true);
@@ -2218,8 +2218,8 @@ function setConnected(on) {
 // The bar's Main screen button and its popover (TOOLS-499, Lex's v10; TOOLS-540): off, opening, or on,
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
 // failed are listed by themselves, with why, a Retry and the helper's link; there is no full list of
-// pages (TOOLS-556, Lex: "Remove show pages"). The popover's button opens the main screen on the screen the browser names. Once it is
-// open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
+// pages (TOOLS-556, Lex: "Remove show pages"). The popover's button opens the main screen on the screen
+// the browser names. Once it is open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
 // say main screen and then connected ... Because then we know it's working"). Without the helper a small
 // Close sits next to Connected (fleet, 2026-12-05): a window closed by hand looks like a cut-off from
 // here, so Close is the clean way to end it. With the helper there is no button.

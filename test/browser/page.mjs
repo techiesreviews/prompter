@@ -327,7 +327,8 @@ const tipBoxOf = async (page, selector) => {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
     const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
     const find = (n) => n.nodeId === nodeId ? n : (n.children || []).map(find).find(Boolean);
-    const after = find(root).pseudoElements.find((p) => p.pseudoType === "after");
+    const after = find(root)?.pseudoElements?.find((p) => p.pseudoType === "after");
+    assert.ok(after, `${selector} has a tooltip (::after) to measure`);
     const [x1, y1, x2, , , y3] = (await cdp.send("DOM.getBoxModel", { nodeId: after.nodeId })).model.border;
     return { left: x1, top: y1, width: x2 - x1, height: y3 - y1, right: x2, bottom: y3 };
   } finally {
@@ -466,6 +467,25 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(p.x >= 4 && p.x + p.width <= vw - 4, `${label}: popover ${Math.round(p.x)}–${Math.round(p.x + p.width)} inside ${vw}px`);
     assert.ok(p.x <= b.x + b.width && p.x + p.width >= b.x, `${label}: popover overlaps its button's column`);
     assert.equal(await page.locator(button).getAttribute("aria-expanded"), "true");
+    return p;
+  };
+  // The OBS and Files popovers open below the dot and the saves line under the record light, inside the
+  // window; on a short window they are no taller than the room below and scroll inside.
+  const openRecPop = async (page, pop) => {
+    await page.locator(".rec-row .obs-dot").focus();
+    if (pop === "#files-pop") await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.locator(`${pop}:popover-open`).waitFor();
+  };
+  const popBelow = async (page, pop, button, label) => {
+    await page.locator(pop).evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const [p, b, { width: vw, height: vh }] = [await page.locator(pop).boundingBox(), await page.locator(button).boundingBox(), page.viewportSize()];
+    assert.ok(p.y >= b.y + b.height + 4, `${label}: popover top ${Math.round(p.y)} is below the button bottom ${Math.round(b.y + b.height)}`);
+    assert.ok(p.y + p.height <= vh, `${label}: popover bottom ${Math.round(p.y + p.height)} inside the ${vh}px window`);
+    assert.ok(p.x >= 4 && p.x + p.width <= vw - 4, `${label}: popover ${Math.round(p.x)}–${Math.round(p.x + p.width)} inside ${vw}px`);
+    assert.ok(p.x <= b.x + b.width && p.x + p.width >= b.x, `${label}: popover overlaps its button's column`);
+    await page.keyboard.press("Escape");
+    await page.locator(`${pop}:popover-open`).waitFor({ state: "detached" });
     return p;
   };
   const showsStart = (page) => page.locator(".empty:not([hidden])").waitFor();
@@ -1257,7 +1277,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // The tooltip shows above its button and inside the window, also for the last button on the right.
   for (const sel of [".open-btn", "#camframe-btn"]) {
     await (await dock(page, sel)).hover();
-    await page.waitForTimeout(600);
+    await page.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
     const [opacity, btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [getComputedStyle(el, "::after").opacity, el.getBoundingClientRect().toJSON(), innerWidth]);
     const tip = { ...(await tipBoxOf(page, `.dock ${sel}`)), opacity };
     assert.equal(tip.opacity, "1", `${sel}: tooltip on hover`);
@@ -1266,7 +1286,11 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(tip.left <= btn.right && tip.left + tip.width >= btn.left, `${sel}: tooltip overlaps its button's column`);
   }
   await page.mouse.move(700, 300);
-  ok("every bar button is its own anchor: its tooltip and its popover are placed against it with CSS anchor positioning, above it and inside the window");
+  await openRecPop(page, "#obs-pop");
+  await popBelow(page, "#obs-pop", ".rec-row .obs-dot", "desktop OBS");
+  await openRecPop(page, "#files-pop");
+  await popBelow(page, "#files-pop", "#saves-btn", "desktop Files");
+  ok("every bar button is its own anchor: its tooltip and its popover are placed against it with CSS anchor positioning, above it (OBS and Files below their button) and inside the window");
 
   // The v10 bar (TOOLS-499): Open, previous, play, next, the clock, then Look, the main screen and
   // Follow my voice as their own buttons. No Settings popover, no Prepare dialog, no voice notice.
@@ -1926,7 +1950,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const noAnchor = await browser.newContext(DESKTOP);
   await noAnchor.addInitScript(() => {
     const supports = CSS.supports.bind(CSS);
-    CSS.supports = (...a) => (/position-anchor/.test(a.join(" ")) ? false : supports(...a));
+    CSS.supports = (...a) => (/position-(anchor|area)/.test(a.join(" ")) ? false : supports(...a));
   });
   const na = await noAnchor.newPage();
   watch(na, "no anchor positioning");
@@ -1938,8 +1962,57 @@ export async function run({ browser, base, mode, dist, out }) {
     await popAbove(na, pop, button, `fallback ${pop}`);
     await na.keyboard.press("Escape");
   }
+  await openRecPop(na, "#obs-pop");
+  await popBelow(na, "#obs-pop", ".rec-row .obs-dot", "fallback OBS");
+  await openRecPop(na, "#files-pop");
+  await popBelow(na, "#files-pop", "#saves-btn", "fallback Files");
   await noAnchor.close();
-  ok("without anchor positioning, the bar's popovers are still placed above their buttons");
+  ok("without anchor positioning, the bar's popovers are still placed above their buttons, and OBS's and Files' below theirs");
+
+  // Short and narrow windows: every popover keeps inside the window, no taller than the room it has, and
+  // the first and last tips of the bar stay inside a phone-wide window.
+  {
+  const short =await browser.newContext({ viewport: { width: 1280, height: 360 } });
+  await short.addInitScript(NO_SPEECH);
+  const sp = await short.newPage();
+  watch(sp, "short window");
+  await sp.goto(`${base}/#demo`);
+  await sp.locator(".section").first().waitFor();
+  await (await dock(sp, "#look-btn")).click();
+  const shortLook = await popAbove(sp, "#look-pop", "#look-btn", "short window Look");
+  assert.ok(shortLook.y >= 0, `short window Look: popover top ${Math.round(shortLook.y)} inside the window`);
+  assert.ok(await sp.locator("#look-pop").evaluate((el) => el.scrollHeight > el.clientHeight), "short window Look: the popover scrolls inside");
+  await sp.keyboard.press("Escape");
+  await short.close();
+  const shortTouch = await browser.newContext({ viewport: { width: 740, height: 340 }, isMobile: true, hasTouch: true });
+  const st = await shortTouch.newPage();
+  watch(st, "phone held sideways");
+  await st.goto(`${base}/#demo`);
+  await st.locator(".section").first().waitFor();
+  await openRecPop(st, "#obs-pop");
+  await popBelow(st, "#obs-pop", ".rec-row .obs-dot", "phone held sideways OBS");
+  await openRecPop(st, "#files-pop");
+  await popBelow(st, "#files-pop", "#saves-btn", "phone held sideways Files");
+  await shortTouch.close();
+  const slim = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await slim.addInitScript(NO_SPEECH);
+  const sl = await slim.newPage();
+  watch(sl, "phone-wide window");
+  await sl.goto(`${base}/#demo`);
+  await sl.locator(".section").first().waitFor();
+  const ends = await sl.locator(".dock").evaluate((el) => {
+    const btns = [...el.querySelectorAll(".dock-btn")].filter((b) => b.checkVisibility());
+    return [btns[0], btns.at(-1)].map((b) => `.${[...b.classList].find((c) => c !== "dock-btn")}`);
+  });
+  for (const sel of ends) {
+    await (await dock(sl, sel)).hover();
+    await sl.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
+    const tip = await tipBoxOf(sl, `.dock ${sel}`);
+    assert.ok(tip.left >= 4 && tip.right <= 390 - 4, `phone-wide window ${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.right)} inside 390px`);
+  }
+  await slim.close();
+  }
+  ok("a short window (1280×360): Look stays inside the window and scrolls inside; a phone held sideways (740×340): OBS and Files open below their button inside the window; a phone-wide window (390px): the bar's first and last tips stay inside it");
 
   // A link made for the default preset keeps it, even after Lex was chosen.
   await page.goto(await makeLink(EXAMPLE_SCRIPT.replace("Thanks for watching.", "Thanks a lot for watching."), "default", base));

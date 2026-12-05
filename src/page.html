@@ -494,8 +494,9 @@
     opacity: 0; visibility: hidden;
   }
   /* With anchor positioning the tip sits above its button, slides along the bar to stay 8px inside
-     the window, and goes under the button when there is no room above. */
-  @supports (position-anchor: --a) {
+     the window, and goes under the button when there is no room above. The check names position-area,
+     as Chrome 125 to 128 knew position-anchor under older names for the rest. */
+  @supports (position-area: block-start span-all) {
     .dock-btn::after {
       position: fixed; position-anchor: var(--anchor); inset: auto; translate: none;
       margin: 0; margin-block-end: 12px; margin-inline: 8px;
@@ -535,21 +536,25 @@
   .pop h4 { margin: 0 0 6px; font: 500 12px/1.4 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--dim); }
   .open-pop { margin: 0 8px 12px; padding: 8px; inline-size: max-content; max-inline-size: calc(100vw - 16px); max-block-size: none; border-radius: 14px; min-inline-size: 240px; }
   .rec-row .obs-dot { anchor-name: --obs-dot; }
-  #saves-btn { anchor-name: --saves-btn; }
-  @supports (position-anchor: --a) {
-    #open-menu { position-anchor: --open-btn; }
-    #look-pop { position-anchor: --look-btn; }
-    #screen-pop { position-anchor: --screen-btn; }
-    #voice-pop { position-anchor: --voice-btn; }
-    #obs-pop { position-anchor: --obs-dot; }
-    #files-pop { position-anchor: --saves-btn; }
-    .pop:is(#open-menu, #look-pop, #screen-pop, #voice-pop) {
+  .rec .saves { anchor-name: --saves-btn; }
+  /* On a short window a popover takes the side with more room and is never taller than that room
+     (100% is the room the position area gives it), so it scrolls inside instead of running off. */
+  @supports (position-area: block-start span-all) {
+    .open-pop { position-anchor: --open-btn; }
+    .look-pop { position-anchor: --look-btn; }
+    .screen-pop { position-anchor: --screen-btn; }
+    .voice-pop { position-anchor: --voice-btn; }
+    .obs-pop { position-anchor: --obs-dot; }
+    .files-pop { position-anchor: --saves-btn; }
+    .pop:is(.open-pop, .look-pop, .screen-pop, .voice-pop) {
       margin: 0; margin-block-end: 12px; margin-inline: 8px; --pop-dy: 4px; transform-origin: bottom center;
+      max-block-size: min(72vh, 640px, calc(100% - 12px)); position-try-order: most-block-size;
       position-area: block-start span-all;
       position-try-fallbacks: block-start span-inline-end, block-start span-inline-start, flip-block;
     }
-    .pop:is(#obs-pop, #files-pop) {
+    .pop:is(.obs-pop, .files-pop) {
       margin: 0; margin-block-start: 8px; margin-inline: 8px;
+      max-block-size: min(72vh, 640px, calc(100% - 8px)); position-try-order: most-block-size;
       position-area: block-end span-all;
       position-try-fallbacks: block-end span-inline-end, block-end span-inline-start, flip-block;
     }
