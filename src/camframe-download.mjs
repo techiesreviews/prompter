@@ -52,7 +52,7 @@ export function pickCamframeAsset(release, computer) {
 export async function camframeDownloadTarget(computer, fetchFn = fetch) {
   if (!Object.hasOwn(CAMFRAME_FILES, computer)) return CAMFRAME_RELEASES;
   try {
-    // Cloudflare keeps GitHub's answer for 10 minutes, so clicks stay far under GitHub's 60 calls an hour.
+    // Cloudflare keeps GitHub's answer for 10 minutes, which cuts the calls to GitHub; when GitHub refuses one, the click gets the release page.
     const res = await fetchFn(CAMFRAME_LATEST_API, {
       headers: { Accept: "application/vnd.github+json", "User-Agent": "techies-prompter" },
       cf: { cacheTtl: 600, cacheEverything: true },
