@@ -381,40 +381,10 @@ function spotHtml(it, space, n) {
   return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(it.spot.words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span></p>`;
 }
 
-// The script reads in paragraphs: lines that follow each other are one. In the Lines layout a
-// row ends after a comma, a full stop or the like, never in the middle of a sentence (lineJoins);
-// in the Paragraphs layout the rows flow together (CSS). Each script line keeps its own place
-// (data-k) for Follow my voice.
-const PARA = new Set(["say", "next", "now"]);
-
-/**
- * A section's items as blocks: a paragraph (lines that follow each other), a run of points, a
- * reminder or cue, a link line. `space` is the room before it: " brk" a new paragraph (after a
- * blank line or points, or a reminder, cue or link line after spoken words), " half" points
- * under the sentence leading into them (its `lead`), "" a quarter of the text size, as a
- * reminder, cue or link line heads what follows it.
- */
-function blocksOf(items, hide = false) {
-  const blocks = [];
-  let gap = false;
-  let hidden = []; // Text only: the reminders, cues and link lines since the last block
-  for (const it of items) {
-    if (it.type === "gap") { gap = true; continue; }
-    const kind = PARA.has(it.type) ? "para" : it.type === "bullet" ? "points" : it.type === "mark" ? "mark" : "note";
-    // Text only hides them: each ends the paragraph before it and happens where the next block starts.
-    if (hide && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
-    const prev = blocks.at(-1);
-    if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
-    let space = "";
-    if (prev && kind === "points" && prev.kind === "para") { space = " half"; prev.lead = true; }
-    else if (prev && (gap || prev.kind === "points" || (kind !== "para" && prev.kind === "para"))) space = " brk";
-    blocks.push({ kind, items: [it], space, hidden });
-    hidden = [];
-    gap = false;
-  }
-  if (hidden.length) blocks.push({ kind: "end", items: [], space: "", hidden });
-  return blocks;
-}
+// The script reads in paragraphs, as blocksOf (core) groups its lines. In the Lines layout a row
+// ends after a comma, a full stop or the like, never in the middle of a sentence (lineJoins); in
+// the Paragraphs layout the rows flow together (CSS). Each script line keeps its own place (data-k)
+// for Follow my voice.
 
 // Text only (TOOLS-491): the hidden lines' switches, numbered in reading order (data-sw), so the
 // strip knows how many have reached the reading line. A hidden line's place is an empty mark just
@@ -2356,8 +2326,7 @@ function spotPages(script) {
   const { sections } = script;
   return sections.flatMap((sec, s) => sec.items.flatMap((it, k) => {
     if (!it.spot) return [];
-    const kind = (x) => (PARA.has(x.type) ? "para" : x.type === "bullet" ? "points" : null);
-    return spotLinks(sec, k, kind).flatMap((l) => {
+    return spotLinks(sec, k, spokenKind).flatMap((l) => {
       const at = linkAt(sections, s, l);
       return at ? [screenUrl(sections[at.s].links[at.l].url)] : [];
     });

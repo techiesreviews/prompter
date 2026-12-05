@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
+import { blocksOf, check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, spokenKind, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
 
 // The parser from the original single-file prompter, kept to prove compatibility.
 function legacyParse(md) {
@@ -468,6 +468,43 @@ test("lineJoins: a new row only after a closing mark, in any script; no space af
   assert.deepEqual(rows(["Read https://example.com/a", "the plugin page: https://wp.org/x.", "end"]), [false, true], "a line ending in a link's words joins the next unless a mark closes it");
   assert.deepEqual(lineJoins(["今日は", "コーヒー", "Hello", "end"]).map((j) => j.space), ["", "", " "], "no space after a Chinese or Japanese line, a space after any other");
   assert.deepEqual(lineJoins(["今日は。", "end"]), [{ row: true, space: "" }]);
+});
+
+test("spokenKind: spoken lines are a paragraph, points are points, anything else is not spoken", () => {
+  for (const type of ["say", "next", "now"]) assert.equal(spokenKind({ type }), "para", type);
+  assert.equal(spokenKind({ type: "bullet" }), "points");
+  for (const type of ["note", "link", "mark", "gap", "ql", "skip"]) assert.equal(spokenKind({ type }), null, type);
+});
+
+test("blocksOf: lines that follow each other are one paragraph, and the room before each block", () => {
+  const say = (text) => ({ type: "say", text });
+  const point = (text) => ({ type: "bullet", text });
+  const note = (text) => ({ type: "note", text });
+  const mark = { type: "mark", l: {}, j: 0 };
+  const gap = { type: "gap" };
+  const shape = (blocks) => blocks.map((b) => [b.kind, b.items.length, b.space, b.lead || false, b.hidden.length]);
+
+  assert.deepEqual(blocksOf([]), [], "no items, no blocks");
+  assert.deepEqual(shape(blocksOf([say("a"), { type: "next", text: "Next: b" }, { type: "now", text: "Now: c" }])), [["para", 3, "", false, 0]], "say, Next: and Now: lines that follow each other: one paragraph");
+  assert.deepEqual(shape(blocksOf([say("a"), gap, say("b")])), [["para", 1, "", false, 0], ["para", 1, " brk", false, 0]], "a blank line starts a new paragraph");
+  assert.deepEqual(shape(blocksOf([gap, say("a")])), [["para", 1, "", false, 0]], "a blank line first adds no room");
+  assert.deepEqual(shape(blocksOf([say("lead"), point("x"), point("y"), say("after")])), [["para", 1, "", true, 0], ["points", 2, " half", false, 0], ["para", 1, " brk", false, 0]], "points sit half a space under the sentence leading into them; the words after them start a new paragraph");
+  assert.deepEqual(shape(blocksOf([point("x"), gap, point("y")])), [["points", 1, "", false, 0], ["points", 1, " brk", false, 0]], "a blank line splits a point list");
+  assert.deepEqual(shape(blocksOf([say("a"), note("r"), say("b")])), [["para", 1, "", false, 0], ["note", 1, " brk", false, 0], ["para", 1, "", false, 0]], "a reminder after words starts a new paragraph and heads the words after it");
+  assert.deepEqual(shape(blocksOf([say("a"), mark, mark, say("b")])), [["para", 1, "", false, 0], ["mark", 1, " brk", false, 0], ["mark", 1, "", false, 0], ["para", 1, "", false, 0]], "link lines are a block each, never joined");
+  assert.deepEqual(shape(blocksOf([note("r"), gap, say("a")])), [["note", 1, "", false, 0], ["para", 1, " brk", false, 0]], "a blank line after a reminder still adds room");
+});
+
+test("blocksOf with Text only: reminders, cues and link lines end the paragraph and travel with the next block", () => {
+  const a = { type: "say", text: "a" };
+  const b = { type: "say", text: "b" };
+  const r = { type: "note", text: "r", cue: { size: "small" } };
+  const m = { type: "mark", l: {}, j: 1 };
+  const blocks = blocksOf([a, r, m, b], true);
+  assert.deepEqual(blocks.map((x) => [x.kind, x.items, x.space]), [["para", [a], ""], ["para", [b], " brk"]], "the hidden lines leave a paragraph break, not a block");
+  assert.deepEqual(blocks.map((x) => x.hidden), [[], [r, m]], "they go with the block that starts after them, in order");
+  assert.deepEqual(blocksOf([a, r], true).map((x) => [x.kind, x.items, x.hidden]), [["para", [a], []], ["end", [], [r]]], "hidden lines at the end: an end block holds them");
+  assert.deepEqual(blocksOf([a, r, b], false).map((x) => x.kind), ["para", "note", "para"], "without Text only they are blocks as before");
 });
 
 test("a script's title is its # line above the first section", () => {
