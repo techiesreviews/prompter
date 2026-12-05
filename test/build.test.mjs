@@ -19,6 +19,9 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.deepEqual(html.match(/fetch\([^,)]*/g), ["fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`"]);
   assert.ok(html.includes('const TOKEN_PATH = "/api/agent-token";'), "the token comes from this site");
   assert.ok(html.includes('const CAMFRAME_ORIGIN = "http://127.0.0.1:47833";'), "CamFrame is reached on this computer only");
+  // The Worker asks GitHub for CamFrame's newest file (TOOLS-555) through a passed-in fetch, which the fetch(
+  // check above cannot see: that code stays in the Worker-only src/camframe-latest.mjs, never in the page.
+  assert.doesNotMatch(html, /api\.github\.com|camframeDownloadTarget|pickCamframeAsset/, "the Worker's GitHub call stays out of the page");
   // The tab link opens its sockets on the address the page gives it: this site's relay. The OBS link opens
   // its one on OBS's own WebSocket server: on this computer (127.0.0.1:4455), or at the address typed in
   // OBS's popover (TOOLS-541), read only through obsAddress, so it is always a ws:// or wss:// address.
