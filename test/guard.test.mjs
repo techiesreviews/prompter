@@ -46,6 +46,13 @@ const ROUTES = [
     }),
   },
   {
+    // `for=nope` is a computer it cannot tell, so these checks never ask GitHub.
+    name: "/api/camframe-download",
+    limit: 20,
+    sameSiteOnly: true,
+    request: (headers) => new Request(`${SITE}/api/camframe-download?for=nope`, { headers }),
+  },
+  {
     name: "/mcp with an agent token",
     limit: 60,
     sameSiteOnly: true,

@@ -211,6 +211,9 @@ A show run from the Producer with no script open, where Producer cues show in th
 **CamFrame link**:
 The connection to CamFrame on the person's computer, which moves the camera for camera cues. Turned on and off from the control bar's CamFrame button or its row in the Files popover.
 
+**CamFrame download**:
+What the control bar's CamFrame button does while CamFrame is not found: its tip says "Download CamFrame to connect with the Prompter" and a click opens the newest CamFrame for this computer (the release GitHub marks Latest), or CamFrame's release page when the computer cannot be told.
+
 **Camera layout**:
 One of the two CamFrame Scenes the Prompter can make: "Live small corner" and "Live right large".
 

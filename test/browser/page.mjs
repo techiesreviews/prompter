@@ -1381,6 +1381,38 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfCtx.close();
   ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
 
+  // TOOLS-555: the not-found click asks the site for this computer's file, or opens the release page when the
+  // computer cannot be told. An Apple-chip Mac in Chrome says its chip; a Mac in Safari or Firefox has no
+  // userAgentData and only says "MacIntel" (Intel and Apple chips alike), so it gets the release page.
+  const RELEASES = "https://github.com/techiesreviews/camframe/releases/latest";
+  const computers = [
+    { name: "an Apple-chip Mac", ua: { platform: "macOS", arch: "arm" }, file: "mac-arm64" },
+    { name: "a Mac that does not say its chip", ua: null, platform: "MacIntel", file: null },
+    { name: "an Intel Mac in Chrome", ua: { platform: "macOS", arch: "x86" }, file: "mac-x64" },
+    { name: "a Windows computer", ua: { platform: "Windows" }, file: "windows" },
+  ];
+  for (const pc of computers) {
+    const pcCtx = await browser.newContext(DESKTOP);
+    await pcCtx.addInitScript(NO_SPEECH);
+    await pcCtx.addInitScript(({ ua, platform }) => {
+      localStorage.setItem("prompter-camframe", "on");
+      Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => (ua ? { platform: ua.platform, getHighEntropyValues: async () => ({ architecture: ua.arch }) } : undefined), configurable: true });
+      if (platform) Object.defineProperty(Navigator.prototype, "platform", { get: () => platform, configurable: true });
+    }, pc);
+    const pcPage = await pcCtx.newPage();
+    cfWatch(pcPage, `CamFrame download on ${pc.name}`);
+    await pcPage.goto(`${base}/#demo`);
+    await pcPage.locator(".section").first().waitFor();
+    await pcPage.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
+    await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    await (await dock(pcPage, "#camframe-btn")).click();
+    const pcOpened = await pcPage.evaluate(() => window.__opened.map((a) => a[0]));
+    const pcLive = await pcPage.evaluate(() => /^https?:$/.test(location.protocol));
+    assert.deepEqual(pcOpened, [pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES], `${pc.name} gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
+    await pcCtx.close();
+  }
+  ok("CamFrame download: a Mac's click asks the site for the disk image for its chip (Apple or Intel), a Windows click for the installer, and a Mac that does not say its chip opens the release page");
+
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
   // and Tab reaches it first.
@@ -4666,8 +4698,37 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([camLost.pressed, camLost.label, camLost.text, camLost.words, camLost.ok, camLost.animation], ["true", "CamFrame link: not found", "Turn off", "Not found", false, "none"], "not found: a quiet dot and Not found, no blinking");
   assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
-  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", camLost.title], "the bar's button has an orange dot when not found, and its tip the same help");
+  // TOOLS-555 (Lex, 2026-12-05: "I want the tool tip to be very simple when it cannot connect, something like, download
+  // cameframe to connect with the prompter. when clicking it, it downloads latest release of camframe"): the bar's
+  // button keeps its orange dot, its tip is that one line, and a click opens the download in a new tab (the link stays on).
+  const downloadTip = "Download CamFrame to connect with the Prompter";
+  const lostName = `CamFrame link: not found. ${downloadTip} (opens in a new tab)`;
+  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "not found: the bar's button has an orange dot and the one-line download tip; it opens a tab now, so no pressed state");
   await shot(C, "camframe-lost-desktop");
+  await C.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+  await C.keyboard.press("Escape");
+  const camLostBar = await dock(C, "#camframe-btn");
+  await camLostBar.hover();
+  await C.waitForFunction(() => getComputedStyle(document.querySelector("#camframe-btn"), "::after").opacity === "1");
+  const tipBox = await C.locator("#camframe-btn").evaluate((el) => {
+    const tip = getComputedStyle(el, "::after");
+    const r = el.getBoundingClientRect();
+    const half = parseFloat(tip.width) / 2;
+    return { shown: tip.opacity, left: r.left + r.width / 2 - half, right: r.left + r.width / 2 + half, room: innerWidth };
+  });
+  assert.equal(tipBox.shown, "1", "the download tip shows on hover");
+  assert.ok(tipBox.left >= 0 && tipBox.right <= tipBox.room, `the one-line tip stays inside the window (${JSON.stringify(tipBox)})`);
+  const camDock = await C.locator(".dock").boundingBox();
+  await C.screenshot({ path: join(out, "camframe-download-tip-desktop.png"), clip: { x: Math.max(0, camDock.x - 160), y: camDock.y - 60, width: camDock.width + 320, height: camDock.height + 70 } });
+  screenshots.push(join(out, "camframe-download-tip-desktop.png"));
+  await camLostBar.click();
+  const opened = await C.evaluate(() => window.__opened);
+  assert.equal(opened.length, 1, "one click opens one download");
+  assert.match(opened[0][0], /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
+  assert.deepEqual(opened[0].slice(1), ["_blank", "noopener"], "in a new tab, so the Prompter stays open");
+  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "the click does not turn the link off: it keeps looking for CamFrame");
+  assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "still remembered on");
+  await openPop(C, "#files-pop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
   await C.keyboard.press("Escape");
   await passCue(0, -120);
@@ -4684,13 +4745,14 @@ export async function run({ browser, base, mode, dist, out }) {
   await passCue(0);
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
   assert.ok(cam.seen.filter((r) => r.path === "/camframe/status").length > statusBeforeBack, "a status check follows the cue");
+  assert.deepEqual(await barLook(), ["on", "true", "CamFrame link: connected", "CamFrame link: connected"], "found again: the bar's button is the on/off switch again");
   await cam.stop();
   await openPop(C, "#files-pop");
   await C.locator("#files-pop .camframe").click();
   assert.equal((await camLook()).state, "off");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await camCtx.close();
-  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
+  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title (the bar's button: an orange dot, the one-line tip \"Download CamFrame to connect with the Prompter\", and a click opens the download in a new tab while the link stays on, TOOLS-555); reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
 
   // ---- Camera layouts: the Prompter saves the two layout Scenes in a CamFrame with API 2 ----
   await cam.start();
