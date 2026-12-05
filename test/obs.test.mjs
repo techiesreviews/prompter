@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
-  folderBest, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd,
+  folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd,
   FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
@@ -788,6 +788,18 @@ test("the next take number stays above every take of that scene folder, also und
   book = addTake(book, "old-script", "02-x", 5, nextTake(book, "02-x"));
   assert.deepEqual(takesFor(book, "old-script", "02-x"), { takes: [1, 2, 4], best: 4 });
   assert.deepEqual(starTake(book, "old-script", "02-x", 3), book, "another script's take cannot be starred here");
+});
+
+test("TOOLS-500: best-takes.md's Updated time is the script's last take or star, the same each time it is read", () => {
+  let book = readTakes(null);
+  assert.equal(bestUpdated(book, "a"), 0, "a script with no takes has no time");
+  book = addTake(addTake(book, "a", "02-x", 10, 1), "a", "03-y", 20, 1);
+  assert.equal(bestUpdated(book, "a"), 20, "the last take");
+  book = addTake(book, "a", "02-x", 30, 2);
+  book = starTake(book, "a", "02-x", 1, 50);
+  assert.equal(bestUpdated(book, "a"), 50, "a star given after the last take moves it");
+  assert.equal(bestUpdated(readTakes(JSON.stringify(book)), "a"), 50, "kept on the device, so opening the script again gives the same time");
+  assert.equal(bestUpdated(book, "b"), 0, "another script's takes do not count");
 });
 
 test("a scene folder shared by two scripts has one favourite on disk: the take starred or recorded last, whichever script is open", () => {
@@ -2419,6 +2431,22 @@ test("TOOLS-500 spike: the link tells OBS the favourite take through a profile s
   assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`, "two stars at once: neither is lost");
   l.turn(false);
   assert.equal(await l.markFavourite(a3), false, "the link off: not marked");
+});
+
+test("TOOLS-500: a star given while the one before it is being sent: both say OBS has them", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  const a3 = "proj/02-intro/scene-02-intro-take-03";
+  const b1 = "proj/03-demo/scene-03-demo-take-01";
+  let held = false;
+  obs.answer = (type) => (type === "GetProfileParameter" && !held ? ((held = true), { delay: 200 }) : null);
+  const first = l.markFavourite(a3);
+  await until(() => held);
+  const second = l.markFavourite(b1); // comes in while the first send waits for OBS
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`);
 });
 
 test("TOOLS-500: the link sends a whole script's favourites at once, the starred one first, and best-takes.md's text with them", async (t) => {

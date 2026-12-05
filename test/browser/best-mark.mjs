@@ -115,6 +115,26 @@ export async function run({ browser, base, out }) {
   const page = await ctx.newPage();
   watch(page);
   try {
+    // A device that once allowed the browser into its recordings folder kept it in a database of its own: the
+    // page deletes it at start-up, now the add-on renames (TOOLS-500).
+    await page.goto(base);
+    await page.evaluate(() => new Promise((done, fail) => {
+      const made = indexedDB.open("prompter-folders", 1);
+      made.onupgradeneeded = () => made.result.createObjectStore("folders");
+      made.onsuccess = () => { made.result.close(); done(); };
+      made.onerror = () => fail(made.error);
+    }));
+    assert.ok((await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))).includes("prompter-folders"), "the old database is there to begin with");
+    await page.reload();
+    // indexedDB.databases() only answers later, so ask again until the database is gone (waitForFunction would take
+    // the unanswered promise as a yes).
+    const gone = await page.evaluate(async () => {
+      for (const end = Date.now() + 6000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+        if (!(await indexedDB.databases()).some((d) => d.name === "prompter-folders")) return true;
+      }
+      return false;
+    });
+    assert.ok(gone, "the old recordings-folder database is deleted when the page starts");
     await open(page);
     await settings(page);
     assert.equal(await page.locator("#files-pop label[for=folder-name]").textContent(), "Video folder");

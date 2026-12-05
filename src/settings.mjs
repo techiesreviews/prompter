@@ -50,9 +50,12 @@ export const STORED = {
  * Keys no setting may use again: the old Line spacing (Normal, Roomy, Spacious), which Line height,
  * Paragraph spacing and Layout replaced with Lex's new defaults for everyone (TOOLS-486); and the
  * recordings folder the browser was allowed into for the 0- mark, unused since the OBS add-on marks the
- * favourite take (TOOLS-500).
+ * favourite take (Lex's choice in TOOLS-500, recorded in docs/adr/0011: the browser no longer touches the files).
  */
 export const RETIRED = ["prompter-spacing", "prompter-folders"];
+
+/** The retired keys that named a database of their own (IndexedDB) rather than a localStorage entry: deleted at start-up. */
+export const RETIRED_DATABASES = ["prompter-folders"];
 
 /** A number from what was stored or asked for; nothing (null, "") is no number, not 0. */
 const toNumber = (raw) => (raw === null || raw === undefined || raw === "" ? NaN : Number(raw));
