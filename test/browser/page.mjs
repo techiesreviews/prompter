@@ -1388,7 +1388,8 @@ export async function run({ browser, base, mode, dist, out }) {
   const computers = [
     { name: "an Apple-chip Mac", ua: { platform: "macOS", arch: "arm" }, file: "mac-arm64" },
     { name: "a Mac that does not say its chip", ua: null, platform: "MacIntel", file: null },
-    { name: "a Windows computer", ua: { platform: "Windows", arch: "x86" }, file: "windows" },
+    { name: "an Intel Mac in Chrome", ua: { platform: "macOS", arch: "x86" }, file: "mac-x64" },
+    { name: "a Windows computer", ua: { platform: "Windows" }, file: "windows" },
   ];
   for (const pc of computers) {
     const pcCtx = await browser.newContext(DESKTOP);
@@ -1410,7 +1411,7 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(pcOpened, [pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES], `${pc.name} gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
     await pcCtx.close();
   }
-  ok("CamFrame download: an Apple-chip Mac's click asks the site for the arm64 disk image, a Windows click for the installer, and a Mac that does not say its chip opens the release page");
+  ok("CamFrame download: a Mac's click asks the site for the disk image for its chip (Apple or Intel), a Windows click for the installer, and a Mac that does not say its chip opens the release page");
 
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
