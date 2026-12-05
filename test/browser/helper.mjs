@@ -172,11 +172,11 @@ export async function run({ browser, base, out }) {
     await P.locator(".next-up .redo").click();
     await shows("/play", "its Open button");
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
-    await P.evaluate(() => { window.__said.length = 0; });
-    await connectNow();
-    await P.waitForTimeout(600);
-    assert.deepEqual(await opening(), [], "shown again, it is ready: Reconnect opens nothing again");
-    ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed and its Open button shows the page");
+    // Connected, the popover says only Main screen and Connected: no Open again, no Show pages (TOOLS-552).
+    await (await dock("#screen-btn")).click();
+    assert.deepEqual([await P.locator("#screen-s").textContent(), await P.locator("#screen-pop .screen").isVisible(), await P.locator('#screen-pop [data-action="toggle-pages"]').isVisible(), await P.locator("#screen-close").isVisible()], ["Connected", false, false, false], "connected: no button (no Close with the helper)");
+    await P.keyboard.press("Escape");
+    ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed and its Open button shows the page; the popover still says Connected, with no button");
     // After a missed switch the main screen's page is not taken for granted: scrolled back, the page
     // before is sent again.
     await P.evaluate(() => { window.__holdShows = true; });
@@ -190,17 +190,6 @@ export async function run({ browser, base, out }) {
     await shows("/play", "scrolled back after a missed switch");
     assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
     ok("after a missed switch, scrolling back sends the earlier page again");
-    // The page that missed its switch counts as not open: Reconnect while connected pre-opens it once
-    // more (its tab is still there, so it comes to the front without loading again), then the page at
-    // the reading line goes back.
-    await P.evaluate(() => { window.__said.length = 0; });
-    await connectNow();
-    await preopened();
-    const again = await opening();
-    assert.deepEqual(again, ["Opening 1 page…", "The page is open."], `Reconnect tries the page that didn’t open once more: ${again}`);
-    await shows("/play", "after the run, the page at the reading line");
-    assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "still no page loaded again");
-    ok("a page that missed its switch: Reconnect pre-opens it once more, then the page at the reading line comes back");
 
     // The main screen closed by hand: the button says Connect again, and a page that comes by itself is Missed.
     await Promise.all(screenTabs().map((p) => p.close()));
@@ -228,7 +217,14 @@ export async function run({ browser, base, out }) {
     });
     const prompterWindow = await worker.evaluate(async () => (await chrome.windows.getAll()).map((w) => w.id));
     await P.evaluate(() => { window.__said.length = 0; });
-    await connectNow();
+    // Open pressed from the keyboard: once the helper answers, Open goes and the keys stay in the
+    // popover's status words, not the page body (TOOLS-552).
+    await (await dock("#screen-btn")).click();
+    await P.locator("#screen-pop .screen").focus();
+    await P.keyboard.press("Enter");
+    await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
+    assert.deepEqual(await P.evaluate(() => [document.activeElement.id, document.querySelector(".screen").hidden]), ["screen-s", true], "Open from the keyboard with the helper: the keys stay in the popover");
+    await P.keyboard.press("Escape");
     const [calls, screenWindow] = await worker.evaluate(async () => {
       const [screen] = Object.values(await chrome.storage.session.get(null));
       return [self.__calls, screen.windowId];

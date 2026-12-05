@@ -42,7 +42,7 @@ A list line that starts with `-` or `*`, shown with an orange dot.
 _Avoid_: bullet (in screens and messages to Lex)
 
 **Reminder**:
-A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, three quarters of the text size and never under 28px (TOOLS-543). Still open for Lex: reminder or note (see the open questions at the end).
+A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, half the text size and never under 18px (TOOLS-552). Still open for Lex: reminder or note (see the open questions at the end).
 _Avoid_: note (on screen, until Lex decides)
 
 **Camera cue**:
@@ -89,7 +89,7 @@ The line across the screen where the words are read; it can be dragged to camera
 _Avoid_: cursor, marker, focus line
 
 **Control bar**:
-The floating bar at the bottom: Open, previous, play, next, clock, Look, Main screen and Follow my voice.
+The floating bar at the bottom: Open, previous, play, next, clock, Look, Main screen, Follow my voice and CamFrame (not on a phone).
 _Avoid_: toolbar, dock
 
 **Auto-scroll**:
@@ -109,7 +109,7 @@ The control bar's popover for text size, scroll speed, width, line height, parag
 _Avoid_: Settings
 
 **Main screen popover**:
-Opens from the control bar's Main screen button: opens or closes the main screen, and lists the script's pages and where each one is.
+Opens from the control bar's Main screen button: opens the main screen and lists the script's pages and where each one is; once it is open it says only Main screen and Connected (and any page that did not open).
 
 **OBS popover**:
 Opens from the dot by the record light: the OBS link, its address and its password.
@@ -144,7 +144,7 @@ On opening the main screen, every page the script uses opens once by itself, all
 _Avoid_: Before recording (the old dialog, now on the Producer)
 
 **Show pages**:
-The button in the Main screen popover that unfolds the full list of the script's pages and how each pre-opened; folded away by default, as only failures need a look.
+The button in the Main screen popover that unfolds the full list of the script's pages and how each pre-opened; folded away by default, as only failures need a look, and gone once the main screen is open.
 
 **Install the helper**:
 The one short link in the Main screen popover to the browser helper's download, shown only while the helper is not linked and the browser can take it.
@@ -167,7 +167,7 @@ The second window that shows the script's pages to the viewers.
 _Avoid_: second screen, presentation window, secondary display
 
 **Open the main screen**:
-The Main screen popover's **Open** button (**Open on <screen name>** when the browser names the other screen). Once open it says **Close**, or **Open again** with the helper. **Open a new main screen**, the cut-off note's button, does the same after it was cut off.
+The Main screen popover's **Open** button (**Open on <screen name>** when the browser names the other screen). Once open it goes, and the popover says **Connected**. Without the helper a small **Close** sits next to Connected: it closes the main screen's window cleanly (no cut-off note), and nothing opens by itself until the next Open. A window closed by hand instead counts as **Main screen cut off**; with the helper, closing its window by hand is the way to close it, and there is no button. **Open a new main screen**, the cut-off note's button, does the same after it was cut off.
 _Avoid_: Connect main screen, Reconnect (the old buttons)
 
 **Main screen cut off**:
@@ -209,7 +209,7 @@ A show run from the Producer with no script open, where Producer cues show in th
 ### Recording
 
 **CamFrame link**:
-The connection to CamFrame on the person's computer, which moves the camera for camera cues.
+The connection to CamFrame on the person's computer, which moves the camera for camera cues. Turned on and off from the control bar's CamFrame button or its row in the Files popover.
 
 **Camera layout**:
 One of the two CamFrame Scenes the Prompter can make: "Live small corner" and "Live right large".

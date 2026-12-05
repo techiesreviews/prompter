@@ -39,6 +39,7 @@ const statusEl = $(".status");
 const clockBtn = $(".clock");
 const clockTime = $(".clock-time");
 const connectBtn = $("#screen-toggle"); // in the main screen's popover
+const closeBtn = $("#screen-close"); // beside Connected in that popover, only without the helper
 const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, another colour once a page did not open
 const pagesToggle = $("#pages-toggle"); // Show pages, in the main screen's popover
 const openBtn = $(".open-btn");
@@ -62,6 +63,7 @@ const toastText = $(".toast-text");
 const obsDot = $(".obs-dot"); // the link to OBS, beside the record light: opens OBS's popover
 const obsPop = $("#obs-pop");
 const camframeBtn = $("#files-pop .camframe"); // in the files popover, under "Saves to" (TOOLS-541)
+const camframeBarBtn = $("#camframe-btn"); // the bar's CamFrame button, after Follow my voice (TOOLS-552)
 const obsBtn = $("#obs-pop .obs");
 const obsAddr = $(".obs-addr"); // the OBS address row in OBS's popover: OBS on another computer or port (TOOLS-541)
 const obsAddressBox = $("#obs-address");
@@ -381,40 +383,10 @@ function spotHtml(it, space, n) {
   return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(it.spot.words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span></p>`;
 }
 
-// The script reads in paragraphs: lines that follow each other are one. In the Lines layout a
-// row ends after a comma, a full stop or the like, never in the middle of a sentence (lineJoins);
-// in the Paragraphs layout the rows flow together (CSS). Each script line keeps its own place
-// (data-k) for Follow my voice.
-const PARA = new Set(["say", "next", "now"]);
-
-/**
- * A section's items as blocks: a paragraph (lines that follow each other), a run of points, a
- * reminder or cue, a link line. `space` is the room before it: " brk" a new paragraph (after a
- * blank line or points, or a reminder, cue or link line after spoken words), " half" points
- * under the sentence leading into them (its `lead`), "" a quarter of the text size, as a
- * reminder, cue or link line heads what follows it.
- */
-function blocksOf(items, hide = false) {
-  const blocks = [];
-  let gap = false;
-  let hidden = []; // Text only: the reminders, cues and link lines since the last block
-  for (const it of items) {
-    if (it.type === "gap") { gap = true; continue; }
-    const kind = PARA.has(it.type) ? "para" : it.type === "bullet" ? "points" : it.type === "mark" ? "mark" : "note";
-    // Text only hides them: each ends the paragraph before it and happens where the next block starts.
-    if (hide && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
-    const prev = blocks.at(-1);
-    if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
-    let space = "";
-    if (prev && kind === "points" && prev.kind === "para") { space = " half"; prev.lead = true; }
-    else if (prev && (gap || prev.kind === "points" || (kind !== "para" && prev.kind === "para"))) space = " brk";
-    blocks.push({ kind, items: [it], space, hidden });
-    hidden = [];
-    gap = false;
-  }
-  if (hidden.length) blocks.push({ kind: "end", items: [], space: "", hidden });
-  return blocks;
-}
+// The script reads in paragraphs, as blocksOf (core) groups its lines. In the Lines layout a row
+// ends after a comma, a full stop or the like, never in the middle of a sentence (lineJoins); in
+// the Paragraphs layout the rows flow together (CSS). Each script line keeps its own place (data-k)
+// for Follow my voice.
 
 // Text only (TOOLS-491): the hidden lines' switches, numbered in reading order (data-sw), so the
 // strip knows how many have reached the reading line. A hidden line's place is an empty mark just
@@ -1280,6 +1252,8 @@ const CAMFRAME_SAYS = {
 };
 // The same in a word beside the switch.
 const CAMFRAME_STATUS = { off: "Off", looking: "Looking…", reconnecting: "Reconnecting…", on: "Connected", lost: "Not found" };
+// The bar button's dot (the states Follow my voice and the main screen use).
+const CAMFRAME_DOT = { off: "off", looking: "busy", reconnecting: "busy", on: "on", lost: "warn" };
 // A link's row (OBS's in its popover, CamFrame's in the files popover): its dot green when connected, blinking while it looks.
 function drawLinkRow(btn, state, words) {
   const row = btn.closest(".row");
@@ -1303,6 +1277,11 @@ function drawCamframe() {
     if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
   }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
+  // The bar's button shows the same on its dot: blinking while it looks, green connected, orange not found.
+  camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
+  camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
+  camframeBarBtn.setAttribute("aria-label", name);
+  camframeBarBtn.dataset.tip = camframeBtn.title; // with the same help when not found
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
@@ -2227,9 +2206,11 @@ function setConnected(on) {
 // The bar's Main screen button and its popover (TOOLS-499, Lex's v10; TOOLS-540): off, opening, or on,
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
 // failed are listed by themselves, with why, a Retry and the helper's link; the full list waits behind
-// Show pages. The popover's button opens the main screen on the screen the browser names, or closes it.
-// The helper cannot close its window: there the button opens it again, and the pages that did not open
-// get one more try.
+// Show pages. The popover's button opens the main screen on the screen the browser names. Once it is
+// open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
+// say main screen and then connected ... Because then we know it's working"). Without the helper a small
+// Close sits next to Connected (fleet, 2026-12-05): a window closed by hand looks like a cut-off from
+// here, so Close is the clean way to end it. With the helper there is no button.
 function drawScreen() {
   const on = Boolean(connected());
   const opening = !on && helperOpening;
@@ -2249,12 +2230,17 @@ function drawScreen() {
   screenBtn.dataset.tip = label; // the tooltip says it too, not only the dot's colour
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
   const says = running ? prepWords(prepRun.of, 0, true)
-    : fails.length ? `${n(fails.length)} did not open`
-    : of.length && open === of.length ? prepWords(of.length, 0, false) : where;
+    : fails.length ? `${n(fails.length)} did not open` : "Connected";
   $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
   $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
-  connectBtn.textContent = on ? (helper.linked ? "Open again" : "Close") : where;
-  connectBtn.className = on ? "btn screen" : "btn primary screen";
+  // Open and Close swap places; the one hiding hands its focus on (to Close, else the status words), so
+  // keyboard users are not dropped to the page body.
+  const closable = on && !helper.linked;
+  const had = document.activeElement;
+  closeBtn.hidden = !closable;
+  connectBtn.hidden = on;
+  if ((had === connectBtn && on) || (had === closeBtn && !closable)) (closable ? closeBtn : on ? $("#screen-s") : connectBtn).focus();
+  connectBtn.textContent = where;
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
   const rows = pages.map((p) => {
     const ok = on && p.state === "ready", busy = on && p.state === "opening", bad = on && p.state === "failed";
@@ -2265,9 +2251,9 @@ function drawScreen() {
   const failRows = fails.map((p) => `<div class="row warn"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s">${esc(script.prepWhy.get(p.url) || "The page did not open")}</span></span><span></span></div>`).join("");
   if (failRows !== failsDrawn) $("#fail-rows").innerHTML = failsDrawn = failRows;
   $("#page-fails").hidden = !fails.length || running;
-  // A script with no pages has no list to show; the list stays as it was folded or shown.
-  pagesToggle.hidden = !pages.length;
-  if (!pages.length) showPages(false);
+  // A script with no pages has no list to show, and once connected the list folds away; else it stays as it was.
+  pagesToggle.hidden = !pages.length || on;
+  if (pagesToggle.hidden) showPages(false);
   // The helper's link once, only where the browser can take it: beside the failures when there are any,
   // else at the foot of the popover.
   const offer = !helper.linked && helperInstallable(navigator.userAgentData);
@@ -2284,8 +2270,9 @@ function showPages(on) {
   pagesToggle.textContent = on ? "Hide pages" : "Show pages";
 }
 
-// The popover's Close: the main screen's window closes and nothing opens by itself until the next Open,
-// as before a first Open. Pages opened before stay opened (their sign-ins stay in the browser).
+// The popover's Close (no helper): the main screen's window closes, with no cut-off note, and nothing
+// opens by itself until the next Open, as before a first Open. Pages opened before stay opened (their
+// sign-ins stay in the browser).
 function closeScreen() {
   endPrep(false);
   clearInterval(screenWatch);
@@ -2299,7 +2286,7 @@ function closeScreen() {
   setStatus("The main screen was closed.");
 }
 
-// The helper's main screen window was closed by hand: the button says Open again, and pages that
+// The helper's main screen window was closed by hand: the popover offers Open, and pages that
 // come by themselves say Missed until it is open (nothing opens by itself, as before a first Open).
 // Its tabs closed with it, so the next Open opens every page again.
 function helperGone() {
@@ -2356,8 +2343,7 @@ function spotPages(script) {
   const { sections } = script;
   return sections.flatMap((sec, s) => sec.items.flatMap((it, k) => {
     if (!it.spot) return [];
-    const kind = (x) => (PARA.has(x.type) ? "para" : x.type === "bullet" ? "points" : null);
-    return spotLinks(sec, k, kind).flatMap((l) => {
+    return spotLinks(sec, k, spokenKind).flatMap((l) => {
       const at = linkAt(sections, s, l);
       return at ? [screenUrl(sections[at.s].links[at.l].url)] : [];
     });
@@ -2882,8 +2868,8 @@ function clearFailed() {
 // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
 const notDuringTake = () => setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording.");
 // The popover's Retry: the pages that failed open again, on the main screen that is open now. The list of
-// failures hides while they open, so the keys move to the main screen's status words first (the main
-// button would close the main screen at a second Enter). A page whose window cut itself off is not tried
+// failures hides while they open, so the keys move to the main screen's status words first (otherwise
+// they would drop to the page body). A page whose window cut itself off is not tried
 // again: it opens in a window of its own at its line, and the status line says so.
 function retryPages() {
   if (prepRun || !connected()) return;
@@ -4022,6 +4008,7 @@ showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly
 markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
 markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : markPick()));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+camframeBarBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
@@ -4084,7 +4071,7 @@ main.addEventListener("click", (e) => {
   }
   showLink(Number(b.dataset.s), Number(b.dataset.l), true);
 });
-const KEEP_OPEN = new Set(["mcp", "connect", "copy-link", "retry-pages", "toggle-pages"]);
+const KEEP_OPEN = new Set(["mcp", "connect", "close-screen", "copy-link", "retry-pages", "toggle-pages"]);
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
   const action = button?.dataset.action;
@@ -4101,7 +4088,8 @@ document.addEventListener("click", (e) => {
   else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
-  else if (action === "connect") { if (button === connectBtn && connected() && !helper.linked) closeScreen(); else connectAndPreopen(); }
+  else if (action === "connect") connectAndPreopen();
+  else if (action === "close-screen") closeScreen();
   else if (action === "retry-pages") retryPages();
   else if (action === "toggle-pages") showPages(pagesToggle.getAttribute("aria-expanded") !== "true");
   else if (action === "hint-ok") hideHint();
