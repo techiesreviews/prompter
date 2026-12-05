@@ -1207,7 +1207,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
   const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
   const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
-  // True when what was owed as this send started reached OBS (a star that comes in meanwhile has its own send).
+  // True when OBS took what was owed as this send started (a star that comes in meanwhile has its own send);
+  // false when OBS refused it or was out of reach, even if a newer star has since taken its place.
   function sendOwed() {
     const run = marking.then(async () => {
       const names = [...owed];
@@ -1226,8 +1227,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           await request("SetProfileParameter", { ...BEST_TAKES, parameterValue: value });
           for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
         }
-      } catch { /* kept: sent again with the next star or when the link is back */ }
-      return names.every((n) => !owed.includes(n)) && best.every(([project, text]) => owedBest.get(project) !== text);
+        return true;
+      } catch { return false; /* kept: sent again with the next star or when the link is back */ }
     });
     marking = run;
     return run;
