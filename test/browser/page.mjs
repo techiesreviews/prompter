@@ -762,7 +762,7 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual(await playLook(), PLAY_OFF_WAITING, "a click turns it off, and Play shows it");
     // Turning auto-scroll off settles the nearest line onto the reading line, as it always does; when auto-scroll
     // had moved a little before the box opened (a slower server), that settle is a small move, never a line on.
-    await A.waitForTimeout(300);
+    await A.waitForTimeout(300); // the settle's glide (under 300 ms) ends; it may also be no move at all, so there is nothing to wait on
     const atOff = await A.evaluate(() => scrollY);
     const lineH = await A.locator("[data-k]").first().evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
     assert.ok(Math.abs(atOff - atPause) < lineH, `off only settles onto the nearest line: ${atPause} -> ${atOff} (line ${lineH}px)`);
