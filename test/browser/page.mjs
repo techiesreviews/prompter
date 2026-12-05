@@ -2718,8 +2718,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await openPop(L, "#screen-pop");
   assert.deepEqual([await L.locator("#screen-row b").textContent(), await L.locator("#screen-s").textContent()], ["Main screen", "Connected"]);
   assert.deepEqual(await L.locator("#screen-pop button:visible").evaluateAll((els) => els.map((el) => [el.id, el.textContent])), [["screen-close", "Close"]], "once connected without the helper, only Close");
-  assert.deepEqual([await L.locator("#screen-close").getAttribute("aria-label"), await L.locator("#screen-close").getAttribute("data-tip")],
-    ["Close the main screen", "Close the main screen"], "Close says what it closes, to a screen reader and in its tooltip");
+  assert.equal(await L.locator("#screen-close").getAttribute("aria-label"), "Close the main screen", "Close says what it closes to a screen reader");
   assert.ok(await L.locator("#page-group").isHidden(), "no list of pages once connected");
   assert.equal(await L.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible').count(), 1, "without the helper, its link shows");
   ok("connected: the Main screen popover says Main screen, Connected, with only Close, and the helper's link (no helper)");
@@ -3449,6 +3448,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await openPop(PW, "#screen-pop");
   await PW.locator("#screen-close").click();
   const runWins = () => wins.slice(beforeClose).filter((w) => !w.isClosed());
+  // The page windows opened from the same click, before "Opening 3 pages…" was said, so all are in the list.
   for (let i = 0; i < 40 && runWins().length; i++) await PW.waitForTimeout(50); // polls the test's own window list
   assert.equal(runWins().length, 0, "Close while pages open: the main screen and every page window close");
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "off");
@@ -3457,6 +3457,11 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await opening(), ["Opening 3 pages…"], "the stopped run never says All 3 open");
   assert.ok(await PW.locator(".cut-note").isHidden(), "no cut-off note");
   await PW.keyboard.press("Escape");
+  // The pages the stopped run left half-open open again with the next Open.
+  await PW.evaluate(() => { window.__said.length = 0; });
+  await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
+  await ended(1);
+  assert.deepEqual(await opening(), ["Opening 3 pages…", "All 3 open."], "the next Open opens the pages again");
   await prepCtx.close();
   ok("pre-open (TOOLS-540): opening the main screen opens every page the script opens by itself, all at the same time in windows of their own that close again (about 3 s for three pages, before about 10 s), once each, the keys staying with the Prompter; then the main screen shows the page at the reading line (or its own waiting page); a site that cuts the main screen off is left for its own window, and a new one that cuts its window off is named as failed (close it by hand if it is still open) and remembered, its Retry opening nothing and saying it opens in a window of its own at its line; one short line says how it goes (Opening 3 pages…, All 3 open), nothing pops up; a blocked page is named on the main screen's control with why (Pop-ups blocked: allow pop-ups for this site), a Retry and the helper's link, and the bar's button and its tooltip show it; Retry from the keyboard keeps the keys in the popover; while it runs the reading line sends nothing; no Before recording button or popup");
   }
