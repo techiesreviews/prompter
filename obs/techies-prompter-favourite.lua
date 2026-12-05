@@ -4,8 +4,9 @@
 -- this OBS profile's settings (section "TechiesPrompter", key "Favourites"). This script reads that
 -- setting every two seconds and puts "0-" in front of the favourite take's files in the record folder,
 -- taking it off the scene's other takes. It renames a file only once OBS has finished with it: not
--- while OBS records that take, not while the file still grows, and, with "Automatically remux to mp4"
--- on, not before the mp4 is there (or three minutes have passed). It never replaces a file that is
+-- while OBS records (or has paused) that take, not while the file still grows, and, with
+-- "Automatically remux to mp4" on, not before the mp4 is there (or three minutes have passed). While
+-- OBS records but does not say which file, it waits for Stop. It never replaces a file that is
 -- already there, and it touches nothing outside the scene folders the Prompter names.
 
 obs = obslua
@@ -73,16 +74,37 @@ local function list(folder)
   return names
 end
 
+-- The file OBS writes now, with "/" between folders, "" when OBS records but does not say which,
+-- or nil when OBS does not record (a paused recording still counts as recording).
+local function recording_file()
+  if not obs.obs_frontend_recording_active() then return nil end
+  local output = obs.obs_frontend_get_recording_output()
+  if not output then return "" end
+  local settings = obs.obs_output_get_settings(output)
+  local file = obs.obs_data_get_string(settings, "path")
+  if file == "" then file = obs.obs_data_get_string(settings, "url") end
+  obs.obs_data_release(settings)
+  obs.obs_output_release(output)
+  return (file:gsub("\\", "/"))
+end
+
+-- The take number OBS is recording in this scene folder, true when it cannot tell, or nil.
+-- The Prompter puts OBS's own file name format back as soon as a take starts, so only the
+-- recording output knows the file. Split parts keep the take's name, so they count too.
+local function recording_take(fav, pattern)
+  local file = recording_file()
+  if file == nil then return nil end
+  if file == "" then return true end
+  local folder, name = file:match("^(.*)/([^/]*)$")
+  if not folder or folder:sub(-#fav.folder - 1) ~= "/" .. fav.folder then return nil end
+  if name:sub(1, #MARK) == MARK then name = name:sub(#MARK + 1) end
+  return tonumber(name:match(pattern))
+end
+
 -- Whether OBS may still be busy with this take's files. Looks at every file, so sizes stay current.
-local function busy(fav, take, files, path, here)
-  local now = false
-  local profile = obs.obs_frontend_get_profile_config()
-  local name = fav.folder .. "/scene-" .. fav.base .. "-take-" .. string.format("%02d", take)
-  if obs.obs_frontend_recording_active()
-    and obs.config_get_string(profile, "Output", "FilenameFormatting") == name then
-    now = true
-  end
-  local remux = obs.config_get_bool(profile, "Video", "AutoRemux")
+local function busy(take, files, path, here, writing)
+  local now = writing == true or writing == take
+  local remux = obs.config_get_bool(obs.obs_frontend_get_profile_config(), "Video", "AutoRemux")
   for _, file in ipairs(files) do
     local full = path .. file.name
     local size = obs.os_get_file_size(full)
@@ -114,6 +136,7 @@ local function tidy(fav)
     end
   end
   local unmark, mark, done = {}, {}, true
+  local writing = recording_take(fav, pattern)
   for take, files in pairs(takes) do
     local moves = {}
     for _, file in ipairs(files) do
@@ -123,7 +146,7 @@ local function tidy(fav)
         moves[#moves + 1] = { list = mark, from = file.name, to = MARK .. file.name }
       end
     end
-    if busy(fav, take, files, path, here) then
+    if busy(take, files, path, here, writing) then
       if #moves > 0 then done = false end
     else
       for _, m in ipairs(moves) do table.insert(m.list, m) end
