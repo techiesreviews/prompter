@@ -1280,7 +1280,7 @@ function drawCamframe() {
   camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
   camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
   camframeBarBtn.setAttribute("aria-label", name);
-  camframeBarBtn.dataset.tip = name;
+  camframeBarBtn.dataset.tip = camframeBtn.title; // with the same help when not found
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);

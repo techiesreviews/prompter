@@ -4610,7 +4610,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([camLost.pressed, camLost.label, camLost.text, camLost.words, camLost.ok, camLost.animation], ["true", "CamFrame link: not found", "Turn off", "Not found", false, "none"], "not found: a quiet dot and Not found, no blinking");
   assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
-  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", "CamFrame link: not found"], "the bar's button has an orange dot when not found");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", camLost.title], "the bar's button has an orange dot when not found, and its tip the same help");
   await shot(C, "camframe-lost-desktop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
   await C.keyboard.press("Escape");
