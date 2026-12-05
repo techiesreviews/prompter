@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INLINED } from "../scripts/build.mjs";
 import { PRESETS } from "../src/core.mjs";
-import { RETIRED, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
+import { RETIRED, RETIRED_DATABASES, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
 
 // A stand-in for the page's store: strings in, strings out, like localStorage.
 function fakeStore(start = {}) {
@@ -38,14 +38,16 @@ test("each setting keeps the key the live site saves under", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(SETTINGS).map(([name, s]) => [name, s.key])), LIVE_KEYS);
   assert.deepEqual(STORED, {
     lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
-    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name", folders: "prompter-folders",
+    obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name",
     folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address",
   });
   const all = [...Object.values(SETTINGS).map((s) => s.key), ...Object.values(STORED)];
   assert.equal(new Set(all).size, all.length, "no two share a key");
   // The old Line spacing (Normal, Roomy, Spacious) is no longer read: Lex's new defaults apply to everyone
   // (TOOLS-486). Its key stays retired, so a later setting never reads an old word as its own value.
-  assert.deepEqual(RETIRED, ["prompter-spacing"]);
+  // The same for the browser database that kept the picked recordings folder, unused since the add-on (TOOLS-500).
+  assert.deepEqual(RETIRED, ["prompter-spacing", "prompter-folders"]);
+  assert.ok(RETIRED_DATABASES.every((k) => RETIRED.includes(k)), "a retired database's name is retired too");
   for (const key of RETIRED) assert.ok(!all.includes(key), `${key} is retired`);
 });
 

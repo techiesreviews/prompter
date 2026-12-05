@@ -388,16 +388,17 @@
     background: var(--panel); border-radius: 16px; box-shadow: var(--ask-lift);
   }
   @media (max-height: 520px) { /* a phone on its side: more room for the words, the control bar still clear */
-    .ask-box { inset-block: 12px 84px; max-block-size: calc(100dvh - 96px); gap: 12px; padding: 16px 20px 12px; }
+    .ask-box {
+      --ask-top: 12px; --ask-end: 84px; /* the room kept above the box and, for the control bar, below it */
+      inset-block: var(--ask-top) var(--ask-end); max-block-size: calc(100dvh - var(--ask-top) - var(--ask-end));
+      gap: 12px; padding: 16px 20px 12px;
+      --ask-chrome: calc(16px + 12px + 12px + 44px); /* the padding, gap and Skip/Use row above: change them together */
+    }
     /* With the record light showing (the OBS link on, a script open), the box starts below it: a long
        cue never covers the light, so a take can still be stopped. */
-    :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
-      inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
-    }
+    :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box { --ask-top: var(--rec-room); }
     @media (hover: none) { /* and below Saves to, which always shows under OBS's dot with OBS off (TOOLS-541) */
-      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box {
-        inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
-      }
+      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box { --ask-top: var(--rec-room); }
     }
   }
   .ask-box:focus { outline: none; } /* no ring or edge on the box (Lex, 2026-11-25); its buttons keep theirs */
@@ -405,6 +406,15 @@
     margin: 0; font: 600 clamp(26px, min(var(--size), 8vw), 72px)/1.25 var(--font-body); letter-spacing: -0.01em;
     color: var(--text); overflow-wrap: break-word; text-wrap: pretty;
     overflow-y: auto; overscroll-behavior: contain; /* a long cue scrolls; Skip and Use stay in view */
+  }
+  @media (max-height: 520px) {
+    /* A phone on its side: the words shrink until two whole lines fit in the box under the record light
+       (2.5 is two lines at a line height of 1.25; 2px more keeps the second line from being clipped), but
+       never below 26px: on a screen shorter than about 340px a long cue shows less and scrolls. svh, not dvh,
+       so the words keep one size when the browser's address bar slides in or out. */
+    .ask-text {
+      font-size: clamp(26px, min(var(--size), 8vw, (100svh - var(--ask-top) - var(--ask-end) - var(--ask-chrome) - 2px) / 2.5), 72px);
+    }
   }
   .ask-foot { display: flex; align-items: center; gap: 10px; }
   .ask-dots { display: flex; gap: 8px; margin-inline-end: auto; }
@@ -827,11 +837,9 @@
   .obs-mark[hidden] { display: none; }
   .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .obs-mark-note b { color: var(--text); font-weight: 600; }
-  .obs-mark-says:not(:empty)::before { content: " "; }
-  .obs-mark-fix { margin-block-start: 8px; padding: 8px 14px; font-size: 14px; }
-  .obs-mark-fix[hidden] { display: none; }
-  @media (pointer: coarse) { .obs-mark-fix { min-block-size: 44px; } }
-  .obs-mark .seg:has(input:disabled) label { cursor: default; color: var(--dim); }
+  .obs-mark-note[hidden] { display: none; }
+  .obs-mark-note a { color: var(--text); text-decoration: underline; }
+  @media (pointer: coarse) { .obs-mark-addon a { display: inline-flex; align-items: center; min-block-size: 44px; } } /* 44px targets on phones */
 
   /* The column's width on its two edges (TOOLS-499 v10): very faint while the pointer is over the
      words, clear on hover; drag either one, or the arrow keys on it. app.js places them. */
@@ -1112,8 +1120,9 @@
       <label><input type="radio" name="best-mark" value="off" checked>Plain name</label>
       <label><input type="radio" name="best-mark" value="on">0- in front</label>
     </div>
-    <p class="obs-mark-note"><span class="obs-mark-folder"></span><span class="obs-mark-says"></span></p>
-    <button class="btn obs-mark-fix" type="button" hidden></button>
+    <p class="obs-mark-note"><span class="obs-mark-folder"></span></p>
+    <p class="obs-mark-note obs-mark-plain">Plain leaves any 0- already given in place.</p>
+    <p class="obs-mark-note obs-mark-addon" hidden>Add the OBS add-on to get the 0- mark: <a href="https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua" target="_blank" rel="noopener">techies-prompter-favourite.lua</a>, then OBS &gt; Tools &gt; Scripts &gt; +.</p>
   </fieldset>
   <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light; app.js puts it first with OBS off). -->
   <div class="rows camframe-rows">

@@ -16,8 +16,9 @@ export const OBS_MISSES = 3;
 /**
  * The waits: before trying again after the first and second miss, between tries once not found, and for
  * an answer. `newer`: a recording OBS began more than this long after a stop was asked is another one.
+ * `addOn`: between the two reads of the add-on's time (it writes every two seconds).
  */
-export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300 };
+export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300, addOn: 3000 };
 /** The take memory keeps this many scripts. */
 export const TAKES_KEPT = 20;
 /** The take numbers kept per scene and script (the newest). */
@@ -126,12 +127,13 @@ export const FAVOURITES_KEPT = 20;
 /**
  * The favourites setting after `name` is starred: newest first, one take per scene folder, joined by "|".
  * `name` is a take name ("proj/02-intro/scene-02-intro-take-03"), or a scene folder with a slash at the end
- * ("proj/02-intro/") when that scene has no favourite any more.
+ * ("proj/02-intro/") when that scene has no favourite any more. `kept`: how many scenes stay, so a send of
+ * more than FAVOURITES_KEPT owed stars at once keeps them all.
  */
-export function favouritesValue(old, name) {
+export function favouritesValue(old, name, kept = FAVOURITES_KEPT) {
   const folder = (n) => n.slice(0, n.lastIndexOf("/") + 1);
   const rest = String(old ?? "").split("|").filter((n) => n && folder(n) !== folder(name));
-  return [name, ...rest].slice(0, FAVOURITES_KEPT).join("|");
+  return [name, ...rest].slice(0, kept).join("|");
 }
 
 /** A folder's name as words, first letter big: "Melapress black friday" for `melapress-black-friday`. */
@@ -156,88 +158,42 @@ export function bestTakesMd({ folder, updated, scenes }) {
   return `${lines.join("\n")}\n`;
 }
 
-/** A folder's own name from its path ("Stream" for "D:\\Stream\\"); "" for a drive's root or no path. */
-export function dirName(dir) {
-  const last = String(dir || "").split(/[\\/]+/).filter(Boolean).at(-1) || "";
-  return last.endsWith(":") ? "" : last;
+/**
+ * Where the Prompter hands best-takes.md's text to the add-on (TOOLS-500, ADR 0011): only the add-on
+ * writes the file, into the project's folder in OBS's record folder.
+ */
+export const BEST_TAKES = { parameterCategory: "TechiesPrompter", parameterName: "BestTakes" };
+
+/** How many projects' best-takes.md texts the BestTakes setting holds at once. */
+export const BEST_TAKES_KEPT = 5;
+
+/**
+ * The BestTakes setting after `project`'s best-takes.md text changes: one entry per project, newest first,
+ * at most BEST_TAKES_KEPT, split by spaces. An entry is the project's folder, "|", then the text in %XX
+ * form, so the whole setting stays one line with no spaces inside an entry.
+ */
+export function bestTakesValue(old, project, text) {
+  const rest = String(old ?? "").split(/\s+/).filter((e) => e && !e.startsWith(`${project}|`));
+  return [`${project}|${encodeURIComponent(text)}`, ...rest].slice(0, BEST_TAKES_KEPT).join(" ");
+}
+
+/** Where the add-on writes the time (seconds since 1970) on each of its looks, so the Prompter knows it runs. */
+export const ADD_ON = { parameterCategory: "TechiesPrompter", parameterName: "AddOn" };
+
+/**
+ * Whether the add-on runs, from two reads of what it writes a few seconds apart: both are times and the
+ * second is not the first, so the add-on still looks. No clock is compared, so computers whose clocks
+ * disagree still count.
+ */
+export function addOnRunning(first, second) {
+  const time = (v) => typeof v === "string" && /^\d+$/.test(v);
+  return time(first) && time(second) && first !== second;
 }
 
 /** Where a project's takes save, written as OBS writes its folder: "D:\\Stream\\my-video\\". */
 export function takesPlace(dir, project) {
   const sep = String(dir).includes("\\") ? "\\" : "/";
   return `${String(dir).replace(/[\\/]+$/, "")}${sep}${project}${sep}`;
-}
-
-/**
- * The folder picked for the 0- mark is not the one OBS records to (TOOLS-500), told by its name as the
- * browser shows it (`picked`, its handle's name). False when OBS's folder is not known or is a drive's root.
- */
-export function wrongFolder(dir, picked) {
-  const want = dirName(dir);
-  return Boolean(want && picked && want.toLowerCase() !== String(picked).toLowerCase());
-}
-
-/**
- * The renames that leave only the favourite take's files with the `0-` mark, from the names really in
- * the scene's folder (never from memory: another computer or cleared site data may disagree): files
- * of other takes lose it first, then the favourite's (all of them: a remuxed take has its .mkv and
- * its .mp4) get it. `busy` lists takes whose file is not done yet (recording, remuxing): they are left
- * as they are. A rename onto a name already there is skipped, so nothing is ever overwritten.
- * Returns [{ from, to }] in order.
- */
-export function markMoves(names, base, best, busy = []) {
-  const re = new RegExp(`^(${BEST_MARK})?(scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d).*)$`);
-  const here = new Set(names);
-  const unmark = [];
-  const mark = [];
-  for (const name of [...names].sort()) {
-    const m = re.exec(name);
-    if (!m) continue;
-    const take = Number(m[3]);
-    if (busy.includes(take)) continue;
-    if (m[1] && take !== best) unmark.push({ from: name, to: m[2] });
-    else if (!m[1] && take === best) mark.push({ from: name, to: BEST_MARK + name });
-  }
-  const moves = [];
-  for (const move of [...unmark, ...mark]) {
-    if (here.has(move.to)) continue;
-    here.delete(move.from);
-    here.add(move.to);
-    moves.push(move);
-  }
-  return moves;
-}
-
-/**
- * Waits of the 0- mark (TOOLS-500), in ms: between looks at a take's files after OBS stopped it; how long
- * its files may stay away before the chosen folder is taken for the wrong one; how long a remux not known
- * (OBS would not say) is waited for; the longest any take is waited for; and when a rename that failed
- * (a file still open, as in a player) is tried again.
- */
-export const MARK_DELAYS = { look: 2000, missing: 60_000, unsure: 180_000, most: 30 * 60_000, retry: 10_000 };
-
-/**
- * Whether a take's files are done, for the 0- mark: `files` [{ name, size }] in its scene folder now,
- * `before` the same from the look before (null at the first look). "missing" with none of the take's
- * files there; "wait" while OBS's remux (`remux` true) has not written the .mp4 yet (a take recorded as
- * .mp4 or .mov has nothing to remux), or a file of the take came or changed size since the look before;
- * else "ready".
- */
-export function takeReady(files, before, base, take, remux) {
-  const re = new RegExp(`^(?:${BEST_MARK})?scene-${base.replace(/[^a-z0-9-]/g, "")}-take-(\\d{2,})(?!\\d)`);
-  const mine = (list) => list.filter((f) => Number(re.exec(f.name)?.[1]) === take);
-  const now = mine(files);
-  if (!now.length) return "missing";
-  if (remux && !now.some((f) => /\.(mp4|mov)$/i.test(f.name))) return "wait";
-  if (!before) return "wait";
-  const was = new Map(mine(before).map((f) => [f.name, f.size]));
-  return now.every((f) => was.get(f.name) === f.size) ? "ready" : "wait";
-}
-
-/** OBS's auto remux from its profile parameter answer: true, false, or null when not known. */
-export function obsRemux(answer) {
-  const value = answer?.parameterValue ?? answer?.defaultParameterValue;
-  return value === "true" ? true : value === "false" ? false : null;
 }
 
 /** A take's length as the timer shows it: "01:05", or "1:01:05" past an hour. */
@@ -352,6 +308,15 @@ export function addTake(book, video, base, at, take = (takesFor(book, video, bas
   return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take, chose: at }, at, name);
 }
 
+/**
+ * best-takes.md's Updated time for a script: its last take or star, whichever came later (0: no takes).
+ * Read from the book, so opening the script again gives the same time and the same text.
+ */
+export function bestUpdated(book, video) {
+  const v = Object.hasOwn(book.videos, video) ? book.videos[video] : null;
+  return v ? Math.max(v.at || 0, ...Object.values(v.scenes).map((s) => s.chose || 0)) : 0;
+}
+
 /** Star a scene's take as its best, at `at` (when the star was given). */
 export function starTake(book, video, base, take, at = book.videos[video]?.at || 0) {
   const s = takesFor(book, video, base);
@@ -460,6 +425,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let password = "";
   let sock = null;
   let ready = null; // the connection OBS has let in (identified); requests go only to that one
+  let sendWhenBack = () => {}; // sends favourites OBS has not taken yet (set with markFavourite below)
   const up = () => Boolean(sock) && ready === sock;
   let checkWait = 0; // the next look at how OBS is, when its first answer after a reconnect did not come
   let timer = 0;
@@ -647,6 +613,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         // a fresh connect (a password typed again while OBS records) stays connecting the same way.
         set({ state: link.recording ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0 });
         afterConnect().then(tidyName);
+        sendWhenBack();
       } else if (msg.op === OP.response) {
         const p = waiting.get(d.requestId);
         if (!p) return;
@@ -1207,11 +1174,6 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   /** Resolves once a stop held is over (at once when nothing is stopping). */
   const whenStopped = () => stopping?.done ?? Promise.resolve();
 
-  /** OBS's auto remux setting (for the 0- mark): true, false, or null while OBS is out of reach or will not say. */
-  async function remux() {
-    try { return obsRemux(await request("GetProfileParameter", { parameterCategory: "Video", parameterName: "AutoRemux" })); } catch { return null; }
-  }
-
   /** The folder OBS records to ("D:\\Stream"), for the 0- mark's line in the files popover; null when OBS will not say. */
   async function recordDir() {
     try {
@@ -1221,22 +1183,71 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   }
 
   /**
-   * Tells the favourite-take add-on that `name` is now its scene's favourite (TOOLS-500 spike); see
-   * favouritesValue. True once OBS has it; false while OBS is out of reach or refuses.
+   * Whether the favourite-take add-on runs in OBS (see addOnRunning): reads its time, and when there is one,
+   * reads again `delays.addOn` later. Null while OBS is out of reach or will not say.
    */
-  // One star at a time: each reads the list the one before it wrote, so two quick stars keep both.
+  async function addOn() {
+    const read = async () => (await request("GetProfileParameter", ADD_ON))?.parameterValue;
+    try {
+      const first = await read();
+      if (typeof first !== "string" || !/^\d+$/.test(first)) return false; // the add-on never wrote a time
+      await new Promise((done) => later(done, delays.addOn));
+      return addOnRunning(first, await read());
+    } catch { return null; }
+  }
+
+  /**
+   * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
+   * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
+   * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
+   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed
+   * before it; "favourites" when OBS has the favourites but refused best-takes.md's text (it stays owed).
+   */
+  // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
-  function markFavourite(name) {
+  let owed = []; // take names not yet in OBS, newest first, one per scene folder
+  const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
+  const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
+  // True when OBS took what was owed as this send started (a star that comes in meanwhile has its own send);
+  // "favourites" when it took the favourites and refused the text; false when OBS refused the favourites or
+  // was out of reach, even if a newer star has since taken their place.
+  function sendOwed() {
     const run = marking.then(async () => {
+      const names = [...owed];
+      const best = [...owedBest];
+      let starred = false; // the favourites are in OBS: the add-on gives the 0- whatever happens to the text
       try {
-        const old = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
-        await request("SetProfileParameter", { ...FAVOURITES, parameterValue: favouritesValue(old, name) });
+        if (names.length) {
+          let value = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
+          const kept = Math.max(FAVOURITES_KEPT, names.length);
+          for (const n of [...names].reverse()) value = favouritesValue(value, n, kept);
+          await request("SetProfileParameter", { ...FAVOURITES, parameterValue: value });
+          owed = owed.filter((n) => !names.includes(n));
+          starred = true;
+        }
+        if (best.length) {
+          let value = (await request("GetProfileParameter", BEST_TAKES))?.parameterValue;
+          for (const [project, text] of best) value = bestTakesValue(value, project, text);
+          await request("SetProfileParameter", { ...BEST_TAKES, parameterValue: value });
+          for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
+        }
         return true;
-      } catch { return false; }
+      } catch { return starred && "favourites"; /* the rest kept: sent again with the next star or when the link is back */ }
     });
     marking = run;
     return run;
   }
+  function markFavourite(names, best) {
+    for (const name of [names].flat().reverse()) owed = [name, ...owed.filter((n) => folderOf(n) !== folderOf(name))];
+    if (best) { owedBest.delete(best.project); owedBest.set(best.project, best.text); }
+    return sendOwed();
+  }
+  /** Drops what OBS has not taken yet ('Plain name' picked: Plain sends nothing, also once OBS is back). */
+  function forgetFavourites() {
+    owed = [];
+    owedBest.clear();
+  }
+  sendWhenBack = () => { if (owed.length || owedBest.size) sendOwed(); };
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped, remux, recordDir, markFavourite });
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, recordDir, markFavourite, forgetFavourites, addOn });
 }

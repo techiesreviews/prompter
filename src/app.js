@@ -81,8 +81,7 @@ const savesV = $("#saves-v"); // "Saves to" under the record light
 const savesSrc = $("#saves-src");
 const markInputs = document.querySelectorAll('input[name="best-mark"]');
 const markFolderEl = $(".obs-mark-folder");
-const markSays = $(".obs-mark-says");
-const markFix = $(".obs-mark-fix");
+const markAddOn = $(".obs-mark-addon"); // "Add the OBS add-on …", only while OBS says the add-on does not run
 const recWrap = $(".rec"); // the record light and the star, top centre; with OBS off only its dot (data-off) and Saves to under it; data-camframe while CamFrame is on
 const recOn = () => !recWrap.hasAttribute("data-off");
 // Whether the group takes room at the top: with OBS on, or without hover with OBS off while CamFrame is on. Without
@@ -124,6 +123,9 @@ const store = {
 // The settings (SETTINGS in src/settings.mjs): read and saved through their one table.
 const prefs = settingsStore(store, { phone: window.innerWidth < 640 });
 RETIRED.forEach((k) => store.del(k)); // a retired setting's old choice is not left behind on the device
+// The recordings folder the browser was once allowed into for the 0- mark was kept in its own database, not in
+// localStorage; the OBS add-on renames now (TOOLS-500, ADR 0011), so the database and its folder handle go too.
+RETIRED_DATABASES.forEach((k) => { try { indexedDB.deleteDatabase(k); } catch { /* storage refused: nothing to delete */ } });
 
 // The open script's own state (openScripts in src/open-script.mjs): its text and save date, sections, the
 // section and link at the reading line, the voice's place, the cues. Made fresh on each open, so nothing
@@ -241,7 +243,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   window.scrollTo(0, 0);
   render();
   setStatus(label);
-  markAll();
+  sendFavourites();
   drawAsk(); // a cue that showed by itself over the start screen waits behind the pill now
   if (helperScreen) askSites(true); // a script opened while connected: the main screen asks about its new sites too
   if (!fromLink) {
@@ -593,7 +595,7 @@ for (const pop of document.querySelectorAll(".pop")) {
   pop.addEventListener("toggle", (e) => {
     if (e.newState === "open") {
       pop.anchorButton = null;
-      if (pop === filesPop) { drawFiles(); readDisk(); }
+      if (pop === filesPop) drawFiles();
       if (!anchored) place(pop, pop.shownBy);
       if (pop === filesPop) scrollFilesTo();
       return;
@@ -1424,7 +1426,8 @@ function drawRecord() {
   // and the password troubles. A fresh connect (turned on, a password typed) says connected again. The reason
   // can change with the same state (the browser says no while OBS is not found): that is read out too, once.
   if (was !== state) {
-    if (state === "on") askObsDir();
+    if (state === "on") { askObsDir(); askAddOn(); }
+    if (state !== "on") { addOnHere = null; addOnAsk++; } // asked again once OBS is back
     if (state === "off") { obsDir = null; obsDirAsk++; }
     if (state === "off" || state === "connecting") obsTold = "";
   }
@@ -1587,15 +1590,11 @@ function closeScenes(keyed) {
 }
 
 // The files popover (TOOLS-499): the recordings folder as it fills, a folder per scene with its takes (the
-// best first, with its 0-), and the best-takes.md the page keeps beside them. The names are the real ones
-// once the recordings folder has been picked for the 0- mark (diskNames); before, the names OBS is given.
+// best first, with its 0-), and the best-takes.md beside them. The names are the ones OBS is given; the OBS
+// add-on puts the 0- on the best take's files and writes best-takes.md (TOOLS-500, ADR 0011).
 let filesFresh = ""; // "folder:take" of a take just recorded by a click: its row comes in once
-const renaming = new Set(); // "folder:take" while the star's 0- moves
 let flashed = new Set(); // "folder:take" and "md:i", for a moment after the star moved
 let flashTimer = 0;
-const diskNames = new Map(); // scene folder key → the file names in it
-const mdWhen = new Map(); // project → when its best-takes.md was last written (or found)
-const mdWritten = new Map(); // project → what was written, without its Updated line
 let filesDrawn = "";
 let mdDrawn = "";
 
@@ -1604,12 +1603,8 @@ const whenText = (ms) => {
   return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** A take's file name in its scene folder, without the 0-: the real one when the folder was read (an .mp4 before OBS's .mkv). */
-function takeFile(folder, base, take) {
-  const stem = `scene-${base}-take-${String(take).padStart(2, "0")}`;
-  const names = (diskNames.get(folder) || []).map((n) => (n.startsWith(BEST_MARK) ? n.slice(BEST_MARK.length) : n)).filter((n) => n === stem || n.startsWith(`${stem}.`));
-  return names.find((n) => !n.endsWith(".mkv")) || names[0] || stem;
-}
+/** A take's file name in its scene folder, without the 0-, as OBS is given it. */
+const takeFile = (base, take) => `scene-${base}-take-${String(take).padStart(2, "0")}`;
 
 /** The open script's scenes with their takes in this project, in script order. */
 function filesScenes(project = projectHere(), book = takesBook(), video = videoHere()) {
@@ -1624,11 +1619,11 @@ function filesScenes(project = projectHere(), book = takesBook(), video = videoH
 const mdText = (project, scenes, updated) => bestTakesMd({
   folder: project,
   updated,
-  scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length, file: s.best ? BEST_MARK + takeFile(s.folder, s.scene.base, s.best) : "" })),
+  scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length })),
 });
 
-// A take still being written: recording, or stopped and its files not done (settling).
-const takeBusy = (project, base, take) => [...takeOf.values(), ...settling.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
+// A take OBS is still recording.
+const takeBusy = (project, base, take) => [...takeOf.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
 
 function drawFiles() {
   const project = projectHere();
@@ -1645,8 +1640,8 @@ function drawFiles() {
   // A narrow window shows only the folder: its name for screen readers still says what it is.
   $("#saves-btn").setAttribute("aria-label", `Saves to ${savesV.textContent} ${savesSrc.textContent}`);
   if (!filesPop.matches(":popover-open")) return;
-  const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : markDir ? `${markDir.name}${sep}${project}` : ""; // the picked folder holds the project folder
-  fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(folderHere(scene), scene.base, next))}` : ""}`;
+  const root = obsDir ? takesPlace(obsDir, project).replace(/[\\/]+$/, "") : "";
+  fpPath.innerHTML = `${root ? `${esc(root.slice(0, root.length - project.length))}` : ""}<b>${esc(project)}</b>${scene ? `${sep}${esc(scene.base)}${sep}${esc(takeFile(scene.base, next))}` : ""}`;
   if (document.activeElement !== folderInput) folderInput.value = project;
   nameSrc.textContent = mine ? "Changed by you" : "Sent by your agent";
   nameSrc.classList.toggle("mine", mine);
@@ -1662,8 +1657,8 @@ function drawFiles() {
     for (const t of rows) {
       const key = `${s.folder}:${t}`;
       const best = t === s.best;
-      const st = renaming.has(key) ? "Renaming…" : takeBusy(project, s.scene.base, t) ? "OBS still writing…" : "";
-      const file = esc(takeFile(s.folder, s.scene.base, t));
+      const st = takeBusy(project, s.scene.base, t) ? "OBS still writing…" : "";
+      const file = esc(takeFile(s.scene.base, t));
       out.push(`<div class="f${best ? " best" : ""}${st ? " busy" : ""}${flashed.has(key) ? " flash" : ""}${filesFresh === key ? " new" : ""}">`
         + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${st ? " disabled" : ""} aria-label="${best ? `Take ${t} is the best of ${esc(sceneSay(s.scene))}` : `Make take ${t} the best of ${esc(sceneSay(s.scene))}`}">${best ? "★" : "☆"}</button>`
         + `<span class="nm">${best ? `<b>${BEST_MARK}</b>` : ""}${file}</span><span class="st">${st}</span></div>`);
@@ -1679,7 +1674,7 @@ function drawFiles() {
   }
   if (filesFresh && html.includes(" new\"")) filesFresh = ""; // comes in once
 
-  const when = mdWhen.get(project) || book.videos[video]?.at;
+  const when = bestUpdated(book, video); // the same time the add-on is sent, so the preview matches the file
   const md = mdText(project, scenes, when ? whenText(when) : "").split("\n");
   // The lines as best-takes.md has them: the title, Updated, a blank line, then a scene per entry (one or two lines).
   const lines = [`<span class="ln h">${esc(md[0])}</span>`, `<span class="ln">${esc(md[1])}</span>`, `<span class="ln"> </span>`];
@@ -1699,50 +1694,7 @@ function scrollFilesTo() {
   if (d) filesList.scrollTop = d.offsetTop - filesList.offsetTop - 8;
 }
 
-/** The names really in the recordings folder for this script's scenes, and when its best-takes.md was written. */
-async function readDisk() {
-  if (!markReady()) return;
-  const project = projectHere();
-  try {
-    for (const s of scripts.now.sections) {
-      const base = sceneOf(s.title).base;
-      const folder = await markFolderOf(project, base);
-      diskNames.set(folderKey(project, base), folder ? (await markFiles(folder)).map((f) => f.name) : []);
-    }
-    const md = await mdFile(project);
-    if (md && !mdWhen.has(project)) mdWhen.set(project, md.lastModified);
-  } catch (error) { markFail(error); }
-  drawFiles();
-}
-
-/** The project's best-takes.md on disk, or null while there is none (no take recorded or starred yet). */
-async function mdFile(project) {
-  try { return await (await (await markDir.getDirectoryHandle(project)).getFileHandle("best-takes.md")).getFile(); } catch (error) {
-    if (error?.name === "NotFoundError" || error?.name === "TypeMismatchError") return null;
-    throw error;
-  }
-}
-
-/** Write the project's best-takes.md beside its scene folders, when what it says changed. */
-async function writeMd(project) {
-  if (project !== projectHere() || isEmpty()) return; // only the open script knows its scenes and their order
-  const scenes = filesScenes(project);
-  const body = mdText(project, scenes, "");
-  if (mdWritten.get(project) === body) return;
-  let dir;
-  try { dir = await markDir.getDirectoryHandle(project); } catch (error) {
-    if (error?.name === "NotFoundError" || error?.name === "TypeMismatchError") return; // no take recorded yet: no folder
-    throw error;
-  }
-  const now = Date.now();
-  const file = await (await dir.getFileHandle("best-takes.md", { create: true })).createWritable();
-  await file.write(mdText(project, scenes, whenText(now)));
-  await file.close();
-  mdWritten.set(project, body);
-  mdWhen.set(project, now);
-}
-
-/** The star in the files list: that take becomes the scene's best, its files take the 0-, and the rows and best-takes.md flash once done. */
+/** The star in the files list: that take becomes the scene's best, the OBS add-on is told, and the rows and best-takes.md flash once it has been. */
 async function starFile(i, take) {
   const section = scripts.now.sections[i];
   if (!section) return;
@@ -1754,15 +1706,14 @@ async function starFile(i, take) {
   const was = takesFor(book, video, folder).best;
   if (was === take) return;
   const keys = [`${folder}:${take}`, ...(was ? [`${folder}:${was}`] : [])];
-  keys.forEach((k) => renaming.add(k));
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   drawFiles();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
-  await markScene(project, scene.base);
-  keys.forEach((k) => renaming.delete(k));
+  const sent = await sendFavourites(scene.base);
+  if (!sent || !prefs.read("bestMark")) return; // the moved files flash only once OBS has the star (Plain picked meanwhile: none sent)
   clearTimeout(flashTimer);
-  flashed = new Set([...keys, `md:${i}`]);
+  flashed = new Set([...keys, ...(sent === true ? [`md:${i}`] : [])]); // best-takes.md's line only once OBS has its text
   drawFiles();
   flashTimer = setTimeout(() => { flashed = new Set(); drawFiles(); }, 1400);
 }
@@ -1849,7 +1800,9 @@ function countTake(name) {
   if (t.fresh) filesFresh = `${t.base}:${t.take}`;
   saveTakes(addTake(takesBook(), t.video, t.base, Date.now(), t.take, t.file));
   drawRecord();
-  markScene(t.project, t.scene); // the old favourite loses its 0- now; the new one gets it once its file is done
+  // The newest take is the favourite now: the OBS add-on moves the 0- to it once OBS has finished its file.
+  if (t.project === projectHere()) sendFavourites(t.scene);
+  else if (obs.on && prefs.read("bestMark")) obs.markFavourite([takeName({ base: t.scene }, t.take, t.project)]);
 }
 
 // A take started here has stopped (asked here, in OBS, or found stopped after a reconnect): read out.
@@ -1859,7 +1812,6 @@ function takeEnded(name, recorded = true) {
   takeOf.delete(name);
   drawRecord();
   if (!t) return;
-  if (recorded) markWhenDone(name, t);
   // OBS back (drawn just now) and the take's end in one moment: one read-out with both, as the status line keeps only the last.
   setStatus((obsJustSaid ? `${obsJustSaid} ` : "") + (recorded ? `Stopped ${t.say}, take ${t.take}.` : t.stop ? "Take called off." : `OBS didn’t start recording ${t.say}, take ${t.take}.`));
 }
@@ -1884,41 +1836,8 @@ function starShownTake() {
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
-  markScene(projectHere(), scene.base);
+  sendFavourites(scene.base);
 }
-
-// The 0- mark (TOOLS-500): the best take's files start with 0- in the OBS recordings folder the person
-// picked once (File System Access, Chrome and Edge), so they sort to the top of the scene's folder. Only
-// renamed in place (move()), never copied; only after OBS has finished the file (and its remux); and the
-// files in the folder decide which have the mark, never this page's memory. The browser's handle to the
-// folder is kept in its own database on this device (STORED.folders); no file is ever read.
-const MARK_DB = "handles";
-const MARK_KEY = "obs-recordings";
-const canMark = typeof window.showDirectoryPicker === "function" && typeof FileSystemFileHandle === "function" && typeof FileSystemFileHandle.prototype.move === "function";
-let markHandle = null; // the folder picked (kept across visits)
-let markDir = null; // the same, once the browser lets this visit use it
-let markTrouble = ""; // "" | "ask" (allow it again) | "pick" (no folder) | "wrong" (a take's files not there) | "gone"
-let markLast = null; // { file, project }: the file last given the 0- this visit, shown in the files popover as the sign it worked
-let markQueue = Promise.resolve(); // one rename after another
-let markTimer = 0;
-const settling = new Map(); // a take OBS stopped, until its files are done: name → { project, scene, take, since, before, remux }
-const markAgain = new Map(); // scene folders whose renames failed (a file still open): key → [project, scene]
-
-function markStore(mode, work) {
-  return new Promise((done, fail) => {
-    const open = indexedDB.open(STORED.folders, 1);
-    open.onupgradeneeded = () => open.result.createObjectStore(MARK_DB);
-    open.onerror = () => fail(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const ask = work(db.transaction(MARK_DB, mode).objectStore(MARK_DB));
-      ask.onsuccess = () => { done(ask.result ?? null); db.close(); };
-      ask.onerror = () => { fail(ask.error); db.close(); };
-    };
-  });
-}
-const markSaved = () => markStore("readonly", (s) => s.get(MARK_KEY)).catch(() => null);
-const markKeep = (handle) => markStore("readwrite", (s) => (handle ? s.put(handle, MARK_KEY) : s.delete(MARK_KEY))).catch(() => null);
 
 // The folder OBS records to (GetRecordDirectory), asked each time the link connects and the OBS or files popover opens;
 // null when not known (also once the link is off). Only the latest ask's answer counts.
@@ -1933,6 +1852,39 @@ async function askObsDir() {
   drawFiles(); // the "Saves to" line follows OBS's slash style
 }
 
+// The 0- mark (TOOLS-500, ADR 0011): with "0-" chosen, the Prompter tells the favourite-take OBS add-on which
+// take is each scene's favourite, with best-takes.md's text; the add-on renames the files and writes the
+// file in OBS's record folder, once OBS has finished them. Plain sends nothing and leaves names as they are.
+// The link keeps what could not be sent (OBS closed or out of reach) and sends it once OBS is back.
+function sendFavourites(firstBase) {
+  if (!obs.on || !prefs.read("bestMark") || isEmpty()) return Promise.resolve();
+  const project = projectHere();
+  const book = takesBook();
+  const names = [];
+  for (const s of scripts.now.sections) {
+    const scene = sceneOf(s.title);
+    const best = folderBest(book, folderKey(project, scene.base)); // shared by every script with this project and scene
+    if (!best) continue;
+    const name = takeName(scene, best, project);
+    if (scene.base === firstBase) names.unshift(name); else names.push(name); // the scene just starred goes first
+  }
+  if (!names.length) return Promise.resolve();
+  const when = bestUpdated(book, videoHere()); // the script's last take or star, as the files popover shows it
+  return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project, book), when ? whenText(when) : "") });
+}
+
+// Whether the OBS add-on runs (its TechiesPrompter/AddOn time moves between two reads): true, false, or null when not known
+// (the link not on). Asked each time the link connects and the files popover opens; only the latest ask counts.
+let addOnHere = null;
+let addOnAsk = 0;
+async function askAddOn() {
+  const ask = ++addOnAsk;
+  const here = await obs.addOn();
+  if (ask !== addOnAsk || obs.state !== "on") return;
+  addOnHere = here;
+  drawMark();
+}
+
 function drawMark() {
   markRow.hidden = !obs.on;
   if (!obs.on) return;
@@ -1940,181 +1892,8 @@ function drawMark() {
   const place = obsDir ? takesPlace(obsDir, project) : `${project}/`;
   markFolderEl.innerHTML = `Takes save to <b>${esc(place)}</b>.`;
   const on = prefs.read("bestMark");
-  markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); input.disabled = !canMark; });
-  // OBS's own folder, named so the right one is picked (TOOLS-500: picking the project's or a scene's folder finds no takes).
-  const obsFolder = obsDir ? ` (“${esc(obsDir)}”)` : "";
-  let says = "";
-  let fix = "";
-  if (!canMark) says = "The 0- mark needs Chrome or Edge on a computer.";
-  else if (on && markTrouble === "ask") { says = `<b>0- mark off:</b> allow “${esc(markHandle?.name || "")}” again.`; fix = "Allow folder"; }
-  else if (on && markDir && wrongFolder(obsDir, markDir.name)) { says = `<b>Check the folder:</b> OBS records to “${esc(obsDir)}”, not “${esc(markDir.name)}”. Pick “${esc(dirName(obsDir))}”.`; fix = "Pick folder"; }
-  else if (on && markTrouble === "wrong") { says = `<b>Check the folder:</b> a take’s files are not in “${esc(markDir?.name || "")}”. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
-  else if (on && markTrouble) { says = `<b>0- mark off:</b> no folder. Pick the folder OBS records to${obsFolder}.`; fix = "Pick folder"; }
-  else if (on && markDir) says = `0- on the best take in “${esc(markDir.name)}”.${markLast?.project === project ? ` Last renamed: <b>${esc(markLast.file)}</b>.` : ""}`;
-  markSays.innerHTML = says;
-  markFix.hidden = !fix;
-  markFix.textContent = fix;
-}
-
-const markReady = () => Boolean(canMark && markDir && obs.on && prefs.read("bestMark"));
-
-function markFail(error) {
-  if (error?.name === "NotAllowedError" || error?.name === "SecurityError") { markDir = null; markTrouble = "ask"; }
-  else if (error?.name === "NotFoundError") { markDir = null; markTrouble = "gone"; }
-  else return false;
-  drawMark();
-  return true;
-}
-
-// A scene's folder in the recordings folder, or null when it is not there (yet).
-async function markFolderOf(project, scene) {
-  try { return await (await markDir.getDirectoryHandle(project)).getDirectoryHandle(scene); } catch (error) {
-    if (error?.name !== "NotFoundError" && error?.name !== "TypeMismatchError") throw error;
-    await markDir.keys().next(); // the recordings folder itself still there (NotFoundError when it is not)
-    return null;
-  }
-}
-async function markFiles(folder) {
-  const files = [];
-  for await (const handle of folder.values()) if (handle.kind === "file") files.push({ name: handle.name, size: (await handle.getFile()).size });
-  return files;
-}
-
-/**
- * Give the scene folder's favourite take, and only it, the 0- mark, from the files really there. The folder is
- * shared by every script with that project and scene, so its favourite is the take starred or recorded last
- * under any of them (folderBest): opening another script never moves the mark. Takes not done yet are left alone.
- * Then the project's best-takes.md says so, and the files popover shows the names now there. Done when it resolves.
- */
-function markScene(project, scene) {
-  if (!markReady()) return Promise.resolve();
-  return (markQueue = markQueue.then(async () => {
-    if (!markReady()) return;
-    const best = folderBest(takesBook(), folderKey(project, scene));
-    if (!best) return; // no take known here: the marks on disk (another computer's) stay
-    const busy = [...takeOf.values(), ...settling.values()].filter((t) => t.project === project && t.scene === scene).map((t) => t.take);
-    let failed = false;
-    try {
-      const folder = await markFolderOf(project, scene);
-      if (!folder) { markAgain.delete(folderKey(project, scene)); return; } // no scene folder: nothing to mark
-      for (const move of markMoves((await markFiles(folder)).map((f) => f.name), scene, best, busy)) {
-        if (!markReady()) return; // turned off (or the folder let go) meanwhile: the files keep the names they have
-        try {
-          await (await folder.getFileHandle(move.from)).move(move.to);
-          // The files popover names the file just marked, and never one that has lost the mark since.
-          if (move.to.startsWith(BEST_MARK)) markLast = { file: move.to, project };
-          else if (markLast?.file === move.from && markLast.project === project) markLast = null;
-          drawMark();
-        } catch (error) {
-          if (error?.name !== "NotFoundError" && markFail(error)) return; // a file gone meanwhile: looked at again later
-          failed = true; // a file still open (a player, OBS): tried again later
-        }
-      }
-      diskNames.set(folderKey(project, scene), (await markFiles(folder)).map((f) => f.name));
-    } catch (error) { if (!markFail(error)) failed = true; }
-    const key = folderKey(project, scene);
-    if (failed) markAgain.set(key, [project, scene]); else markAgain.delete(key);
-    if (markReady()) try { await writeMd(project); } catch (error) { markFail(error); }
-    drawFiles();
-    markLater();
-  }).catch(() => {})); // the queue goes on after any trouble
-}
-
-// A take OBS stopped gets its 0- once its files are done: OBS's remux written, nothing still growing.
-function markWhenDone(name, t) {
-  if (!markReady()) return;
-  const s = { project: t.project, scene: t.scene, take: t.take, since: Date.now(), before: null, remux: undefined };
-  settling.set(name, s);
-  obs.remux().then((remux) => { s.remux = remux; markLater(); });
-}
-
-function markLater() {
-  clearTimeout(markTimer);
-  markTimer = 0;
-  if (!markReady() || (!settling.size && !markAgain.size)) return;
-  markTimer = setTimeout(() => { markQueue = markQueue.then(markLook).catch(() => {}); }, settling.size ? MARK_DELAYS.look : MARK_DELAYS.retry);
-}
-
-async function markLook() {
-  markTimer = 0;
-  if (!markReady()) return;
-  const done = [];
-  for (const [name, s] of settling) {
-    if (s.remux === undefined) continue; // OBS's remux setting not known yet
-    const waited = Date.now() - s.since;
-    let files;
-    try {
-      const folder = await markFolderOf(s.project, s.scene);
-      files = folder ? await markFiles(folder) : [];
-    } catch (error) { if (markFail(error)) return; continue; }
-    // A remux OBS would not tell about is waited for a while, then the recording alone counts.
-    const state = waited >= MARK_DELAYS.most ? "ready" : takeReady(files, s.before, s.scene, s.take, s.remux ?? waited < MARK_DELAYS.unsure);
-    s.before = files;
-    if (state === "missing" && waited >= MARK_DELAYS.missing) { settling.delete(name); markTrouble = "wrong"; drawMark(); }
-    else if (state === "ready" && files.length) { settling.delete(name); done.push(s); if (markTrouble === "wrong") { markTrouble = ""; drawMark(); } }
-  }
-  for (const s of done) markScene(s.project, s.scene);
-  for (const [project, scene] of [...markAgain.values()]) markScene(project, scene);
-  markLater();
-}
-
-/** Every scene of the open script that has takes here: its marks as the files are now. */
-function markAll() {
-  if (!markReady() || isEmpty()) return;
-  const project = projectHere();
-  for (const s of scripts.now.sections) markScene(project, sceneOf(s.title).base);
-}
-
-function markUsable(handle) {
-  markHandle = handle;
-  markDir = handle;
-  markTrouble = "";
-  markLast = null;
-  drawMark();
-  markAll();
-}
-
-// Turned on: the person picks the folder OBS records to (the click lets the browser ask).
-async function markPick() {
-  let handle;
-  try { handle = await window.showDirectoryPicker({ id: "obs-recordings", mode: "readwrite" }); } catch {
-    drawMark(); // picked nothing: as it was
-    return;
-  }
-  prefs.save("bestMark", true);
-  await markKeep(handle);
-  markUsable(handle);
-}
-
-async function markAllow() {
-  if (!markHandle) { markPick(); return; }
-  let state = "denied";
-  try { state = await markHandle.requestPermission({ mode: "readwrite" }); } catch { /* answered as not allowed */ }
-  if (state === "granted") markUsable(markHandle); else drawMark();
-}
-
-function markOff() {
-  prefs.save("bestMark", false);
-  markHandle = markDir = null;
-  markTrouble = "";
-  markLast = null;
-  settling.clear();
-  markAgain.clear();
-  clearTimeout(markTimer);
-  markKeep(null); // the files keep the names they have
-  drawMark();
-}
-
-// At start-up: the folder picked before, if the browser still lets this page use it (else one click allows it again).
-async function markStart() {
-  if (!canMark || !prefs.read("bestMark")) return;
-  const handle = await markSaved();
-  if (!handle) { markTrouble = "pick"; drawMark(); return; }
-  markHandle = handle;
-  let state = "prompt";
-  try { state = await handle.queryPermission({ mode: "readwrite" }); } catch { /* not known: asked with a click */ }
-  if (state === "granted") markUsable(handle);
-  else { markTrouble = "ask"; drawMark(); }
+  markInputs.forEach((input) => { input.checked = input.value === (on ? "on" : "off"); });
+  markAddOn.hidden = !(obs.state === "on" && addOnHere === false); // only when OBS says the add-on does not run
 }
 
 // A scene from the rail or the Scenes page: a take started here stops first; a take's dot picks that take.
@@ -2136,7 +1915,7 @@ function askObsPassword() {
 
 function setObsOn(on) {
   obs.turn(prefs.save("obs", on), store.get(STORED.obsPassword) || "", obsHere().url);
-  markAll(); // the 0- marks catch up with stars given while the link was off
+  sendFavourites(); // stars given while the link was off go now
 }
 
 // The link starts over with the password and address now kept (one of them was just changed).
@@ -3993,7 +3772,7 @@ const folderNamed = (value) => {
   drawRecord();
   drawFiles();
   drawMark();
-  markAll();
+  sendFavourites();
 };
 folderInput.addEventListener("input", () => { keepFolderName(folderInput.value); drawRecord(); drawFiles(); });
 folderInput.addEventListener("change", () => folderNamed(folderInput.value));
@@ -4003,8 +3782,11 @@ $(".next").addEventListener("click", () => goSection(1));
 widthSteps.forEach((btn) => btn.addEventListener("click", () => setWidth(btn.dataset.widthStep)));
 layoutInputs.forEach((input) => input.addEventListener("change", () => setLayout(input.value)));
 showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly(input.value === "text")));
-markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
-markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : markPick()));
+markInputs.forEach((input) => input.addEventListener("change", () => {
+  if (!prefs.save("bestMark", input.value === "on")) obs.forgetFavourites(); // a star still waiting for OBS is dropped
+  drawMark();
+  sendFavourites(); // Plain sends nothing; the 0- already given stays
+}));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 camframeBarBtn.addEventListener("click", () => (camframe.state === "lost" ? downloadCamframe() : setCamframeOn(!camframe.on)));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
@@ -4055,7 +3837,7 @@ obsPop.addEventListener("toggle", (e) => { if (e.newState === "open" && obs.stat
 filesPop.addEventListener("toggle", (e) => {
   if (e.newState !== "open") return;
   camframe.check();
-  if (obs.state === "on") askObsDir();
+  if (obs.state === "on") { askObsDir(); askAddOn(); } // the add-on may have been added since
 });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
@@ -4172,5 +3954,4 @@ obsPassword.value = store.get(STORED.obsPassword) || "";
 obsAddressBox.value = store.get(STORED.obsAddress) || "";
 watchObsAccess();
 setObsOn(prefs.read("obs"));
-markStart();
 route();
