@@ -123,6 +123,9 @@ const store = {
 // The settings (SETTINGS in src/settings.mjs): read and saved through their one table.
 const prefs = settingsStore(store, { phone: window.innerWidth < 640 });
 RETIRED.forEach((k) => store.del(k)); // a retired setting's old choice is not left behind on the device
+// The recordings folder the browser was once allowed into for the 0- mark was kept in its own database, not in
+// localStorage; the OBS add-on renames now (TOOLS-500, ADR 0011), so the database and its folder handle go too.
+RETIRED_DATABASES.forEach((k) => { try { indexedDB.deleteDatabase(k); } catch { /* storage refused: nothing to delete */ } });
 
 // The open script's own state (openScripts in src/open-script.mjs): its text and save date, sections, the
 // section and link at the reading line, the voice's place, the cues. Made fresh on each open, so nothing
@@ -1671,7 +1674,7 @@ function drawFiles() {
   }
   if (filesFresh && html.includes(" new\"")) filesFresh = ""; // comes in once
 
-  const when = book.videos[video]?.at;
+  const when = bestUpdated(book, video); // the same time the add-on is sent, so the preview matches the file
   const md = mdText(project, scenes, when ? whenText(when) : "").split("\n");
   // The lines as best-takes.md has them: the title, Updated, a blank line, then a scene per entry (one or two lines).
   const lines = [`<span class="ln h">${esc(md[0])}</span>`, `<span class="ln">${esc(md[1])}</span>`, `<span class="ln"> </span>`];
@@ -1865,7 +1868,7 @@ function sendFavourites(firstBase) {
     if (scene.base === firstBase) names.unshift(name); else names.push(name); // the scene just starred goes first
   }
   if (!names.length) return Promise.resolve();
-  const when = book.videos[videoHere()]?.at; // the last star's time, as the files popover shows it
+  const when = bestUpdated(book, videoHere()); // the script's last take or star, as the files popover shows it
   return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project, book), when ? whenText(when) : "") });
 }
 

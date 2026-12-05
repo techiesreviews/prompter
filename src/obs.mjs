@@ -308,6 +308,15 @@ export function addTake(book, video, base, at, take = (takesFor(book, video, bas
   return withScene(book, video, base, { takes: [...takes, take].sort((a, b) => a - b).slice(-TAKES_PER_SCENE), best: take, chose: at }, at, name);
 }
 
+/**
+ * best-takes.md's Updated time for a script: its last take or star, whichever came later (0: no takes).
+ * Read from the book, so opening the script again gives the same time and the same text.
+ */
+export function bestUpdated(book, video) {
+  const v = Object.hasOwn(book.videos, video) ? book.videos[video] : null;
+  return v ? Math.max(v.at || 0, ...Object.values(v.scenes).map((s) => s.chose || 0)) : 0;
+}
+
 /** Star a scene's take as its best, at `at` (when the star was given). */
 export function starTake(book, video, base, take, at = book.videos[video]?.at || 0) {
   const s = takesFor(book, video, base);
@@ -1191,17 +1200,19 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
    * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
    * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
    * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
-   * and sent with the next star or as soon as the link is back. True once OBS has everything owed.
+   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed before it.
    */
   // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
   const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
   const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
+  // True when what was owed as this send started reached OBS (a star that comes in meanwhile has its own send).
   function sendOwed() {
     const run = marking.then(async () => {
+      const names = [...owed];
+      const best = [...owedBest];
       try {
-        const names = [...owed];
         if (names.length) {
           let value = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
           const kept = Math.max(FAVOURITES_KEPT, names.length);
@@ -1209,7 +1220,6 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           await request("SetProfileParameter", { ...FAVOURITES, parameterValue: value });
           owed = owed.filter((n) => !names.includes(n));
         }
-        const best = [...owedBest];
         if (best.length) {
           let value = (await request("GetProfileParameter", BEST_TAKES))?.parameterValue;
           for (const [project, text] of best) value = bestTakesValue(value, project, text);
@@ -1217,7 +1227,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
         }
       } catch { /* kept: sent again with the next star or when the link is back */ }
-      return !owed.length && !owedBest.size;
+      return names.every((n) => !owed.includes(n)) && best.every(([project, text]) => owedBest.get(project) !== text);
     });
     marking = run;
     return run;

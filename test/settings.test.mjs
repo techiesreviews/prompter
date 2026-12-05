@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { INLINED } from "../scripts/build.mjs";
 import { PRESETS } from "../src/core.mjs";
-import { RETIRED, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
+import { RETIRED, RETIRED_DATABASES, SETTINGS, STORED, WIDTH_STEPS, settingValue, settingsStore, widthPercent } from "../src/settings.mjs";
 
 // A stand-in for the page's store: strings in, strings out, like localStorage.
 function fakeStore(start = {}) {
@@ -47,6 +47,7 @@ test("each setting keeps the key the live site saves under", () => {
   // (TOOLS-486). Its key stays retired, so a later setting never reads an old word as its own value.
   // The same for the browser database that kept the picked recordings folder, unused since the add-on (TOOLS-500).
   assert.deepEqual(RETIRED, ["prompter-spacing", "prompter-folders"]);
+  assert.ok(RETIRED_DATABASES.every((k) => RETIRED.includes(k)), "a retired database's name is retired too");
   for (const key of RETIRED) assert.ok(!all.includes(key), `${key} is retired`);
 });
 

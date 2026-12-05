@@ -78,7 +78,7 @@ A throwaway OBS 32.1.0 was unpacked at user level only (no system install, nothi
 - Rename only after OBS closes the file, starred while recording or paused: met (fixed version) — no rename until Stop; the first version renamed a paused take's open file, which is why rule 1 now reads the recording output.
 - Split recording: met — every part, and every part's mp4, marked together after Stop.
 - Remux to mp4: met — the mark waits for the mp4 and goes on mkv and mp4 together.
-- Tests without OBS: met — 26 add-on cases under LuaJIT and the Prompter-side tests pass (full suite 543/543).
+- Tests without OBS: met — 33 add-on cases under LuaJIT and the Prompter-side tests pass (full suite 548/548 at review round 1; the round-2 run is in the PR).
 - Windows: not tried — no Windows computer here; see below.
 
 ## What Lex must try on LexTop (Windows)
