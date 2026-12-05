@@ -4436,6 +4436,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state !== "on", null, { timeout: 5000 });
   const camReconnecting = await camLook();
   assert.deepEqual([camReconnecting.state, camReconnecting.label, camReconnecting.animation, camReconnecting.words], ["reconnecting", "CamFrame link: reconnecting", "blink", "Reconnecting…"], "one miss: reconnecting, a blinking dot, not lost");
+  assert.deepEqual(await barLook(), ["busy", "true", "CamFrame link: reconnecting", "CamFrame link: reconnecting"], "the bar's button blinks while it reconnects");
   await shot(C, "camframe-reconnecting-desktop");
   await C.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on", null, { timeout: 4000 });
   await C.waitForTimeout(100);
@@ -4557,6 +4558,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await V.goto(await makeLink(VOICE_CUE_SCRIPT, "lex", base));
   await V.locator(".section").first().waitFor();
   await V.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
+  assert.deepEqual(await V.locator(".dock #camframe-btn").evaluate((el) => [el.getAttribute("aria-pressed"), el.dataset.state]), ["true", "on"], "remembered on: the bar's CamFrame button shows connected after a load");
   const sentBeforeVoice = cam.cues().length;
   await viaPop(V, ".voice");
   await V.waitForFunction(() => window.__speech.started === 1);
