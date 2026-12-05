@@ -1135,7 +1135,7 @@
 <!-- The main screen; the script's pages open by themselves once it is on (prepRun in app.js). -->
 <div class="pop screen-pop" id="screen-pop" popover aria-label="Main screen">
   <div class="rows">
-    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button><button class="btn" id="screen-close" type="button" data-action="close-screen" hidden>Close</button></div>
+    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button><button class="btn" id="screen-close" type="button" data-action="close-screen" aria-label="Close the main screen" data-tip="Close the main screen" hidden>Close</button></div>
   </div>
   <div class="group" id="page-fails" role="group" aria-label="Pages that did not open" hidden>
     <div class="rows" id="fail-rows"></div>
