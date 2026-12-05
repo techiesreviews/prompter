@@ -1971,8 +1971,7 @@ export async function run({ browser, base, mode, dist, out }) {
 
   // Short and narrow windows: every popover keeps inside the window, no taller than the room it has, and
   // the first and last tips of the bar stay inside a phone-wide window.
-  {
-  const short =await browser.newContext({ viewport: { width: 1280, height: 360 } });
+  const short = await browser.newContext({ viewport: { width: 1280, height: 360 } });
   await short.addInitScript(NO_SPEECH);
   const sp = await short.newPage();
   watch(sp, "short window");
@@ -1985,14 +1984,14 @@ export async function run({ browser, base, mode, dist, out }) {
   await sp.keyboard.press("Escape");
   await short.close();
   const shortTouch = await browser.newContext({ viewport: { width: 740, height: 340 }, isMobile: true, hasTouch: true });
-  const st = await shortTouch.newPage();
-  watch(st, "phone held sideways");
-  await st.goto(`${base}/#demo`);
-  await st.locator(".section").first().waitFor();
-  await openRecPop(st, "#obs-pop");
-  await popBelow(st, "#obs-pop", ".rec-row .obs-dot", "phone held sideways OBS");
-  await openRecPop(st, "#files-pop");
-  await popBelow(st, "#files-pop", "#saves-btn", "phone held sideways Files");
+  const sideways = await shortTouch.newPage();
+  watch(sideways, "phone held sideways");
+  await sideways.goto(`${base}/#demo`);
+  await sideways.locator(".section").first().waitFor();
+  await openRecPop(sideways, "#obs-pop");
+  await popBelow(sideways, "#obs-pop", ".rec-row .obs-dot", "phone held sideways OBS");
+  await openRecPop(sideways, "#files-pop");
+  await popBelow(sideways, "#files-pop", "#saves-btn", "phone held sideways Files");
   await shortTouch.close();
   const slim = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await slim.addInitScript(NO_SPEECH);
@@ -2011,7 +2010,6 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(tip.left >= 4 && tip.right <= 390 - 4, `phone-wide window ${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.right)} inside 390px`);
   }
   await slim.close();
-  }
   ok("a short window (1280×360): Look stays inside the window and scrolls inside; a phone held sideways (740×340): OBS and Files open below their button inside the window; a phone-wide window (390px): the bar's first and last tips stay inside it");
 
   // A link made for the default preset keeps it, even after Lex was chosen.

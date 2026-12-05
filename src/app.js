@@ -2219,10 +2219,11 @@ function setConnected(on) {
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
 // failed are listed by themselves, with why, a Retry and the helper's link; there is no full list of
 // pages (TOOLS-556, Lex: "Remove show pages"). The popover's button opens the main screen on the screen
-// the browser names. Once it is open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
-// say main screen and then connected ... Because then we know it's working"). Without the helper a small
-// Close sits next to Connected (fleet, 2026-12-05): a window closed by hand looks like a cut-off from
-// here, so Close is the clean way to end it. With the helper there is no button.
+// the browser names. Once it is open the popover says only Main screen and Connected, with no list
+// (TOOLS-552, Lex 2026-12-05: "just say main screen and then connected ... Because then we know it's
+// working"). Without the helper a small Close sits next to Connected (fleet, 2026-12-05): a window
+// closed by hand looks like a cut-off from here, so Close is the clean way to end it. With the helper
+// there is no button.
 function drawScreen() {
   const on = Boolean(connected());
   const opening = !on && helperOpening;
