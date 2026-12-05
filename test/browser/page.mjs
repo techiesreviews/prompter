@@ -2627,8 +2627,14 @@ export async function run({ browser, base, mode, dist, out }) {
   watch(bare, "no pages");
   await bare.goto(await makeLink("### **INTRO · 00:00**\n\nHello there.\n", "lex", base));
   await bare.locator(".section").first().waitFor();
-  await viaPop(bare, ".screen"); // no pre-open to wait for: there is no page
+  // Open pressed from the keyboard (no pre-open to wait for: there is no page). Open then goes, so the
+  // keys move to the popover's status words, not to the page body (TOOLS-552).
+  await openPop(bare, "#screen-pop");
+  await bare.locator("#screen-toggle").focus();
+  await bare.keyboard.press("Enter");
   await bare.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on");
+  assert.deepEqual(await bare.evaluate(() => [document.activeElement.id, document.querySelector("#screen-s").textContent, document.querySelector("#screen-toggle").hidden]),
+    ["screen-s", "Connected", true], "Open from the keyboard: the popover says Connected and the keys stay in it");
   assert.deepEqual([await bare.locator("#screen-btn").getAttribute("data-state"), await bare.locator("#screen-btn").getAttribute("aria-label")],
     ["on", "Main screen: on"], "a script with no pages: the button's name does not say all pages are open");
   await bare.close();
@@ -4087,6 +4093,14 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
+  // Just above a phone's width, all nine buttons (CamFrame too) still fit one row of 44px targets.
+  await m.setViewportSize({ width: 641, height: 844 });
+  await noOverflow(m, "641px demo");
+  const wideTops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => Math.round(el.getBoundingClientRect().top)));
+  assert.equal(wideTops.length, 9, "at 641px: the eight buttons and CamFrame");
+  assert.equal(new Set(wideTops).size, 1, `at 641px the control bar is one row: ${wideTops}`);
+  assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets at 641px");
+  await m.setViewportSize({ width: 390, height: 844 });
   await (await dock(m, ".open-btn")).click();
   await popAbove(m, "#open-menu", ".open-btn", "mobile Open");
   await noOverflow(m, "mobile Open popover");
