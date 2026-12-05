@@ -4666,8 +4666,22 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([camLost.pressed, camLost.label, camLost.text, camLost.words, camLost.ok, camLost.animation], ["true", "CamFrame link: not found", "Turn off", "Not found", false, "none"], "not found: a quiet dot and Not found, no blinking");
   assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
-  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", camLost.title], "the bar's button has an orange dot when not found, and its tip the same help");
+  // TOOLS-555 (Lex, 2026-12-05: "I want the tool tip to be very simple when it cannot connect, something like, download
+  // cameframe to connect with the prompter. when clicking it, it downloads latest release of camframe"): the bar's
+  // button keeps its orange dot, its tip is that one line, and a click opens the download in a new tab (the link stays on).
+  const downloadTip = "Download CamFrame to connect with the Prompter";
+  assert.deepEqual(await barLook(), ["warn", "true", `CamFrame link: not found. ${downloadTip}`, downloadTip], "not found: the bar's button has an orange dot and the one-line download tip");
   await shot(C, "camframe-lost-desktop");
+  await C.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+  await C.keyboard.press("Escape");
+  await (await dock(C, "#camframe-btn")).click();
+  const opened = await C.evaluate(() => window.__opened);
+  assert.equal(opened.length, 1, "one click opens one download");
+  assert.match(opened[0][0], /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
+  assert.deepEqual(opened[0].slice(1), ["_blank", "noopener"], "in a new tab, so the Prompter stays open");
+  assert.deepEqual(await barLook(), ["warn", "true", `CamFrame link: not found. ${downloadTip}`, downloadTip], "the click does not turn the link off: it keeps looking for CamFrame");
+  assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "still remembered on");
+  await openPop(C, "#files-pop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
   await C.keyboard.press("Escape");
   await passCue(0, -120);
@@ -4690,7 +4704,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal((await camLook()).state, "off");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await camCtx.close();
-  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title; reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
+  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title (the bar's button: an orange dot, the one-line tip \"Download CamFrame to connect with the Prompter\", and a click opens the download in a new tab while the link stays on, TOOLS-555); reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
 
   // ---- Camera layouts: the Prompter saves the two layout Scenes in a CamFrame with API 2 ----
   await cam.start();

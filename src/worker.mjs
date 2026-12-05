@@ -1,7 +1,9 @@
 // Cloudflare Worker: serves the static page from ./dist and answers /mcp and
 // /api/* (see run_worker_first in wrangler.jsonc). Only /mcp uses the
 // MCP_LIMITER Durable Object; only /mcp and /api/relay reach a RELAY object.
+// Only /api/camframe-download calls out (GitHub's public release list, to find CamFrame's newest file).
 // Nothing here logs, and no request body is kept.
+import { CAMFRAME_DOWNLOAD_PATH, camframeDownloadTarget } from "./camframe-download.mjs";
 import { fromOtherSite, memoryLimiter, refusedBy } from "./guard.mjs";
 import { durableLimiter } from "./limiter.mjs";
 import { handleMcp } from "./mcp.mjs";
@@ -15,6 +17,8 @@ export { Relay } from "./relay.mjs";
 // A tab asks for a token when someone presses Wait for MCP, and reconnects its relay with backoff.
 const tokenGuard = memoryLimiter(20);
 const relayGuard = memoryLimiter(30);
+// The CamFrame download: one click per download, so a few a minute is plenty (and GitHub limits the Worker's calls).
+const camframeGuard = memoryLimiter(20);
 
 const noStore = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 const reply = (body, status = 200, extra = {}) => Response.json(body, { status, headers: { ...noStore, ...extra } });
@@ -82,6 +86,15 @@ export default {
       if (!t.ok) return closedSocket(RELAY_CLOSE.forget, t.reason);
       const stub = await relayStub(env, token);
       return stub.fetch("https://relay/tab", { headers: { Upgrade: "websocket", "X-Token-Born": String(t.born) } });
+    }
+    if (pathname === CAMFRAME_DOWNLOAD_PATH) {
+      // The bar's CamFrame button opens this in a new tab when CamFrame is not found (TOOLS-555): a redirect to
+      // the newest CamFrame file for the computer in `for`, or to CamFrame's release page.
+      if (request.method !== "GET") return reply({ error: "Method not allowed" }, 405, { Allow: "GET" });
+      const refusal = await refused(request, camframeGuard);
+      if (refusal) return refusal;
+      const to = await camframeDownloadTarget(new URL(request.url).searchParams.get("for"));
+      return new Response(null, { status: 302, headers: { ...noStore, Location: to } });
     }
     if (pathname.startsWith("/api/")) return reply({ error: "Not found" }, 404);
     return env.ASSETS.fetch(request);
