@@ -11,6 +11,6 @@ The browser renamed the favourite take's files in a folder the person had to all
 ## Consequences
 
 - One more thing to install on the recording computer.
-- That the add-on can be asked over the OBS link, and can rename a finished recording, is not yet tested; test it first.
+- The spike tried both on a test OBS (docs/spikes/tools-500-obs-addon.md): the Prompter tells the add-on through a setting in OBS's profile, and the add-on renames only after OBS has finished the file, split parts and mp4s included. It still needs one try on Windows.
 
 Evidence: TOOLS-500; TOOLS-552 (docs/obs-zero-mark.md); Lex's answers of 2026-12-05.
