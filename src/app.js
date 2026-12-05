@@ -39,6 +39,7 @@ const statusEl = $(".status");
 const clockBtn = $(".clock");
 const clockTime = $(".clock-time");
 const connectBtn = $("#screen-toggle"); // in the main screen's popover
+const closeBtn = $("#screen-close"); // beside Connected in that popover, only without the helper
 const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, another colour once a page did not open
 const pagesToggle = $("#pages-toggle"); // Show pages, in the main screen's popover
 const openBtn = $(".open-btn");
@@ -2206,8 +2207,10 @@ function setConnected(on) {
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
 // failed are listed by themselves, with why, a Retry and the helper's link; the full list waits behind
 // Show pages. The popover's button opens the main screen on the screen the browser names. Once it is
-// open the popover says only Main screen and Connected, with no button and no list (TOOLS-552, Lex
-// 2026-12-05: "just say main screen and then connected ... Because then we know it's working").
+// open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
+// say main screen and then connected ... Because then we know it's working"). Without the helper a small
+// Close sits next to Connected (fleet, 2026-12-05): a window closed by hand looks like a cut-off from
+// here, so Close is the clean way to end it. With the helper there is no button.
 function drawScreen() {
   const on = Boolean(connected());
   const opening = !on && helperOpening;
@@ -2230,9 +2233,13 @@ function drawScreen() {
     : fails.length ? `${n(fails.length)} did not open` : "Connected";
   $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
   $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
-  // Open, once it hides itself, hands its focus to the status words, so keyboard users are not dropped to the page body.
-  if (on && document.activeElement === connectBtn) $("#screen-s").focus();
+  // Open and Close swap places; the one hiding hands its focus on (to Close, else the status words), so
+  // keyboard users are not dropped to the page body.
+  const closable = on && !helper.linked;
+  const had = document.activeElement;
+  closeBtn.hidden = !closable;
   connectBtn.hidden = on;
+  if ((had === connectBtn && on) || (had === closeBtn && !closable)) (closable ? closeBtn : on ? $("#screen-s") : connectBtn).focus();
   connectBtn.textContent = where;
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
   const rows = pages.map((p) => {
@@ -2261,6 +2268,22 @@ function showPages(on) {
   $("#page-group").hidden = !on;
   pagesToggle.setAttribute("aria-expanded", String(on));
   pagesToggle.textContent = on ? "Hide pages" : "Show pages";
+}
+
+// The popover's Close (no helper): the main screen's window closes, with no cut-off note, and nothing
+// opens by itself until the next Open, as before a first Open. Pages opened before stay opened (their
+// sign-ins stay in the browser).
+function closeScreen() {
+  endPrep(false);
+  clearInterval(screenWatch);
+  try { mainWin?.close(); } catch { /* gone already */ }
+  mainWin = null;
+  scripts.now.shownUrl = "";
+  markShown();
+  hideCutNote();
+  setConnected(false);
+  drawNext();
+  setStatus("The main screen was closed.");
 }
 
 // The helper's main screen window was closed by hand: the popover offers Open, and pages that
@@ -4048,7 +4071,7 @@ main.addEventListener("click", (e) => {
   }
   showLink(Number(b.dataset.s), Number(b.dataset.l), true);
 });
-const KEEP_OPEN = new Set(["mcp", "connect", "copy-link", "retry-pages", "toggle-pages"]);
+const KEEP_OPEN = new Set(["mcp", "connect", "close-screen", "copy-link", "retry-pages", "toggle-pages"]);
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
   const action = button?.dataset.action;
@@ -4066,6 +4089,7 @@ document.addEventListener("click", (e) => {
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
   else if (action === "connect") connectAndPreopen();
+  else if (action === "close-screen") closeScreen();
   else if (action === "retry-pages") retryPages();
   else if (action === "toggle-pages") showPages(pagesToggle.getAttribute("aria-expanded") !== "true");
   else if (action === "hint-ok") hideHint();

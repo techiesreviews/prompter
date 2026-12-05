@@ -868,7 +868,7 @@
   #screen-row { display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 8px; }
   #screen-row .dot { flex: none; margin-inline-end: 9px; } /* with the gap, the 18px column of the other rows */
   #screen-row > span:not(.dot) { flex: 1 1 7em; min-inline-size: 0; }
-  #screen-row .btn.screen { max-inline-size: 9em; overflow-wrap: anywhere; margin-inline-start: auto; }
+  #screen-row .btn.screen, #screen-close { max-inline-size: 9em; overflow-wrap: anywhere; margin-inline-start: auto; }
   .pop .row.ok .s { color: var(--muted); }
   .pop .group { margin-block-start: 10px; padding-block-start: 10px; }
   .pop p { margin: 0 0 12px; color: var(--muted); }
@@ -1135,7 +1135,7 @@
 <!-- The main screen; the script's pages open by themselves once it is on (prepRun in app.js). -->
 <div class="pop screen-pop" id="screen-pop" popover aria-label="Main screen">
   <div class="rows">
-    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button></div>
+    <div class="row" id="screen-row"><span class="dot"></span><span><b>Main screen</b><span class="s" id="screen-s" tabindex="-1">Not open</span></span><button class="btn primary screen" id="screen-toggle" type="button" data-action="connect" data-on="false">Open</button><button class="btn" id="screen-close" type="button" data-action="close-screen" hidden>Close</button></div>
   </div>
   <div class="group" id="page-fails" role="group" aria-label="Pages that did not open" hidden>
     <div class="rows" id="fail-rows"></div>
