@@ -41,7 +41,6 @@ const clockTime = $(".clock-time");
 const connectBtn = $("#screen-toggle"); // in the main screen's popover
 const closeBtn = $("#screen-close"); // beside Connected in that popover, only without the helper
 const screenBtn = $("#screen-btn"); // the bar's Main screen button: a dot when on, another colour once a page did not open
-const pagesToggle = $("#pages-toggle"); // Show pages, in the main screen's popover
 const openBtn = $(".open-btn");
 const autoBtn = $(".auto");
 const voiceBtn = $("#voice-btn"); // the bar's Follow my voice button
@@ -541,8 +540,8 @@ function render({ redraw = false } = {}) {
 }
 
 // The popovers (light dismiss, Escape) open beside the button that opened them: above a bar button,
-// below the record light. Open keeps CSS anchor positioning where the browser has it; place() puts
-// every other one there by hand, and again when the window changes size.
+// below the record light. Where the browser has CSS anchor positioning it places them all (TOOLS-556);
+// elsewhere place() puts them there by hand, and again when the window changes size.
 // Follow my voice's question has no button of its own: openNear() names the one it shows by.
 const anchored = CSS.supports?.("position-anchor: --a") ?? false;
 const invokerOf = (pop) => document.querySelector(`[popovertarget="${pop.id}"]`);
@@ -584,19 +583,18 @@ function hidePopovers() {
 }
 
 for (const pop of document.querySelectorAll(".pop")) {
-  const css = anchored && pop.classList.contains("open-pop"); // placed by the browser
   pop.addEventListener("beforetoggle", (e) => {
     const open = e.newState === "open";
     const button = pop.anchorButton || (open ? invoker : pop.shownBy) || invokerOf(pop);
     if (open) pop.shownBy = button;
     button?.setAttribute("aria-expanded", String(open));
-    if (open && !css) popNudge(pop, button);
+    if (open && !anchored) popNudge(pop, button);
   });
   pop.addEventListener("toggle", (e) => {
     if (e.newState === "open") {
       pop.anchorButton = null;
       if (pop === filesPop) { drawFiles(); readDisk(); }
-      if (!css) place(pop, pop.shownBy);
+      if (!anchored) place(pop, pop.shownBy);
       if (pop === filesPop) scrollFilesTo();
       return;
     }
@@ -606,8 +604,8 @@ for (const pop of document.querySelectorAll(".pop")) {
     if (button?.isConnected && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
   });
 }
-window.addEventListener("resize", () => {
-  for (const pop of document.querySelectorAll(".pop:popover-open")) if (!(anchored && pop.classList.contains("open-pop"))) place(pop, pop.shownBy);
+if (!anchored) window.addEventListener("resize", () => {
+  for (const pop of document.querySelectorAll(".pop:popover-open")) place(pop, pop.shownBy);
 });
 
 function showDialog(dialog) {
@@ -2219,8 +2217,8 @@ function setConnected(on) {
 
 // The bar's Main screen button and its popover (TOOLS-499, Lex's v10; TOOLS-540): off, opening, or on,
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
-// failed are listed by themselves, with why, a Retry and the helper's link; the full list waits behind
-// Show pages. The popover's button opens the main screen on the screen the browser names. Once it is
+// failed are listed by themselves, with why, a Retry and the helper's link; there is no full list of
+// pages (TOOLS-556, Lex: "Remove show pages"). The popover's button opens the main screen on the screen the browser names. Once it is
 // open the popover says only Main screen and Connected, with no list (TOOLS-552, Lex 2026-12-05: "just
 // say main screen and then connected ... Because then we know it's working"). Without the helper a small
 // Close sits next to Connected (fleet, 2026-12-05): a window closed by hand looks like a cut-off from
@@ -2256,18 +2254,9 @@ function drawScreen() {
   if ((had === connectBtn && on) || (had === closeBtn && !closable)) (closable ? closeBtn : on ? $("#screen-s") : connectBtn).focus();
   connectBtn.textContent = where;
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
-  const rows = pages.map((p) => {
-    const ok = on && p.state === "ready", busy = on && p.state === "opening", bad = on && p.state === "failed";
-    const said = ok ? "Open" : busy ? "Opening…" : bad ? "Did not open" : on ? "Waiting" : "Opens with the main screen";
-    return `<div class="row${ok ? " ok" : busy ? " busy" : bad ? " warn" : ""}"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s"><span class="mono">${esc(p.where)}</span> · ${said}</span></span><span></span></div>`;
-  }).join("");
-  if (rows !== rowsDrawn) $("#page-rows").innerHTML = rowsDrawn = rows;
   const failRows = fails.map((p) => `<div class="row warn"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s">${esc(script.prepWhy.get(p.url) || "The page did not open")}</span></span><span></span></div>`).join("");
   if (failRows !== failsDrawn) $("#fail-rows").innerHTML = failsDrawn = failRows;
   $("#page-fails").hidden = !fails.length || running;
-  // A script with no pages has no list to show, and once connected the list folds away; else it stays as it was.
-  pagesToggle.hidden = !pages.length || on;
-  if (pagesToggle.hidden) showPages(false);
   // The helper's link once, only where the browser can take it: beside the failures when there are any,
   // else at the foot of the popover.
   const offer = !helper.linked && helperInstallable(navigator.userAgentData);
@@ -2275,14 +2264,8 @@ function drawScreen() {
   $("#fail-helper").hidden = !failLink;
   $("#screen-helper").hidden = !offer || failLink;
 }
-let rowsDrawn = "", failsDrawn = "";
+let failsDrawn = "";
 for (const id of ["#fail-helper", "#screen-helper"]) $(id).href = HELPER_ZIP; // the zip's address lives in src/helper.mjs only
-// Show pages, in the Main screen popover: the script's full list of pages, folded away by default.
-function showPages(on) {
-  $("#page-group").hidden = !on;
-  pagesToggle.setAttribute("aria-expanded", String(on));
-  pagesToggle.textContent = on ? "Hide pages" : "Show pages";
-}
 
 // The popover's Close (no helper): the main screen's window closes, with no cut-off note, and nothing
 // opens by itself until the next Open, as before a first Open. Pages opened before stay opened (their
@@ -4085,7 +4068,7 @@ main.addEventListener("click", (e) => {
   }
   showLink(Number(b.dataset.s), Number(b.dataset.l), true);
 });
-const KEEP_OPEN = new Set(["mcp", "connect", "close-screen", "copy-link", "retry-pages", "toggle-pages"]);
+const KEEP_OPEN = new Set(["mcp", "connect", "close-screen", "copy-link", "retry-pages"]);
 document.addEventListener("click", (e) => {
   const button = e.target.closest("[data-action]");
   const action = button?.dataset.action;
@@ -4105,7 +4088,6 @@ document.addEventListener("click", (e) => {
   else if (action === "connect") connectAndPreopen();
   else if (action === "close-screen") closeScreen();
   else if (action === "retry-pages") retryPages();
-  else if (action === "toggle-pages") showPages(pagesToggle.getAttribute("aria-expanded") !== "true");
   else if (action === "hint-ok") hideHint();
   else if (action === "ask-use") askUse();
   else if (action === "ask-skip") askSkip();

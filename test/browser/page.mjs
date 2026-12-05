@@ -319,6 +319,21 @@ const passCueOn = (page, n, dy = 0) => page.evaluate(([k, d]) => {
   window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top - 2 + d);
 }, [n, dy]);
 const NO_SPEECH = () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; };
+// The box of the bar button's tooltip (`selector`'s ::after) in the window. An anchored tip's computed
+// left and top are measured from its position area, not the window, so this asks the browser's layout.
+const tipBoxOf = async (page, selector) => {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
+    const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+    const find = (n) => n.nodeId === nodeId ? n : (n.children || []).map(find).find(Boolean);
+    const after = find(root).pseudoElements.find((p) => p.pseudoType === "after");
+    const [x1, y1, x2, , , y3] = (await cdp.send("DOM.getBoxModel", { nodeId: after.nodeId })).model.border;
+    return { left: x1, top: y1, width: x2 - x1, height: y3 - y1, right: x2, bottom: y3 };
+  } finally {
+    await cdp.detach();
+  }
+};
 const NIGHT = "oklch(0.16 0.06 282)"; // --bg, #0b0826
 
 export async function run({ browser, base, mode, dist, out }) {
@@ -1221,6 +1236,38 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.mouse.move(700, 300);
   ok("play (orange) toggles auto-scroll, Space on it toggles once; the clock starts on the first press and restarts from 00:00 on the next (tooltip says so), and still turns late; tooltips on hover");
 
+  // TOOLS-556 (Lex, 2026-12-05: "Make sure that the tooltip is using /good-css and is using anchor position.
+  // Change that for all tooltips, or hover menus etc."): every bar button is an anchor of its own, its
+  // tooltip is placed against it, and every popover is placed against the button that opens it.
+  const anchors = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll(".dock .dock-btn")].filter((b) => !b.hidden);
+    return btns.map((b) => ({ id: b.id || b.className, name: getComputedStyle(b).anchorName, tip: getComputedStyle(b, "::after").positionAnchor, pos: getComputedStyle(b, "::after").position }));
+  });
+  for (const a of anchors) {
+    assert.match(a.name, /^--[\w-]+$/, `${a.id}: the bar button is an anchor`);
+    assert.deepEqual([a.tip, a.pos], [a.name, "fixed"], `${a.id}: its tooltip is placed against its own button`);
+  }
+  assert.equal(new Set(anchors.map((a) => a.name)).size, anchors.length, "each bar button has an anchor name of its own");
+  const POP_BUTTON = { "#open-menu": ".open-btn", "#look-pop": "#look-btn", "#screen-pop": "#screen-btn", "#voice-pop": "#voice-btn", "#obs-pop": ".rec-row .obs-dot", "#files-pop": "#saves-btn" };
+  for (const [pop, button] of Object.entries(POP_BUTTON)) {
+    const [popAnchor, buttonAnchor] = await page.evaluate(([p, b]) => [getComputedStyle(document.querySelector(p)).positionAnchor, getComputedStyle(document.querySelector(b)).anchorName], [pop, button]);
+    assert.match(buttonAnchor, /^--[\w-]+$/, `${button} is an anchor`);
+    assert.equal(popAnchor, buttonAnchor, `${pop} is placed against ${button}`);
+  }
+  // The tooltip shows above its button and inside the window, also for the last button on the right.
+  for (const sel of [".open-btn", "#camframe-btn"]) {
+    await (await dock(page, sel)).hover();
+    await page.waitForTimeout(600);
+    const [opacity, btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [getComputedStyle(el, "::after").opacity, el.getBoundingClientRect().toJSON(), innerWidth]);
+    const tip = { ...(await tipBoxOf(page, `.dock ${sel}`)), opacity };
+    assert.equal(tip.opacity, "1", `${sel}: tooltip on hover`);
+    assert.ok(tip.top + tip.height <= btn.top - 4, `${sel}: tooltip bottom ${Math.round(tip.top + tip.height)} is above the button top ${Math.round(btn.top)}`);
+    assert.ok(tip.left >= 4 && tip.left + tip.width <= vw - 4, `${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.left + tip.width)} inside ${vw}px`);
+    assert.ok(tip.left <= btn.right && tip.left + tip.width >= btn.left, `${sel}: tooltip overlaps its button's column`);
+  }
+  await page.mouse.move(700, 300);
+  ok("every bar button is its own anchor: its tooltip and its popover are placed against it with CSS anchor positioning, above it and inside the window");
+
   // The v10 bar (TOOLS-499): Open, previous, play, next, the clock, then Look, the main screen and
   // Follow my voice as their own buttons. No Settings popover, no Prepare dialog, no voice notice.
   assert.deepEqual(await page.locator(".dock").evaluate((el) => [...el.querySelectorAll("button")].filter((b) => !b.hidden)
@@ -1241,24 +1288,16 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(page, "#screen-btn")).click();
   await popAbove(page, "#screen-pop", "#screen-btn", "desktop main screen");
   assert.deepEqual([await page.locator("#screen-s").textContent(), await page.locator("#screen-toggle").textContent()], ["Not open", "Open"], "no second screen known yet: a plain Open");
-  // TOOLS-540: the list of pages waits behind Show pages; the old note is a short link to install the helper.
-  assert.ok(await page.locator("#page-group").isHidden(), "the list of pages is not shown by itself");
-  const showPages = page.locator('#screen-pop [data-action="toggle-pages"]');
-  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Show pages", "false"]);
-  await showPages.click();
-  assert.ok(await page.locator("#screen-pop").isVisible(), "Show pages keeps the popover open");
-  assert.deepEqual([await showPages.textContent(), await showPages.getAttribute("aria-expanded")], ["Hide pages", "true"]);
-  assert.equal(await page.locator("#screen-pop h4").textContent(), "Pages for this script");
-  assert.ok(await page.locator("#page-rows .row").count() >= 1, "the script's pages are listed");
-  assert.match(await page.locator("#page-rows .row .s").first().textContent(), /Opens with the main screen$/);
+  // TOOLS-556 (Lex, 2026-12-05: "Remove show pages"): no Show pages button and no list of pages in the
+  // Main screen popover; the old note is a short link to install the helper.
+  assert.equal(await page.locator('#screen-pop [data-action="toggle-pages"], #pages-toggle, #page-group, #page-rows').count(), 0, "no Show pages and no list of pages");
+  assert.doesNotMatch(await page.locator("#screen-pop").textContent(), /Show pages|Hide pages|Pages for this script/, "no Show pages wording while not open");
   assert.equal(await page.locator("#screen-pop .note").count(), 0, "the old note about the Producer is gone");
   const helperLink = page.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible');
   assert.equal(await helperLink.count(), 1, "one short link to the helper");
   assert.equal((await helperLink.textContent()).trim(), "Install the helper");
   assert.ok(await helperLink.isVisible(), "the helper link shows while the helper is not installed");
   assert.equal(await page.locator("#page-fails").isHidden(), true, "nothing failed: no failure block");
-  await showPages.click();
-  assert.ok(await page.locator("#page-group").isHidden(), "Hide pages folds the list away again");
   await page.keyboard.press("Escape");
   // A browser that cannot take the helper (Firefox, Safari, a phone: no Chromium userAgentData) gets no link.
   {
@@ -1894,13 +1933,13 @@ export async function run({ browser, base, mode, dist, out }) {
   await na.goto(`${base}/#demo`);
   await na.locator(".section").first().waitFor();
   await na.addStyleTag({ content: ".pop { position-area: none !important; position-try-fallbacks: none !important; }" });
-  for (const [pop, button] of [["#open-menu", ".open-btn"], ["#look-pop", "#look-btn"]]) {
+  for (const [pop, button] of [["#open-menu", ".open-btn"], ["#look-pop", "#look-btn"], ["#screen-pop", "#screen-btn"]]) {
     await na.locator(button).click();
     await popAbove(na, pop, button, `fallback ${pop}`);
     await na.keyboard.press("Escape");
   }
   await noAnchor.close();
-  ok("without anchor positioning, both popovers are still placed above their buttons");
+  ok("without anchor positioning, the bar's popovers are still placed above their buttons");
 
   // A link made for the default preset keeps it, even after Lex was chosen.
   await page.goto(await makeLink(EXAMPLE_SCRIPT.replace("Thanks for watching.", "Thanks a lot for watching."), "default", base));
@@ -2751,7 +2790,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([await L.locator("#screen-row b").textContent(), await L.locator("#screen-s").textContent()], ["Main screen", "Connected"]);
   assert.deepEqual(await L.locator("#screen-pop button:visible").evaluateAll((els) => els.map((el) => [el.id, el.textContent])), [["screen-close", "Close"]], "once connected without the helper, only Close");
   assert.equal(await L.locator("#screen-close").getAttribute("aria-label"), "Close the main screen", "Close says what it closes to a screen reader");
-  assert.ok(await L.locator("#page-group").isHidden(), "no list of pages once connected");
+  assert.equal(await L.locator("#page-group, #page-rows, #pages-toggle").count(), 0, "no Show pages and no list of pages once connected (TOOLS-556)");
+  assert.doesNotMatch(await L.locator("#screen-pop").textContent(), /Show pages|Hide pages/, "no Show pages wording once connected");
   assert.equal(await L.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible').count(), 1, "without the helper, its link shows");
   ok("connected: the Main screen popover says Main screen, Connected, with only Close, and the helper's link (no helper)");
   // Close: the window closes, with no cut-off note, and the next page does not reopen it.
@@ -3361,8 +3401,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-tip"), "Main screen: on, 2 pages did not open", "the tooltip says it too, not only the dot's colour");
   await openPop(PW, "#screen-pop");
   assert.equal(await PW.locator("#screen-s").textContent(), "2 pages did not open");
-  assert.ok(await PW.locator("#page-fails").isVisible(), "the pages that failed show by themselves, without Show pages");
-  assert.ok(await PW.locator("#page-group").isHidden(), "the full list stays folded away");
+  assert.ok(await PW.locator("#page-fails").isVisible(), "the pages that failed show by themselves");
+  assert.equal(await PW.locator("#page-group, #page-rows, #pages-toggle").count(), 0, "no Show pages and no full list of pages when some failed (TOOLS-556)");
   const BLOCKED = "Pop-ups blocked: allow pop-ups for this site";
   assert.deepEqual(await PW.locator("#page-fails .row b").allTextContents(), ["After", "Extra"], "only the pages that did not open");
   assert.deepEqual(await PW.locator("#page-fails .row .s").allTextContents(), [BLOCKED, BLOCKED], "why, in plain words, and what to do");
@@ -3371,7 +3411,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const retry = PW.locator('#page-fails [data-action="retry-pages"]');
   assert.equal(await retry.textContent(), "Retry");
   assert.deepEqual(await PW.locator("#screen-pop button:visible").evaluateAll((els) => els.map((el) => el.id || el.dataset.action)), ["screen-close", "retry-pages"],
-    "connected with failures: Close (no helper) and Retry only, no Open or Show pages");
+    "connected with failures: Close (no helper) and Retry only, no Open");
   // Retry from the keyboard while every window is refused: the keys stay in the popover.
   await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
   await retry.focus();
@@ -4710,12 +4750,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const camLostBar = await dock(C, "#camframe-btn");
   await camLostBar.hover();
   await C.waitForFunction(() => getComputedStyle(document.querySelector("#camframe-btn"), "::after").opacity === "1");
-  const tipBox = await C.locator("#camframe-btn").evaluate((el) => {
-    const tip = getComputedStyle(el, "::after");
-    const r = el.getBoundingClientRect();
-    const half = parseFloat(tip.width) / 2;
-    return { shown: tip.opacity, left: r.left + r.width / 2 - half, right: r.left + r.width / 2 + half, room: innerWidth };
-  });
+  const tipBox = { ...(await tipBoxOf(C, "#camframe-btn")), ...(await C.locator("#camframe-btn").evaluate((el) => ({ shown: getComputedStyle(el, "::after").opacity, room: innerWidth }))) };
   assert.equal(tipBox.shown, "1", "the download tip shows on hover");
   assert.ok(tipBox.left >= 0 && tipBox.right <= tipBox.room, `the one-line tip stays inside the window (${JSON.stringify(tipBox)})`);
   const camDock = await C.locator(".dock").boundingBox();
