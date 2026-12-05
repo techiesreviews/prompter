@@ -167,7 +167,7 @@ The second window that shows the script's pages to the viewers.
 _Avoid_: second screen, presentation window, secondary display
 
 **Open the main screen**:
-The Main screen popover's **Open** button (**Open on <screen name>** when the browser names the other screen). Once open it goes, and the popover says **Connected**; the main screen closes by closing its window by hand, which without the helper counts as **Main screen cut off**. **Open a new main screen**, the cut-off note's button, does the same after it was cut off.
+The Main screen popover's **Open** button (**Open on <screen name>** when the browser names the other screen). Once open it goes, and the popover says **Connected**. Without the helper a small **Close** sits next to Connected: it closes the main screen's window cleanly (no cut-off note), and nothing opens by itself until the next Open. A window closed by hand instead counts as **Main screen cut off**; with the helper, closing its window by hand is the way to close it, and there is no button. **Open a new main screen**, the cut-off note's button, does the same after it was cut off.
 _Avoid_: Connect main screen, Reconnect (the old buttons)
 
 **Main screen cut off**:

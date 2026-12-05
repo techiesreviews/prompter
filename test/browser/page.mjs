@@ -2636,15 +2636,19 @@ export async function run({ browser, base, mode, dist, out }) {
   await bare.goto(await makeLink("### **INTRO · 00:00**\n\nHello there.\n", "lex", base));
   await bare.locator(".section").first().waitFor();
   // Open pressed from the keyboard (no pre-open to wait for: there is no page). Open then goes, so the
-  // keys move to the popover's status words, not to the page body (TOOLS-552).
+  // keys move to the Close that takes its place (no helper), not to the page body (TOOLS-552); Close
+  // pressed from the keyboard hands them back to Open.
   await openPop(bare, "#screen-pop");
   await bare.locator("#screen-toggle").focus();
   await bare.keyboard.press("Enter");
   await bare.waitForFunction(() => document.querySelector("#screen-btn").dataset.state === "on");
   assert.deepEqual(await bare.evaluate(() => [document.activeElement.id, document.querySelector("#screen-s").textContent, document.querySelector("#screen-toggle").hidden]),
-    ["screen-s", "Connected", true], "Open from the keyboard: the popover says Connected and the keys stay in it");
+    ["screen-close", "Connected", true], "Open from the keyboard: the popover says Connected and the keys stay in it, on Close");
   assert.deepEqual([await bare.locator("#screen-btn").getAttribute("data-state"), await bare.locator("#screen-btn").getAttribute("aria-label")],
     ["on", "Main screen: on"], "a script with no pages: the button's name does not say all pages are open");
+  await bare.keyboard.press("Enter");
+  assert.deepEqual(await bare.evaluate(() => [document.activeElement.id, document.querySelector("#screen-s").textContent, document.querySelector("#screen-close").hidden]),
+    ["screen-toggle", "Not open", true], "Close from the keyboard: the keys go back to Open");
   await bare.close();
   const visits = () => L.evaluate(() => window.__screen.visits.slice());
   const lastVisit = async () => (await visits()).at(-1);
@@ -2708,13 +2712,33 @@ export async function run({ browser, base, mode, dist, out }) {
   ok("a link on a section's last line opens once the reading line passes it");
   // TOOLS-552 (Lex, 2026-12-05: "just say main screen and then connected ... Because then we know it's
   // working. When the helper is not installed, show the helper link."): once connected the popover says
-  // only Main screen and Connected, with no Close, Open again or Show pages; without the helper its link shows.
+  // only Main screen and Connected, with no Open again or Show pages; without the helper its link shows.
+  // Without the helper a small Close sits next to Connected (fleet, 2026-12-05): a window closed by hand
+  // looks like a cut-off from here, so Close is the clean way to end the main screen.
   await openPop(L, "#screen-pop");
   assert.deepEqual([await L.locator("#screen-row b").textContent(), await L.locator("#screen-s").textContent()], ["Main screen", "Connected"]);
-  assert.equal(await L.locator("#screen-pop button:visible").count(), 0, "no buttons once connected");
+  assert.deepEqual(await L.locator("#screen-pop button:visible").evaluateAll((els) => els.map((el) => [el.id, el.textContent])), [["screen-close", "Close"]], "once connected without the helper, only Close");
   assert.ok(await L.locator("#page-group").isHidden(), "no list of pages once connected");
   assert.equal(await L.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible').count(), 1, "without the helper, its link shows");
-  ok("connected: the Main screen popover says Main screen, Connected, with no buttons, and the helper's link (no helper)");
+  ok("connected: the Main screen popover says Main screen, Connected, with only Close, and the helper's link (no helper)");
+  // Close: the window closes, with no cut-off note, and the next page does not reopen it.
+  const visitsBeforeClose = (await visits()).length;
+  await L.locator("#screen-close").click();
+  assert.deepEqual([
+    await L.locator("#screen-s").textContent(), await L.locator("#screen-toggle").textContent(), await L.locator("#screen-toggle").getAttribute("data-on"),
+    await L.locator("#screen-toggle").isVisible(), await L.locator("#screen-close").isVisible(), await L.locator("#screen-btn").getAttribute("data-state"),
+  ], ["Not open", "Open", "false", true, false, "off"], "back to Not open, with Open and no Close");
+  assert.equal(await L.evaluate(() => window.__screen.closed), true, "the main screen's window closed");
+  assert.match(await L.locator(".status").textContent(), /The main screen was closed\./);
+  assert.equal(await L.locator(".cut-note").isHidden(), true, "no cut-off note");
+  await L.evaluate(() => document.querySelector("#screen-pop").hidePopover());
+  await L.waitForTimeout(3000);
+  assert.equal(await L.locator(".cut-note").isHidden(), true, "still no cut-off note once the watch would have run");
+  await scrollToSection(L, 1);
+  await L.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
+  assert.match(await L.locator(".hint-text").textContent(), /“Intro” would open on your main screen now/);
+  assert.equal((await visits()).length, visitsBeforeClose, "the next page does not reopen the main screen");
+  ok("Close (no helper): the window closes, no cut-off note, and the next page waits for Open instead of reopening it");
   await linked.close();
 
   // The demo's inline link opens on the main screen when the reading line passes it.
@@ -3313,6 +3337,8 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await PW.locator("#screen-pop a.helper-link:visible").count(), 1, "the helper's link once");
   const retry = PW.locator('#page-fails [data-action="retry-pages"]');
   assert.equal(await retry.textContent(), "Retry");
+  assert.deepEqual(await PW.locator("#screen-pop button:visible").evaluateAll((els) => els.map((el) => el.id || el.dataset.action)), ["screen-close", "retry-pages"],
+    "connected with failures: Close (no helper) and Retry only, no Open or Show pages");
   // Retry from the keyboard while every window is refused: the keys stay in the popover.
   await PW.evaluate(() => { window.__noPopups = "pages"; window.__said.length = 0; });
   await retry.focus();
