@@ -8,7 +8,7 @@ What was built:
 
 - The add-on: [obs/techies-prompter-favourite.lua](../../obs/techies-prompter-favourite.lua).
 - The Prompter-side call: `markFavourite(name)` on the OBS link, and `favouritesValue`, in [src/obs.mjs](../../src/obs.mjs). Nothing in the Prompter's screens calls it yet.
-- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 24 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
+- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 26 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
 
 ## Question 1: how does the Prompter tell the add-on which take is the favourite?
 
@@ -47,7 +47,7 @@ The first version held back "the take whose name OBS is using as its file name f
 - Old version, take 05, remux off: paused at 2.4 s and starred. The file read 0 bytes during the pause (OBS had not yet written its buffer out), so the size did not change, and the add-on renamed the open file to `0-scene-02-test-take-05.mkv` at 3.9 s, while OBS was still recording. OBS carried on writing into the renamed file (2,979,882 bytes after Stop). On Linux and macOS renaming an open file works, so nothing broke, but on Windows the rename fails while the file is open (the add-on then logs one warning and tries again), and no other program should see a half-written favourite.
 - Fixed version (rule 1, from the recording output), take 06, the same steps: no rename during 12 seconds of pause; `0-` put on at 20.1 s, 3.7 s after Stop. Starring take 06 also took the wrong mark off take 05.
 
-### The three cases
+### The cases tried
 
 | Case | What happened on the test OBS (fixed version) |
 | --- | --- |
@@ -78,16 +78,14 @@ A throwaway OBS 32.1.0 was unpacked at user level only (no system install, nothi
 - Rename only after OBS closes the file, starred while recording or paused: met (fixed version) — no rename until Stop; the first version renamed a paused take's open file, which is why rule 1 now reads the recording output.
 - Split recording: met — every part, and every part's mp4, marked together after Stop.
 - Remux to mp4: met — the mark waits for the mp4 and goes on mkv and mp4 together.
-- Tests without OBS: met — 24 add-on cases under LuaJIT and the Prompter-side tests pass (full suite 541/541).
+- Tests without OBS: met — 26 add-on cases under LuaJIT and the Prompter-side tests pass (full suite 543/543).
 - Windows: not tried — no Windows computer here; see below.
 
 ## What Lex must try on LexTop (Windows)
 
-1. In OBS: Tools > Scripts > `+`, pick `techies-prompter-favourite.lua` from the Prompter's `obs` folder. It should appear with its description and no red text in "Script Log".
-2. Record two takes of one scene from the Prompter, then star one once that build has a star button wired to it (not yet; for now this needs a test build).
-3. Check the record folder: the starred take's files get `0-` a few seconds after Stop (and after the mp4 appears, with auto remux on). Star the other take: the mark moves.
-4. Star a take while it records, and once while paused: nothing changes until Stop.
-5. Open "Script Log": it should have no "could not rename" lines.
+Today, one step: download the add-on from <https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua> (the download button, top right of the file), then in OBS: Tools > Scripts > `+` and pick the downloaded file. It should appear with its description, and "Script Log" should show no red text.
+
+The star does not reach the add-on yet: nothing in the Prompter's screens calls `markFavourite`. The steps for the star and the rename (star a take, see `0-` a few seconds after Stop, star another and see the mark move, nothing changes while recording or paused) come with the slice that wires the star button, which the fleet builds and puts on the preview first.
 
 ## Open questions for later
 
@@ -95,8 +93,3 @@ A throwaway OBS 32.1.0 was unpacked at user level only (no system install, nothi
 - **The Plain / 0- choice.** When "Best take's files" is Plain, should the Prompter send nothing (the add-on then never renames), or should the add-on have its own switch? Sending nothing is simplest; but then switching to Plain does not take existing marks off.
 - **Starring while OBS is closed or out of reach.** `markFavourite` returns false. The Prompter should resend the favourites when the link comes back, or the star and the `0-` disagree until the next star.
 - **Later work:** best-takes.md (ADR 0011 says the add-on keeps it; not part of this spike), and wiring the star button to `markFavourite`.
-
-## Notes on the tooling
-
-- `kit worktree` is not a command of this project's kit; the build used the worktree the kit's build start made.
-- `docs/agents/runner.md` does not exist in this project.

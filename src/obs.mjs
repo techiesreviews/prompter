@@ -1224,12 +1224,18 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
    * Tells the favourite-take add-on that `name` is now its scene's favourite (TOOLS-500 spike); see
    * favouritesValue. True once OBS has it; false while OBS is out of reach or refuses.
    */
-  async function markFavourite(name) {
-    try {
-      const old = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
-      await request("SetProfileParameter", { ...FAVOURITES, parameterValue: favouritesValue(old, name) });
-      return true;
-    } catch { return false; }
+  // One star at a time: each reads the list the one before it wrote, so two quick stars keep both.
+  let marking = Promise.resolve();
+  function markFavourite(name) {
+    const run = marking.then(async () => {
+      try {
+        const old = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
+        await request("SetProfileParameter", { ...FAVOURITES, parameterValue: favouritesValue(old, name) });
+        return true;
+      } catch { return false; }
+    });
+    marking = run;
+    return run;
   }
 
   return Object.assign(link, { turn, retry, start, stop, whenStopped, remux, recordDir, markFavourite });
