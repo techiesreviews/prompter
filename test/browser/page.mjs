@@ -4697,7 +4697,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.keyboard.press("Escape");
   const camLostBar = await dock(C, "#camframe-btn");
   await camLostBar.hover();
-  await C.waitForTimeout(600);
+  await C.waitForFunction(() => getComputedStyle(document.querySelector("#camframe-btn"), "::after").opacity === "1");
   const tipBox = await C.locator("#camframe-btn").evaluate((el) => {
     const tip = getComputedStyle(el, "::after");
     const r = el.getBoundingClientRect();
