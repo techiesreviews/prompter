@@ -99,6 +99,26 @@ case("never replaces a file that is already there", function()
   check(fake.files[F .. "0-" .. T3 .. ".mkv"] == 999, "the file there is kept")
 end)
 
+case("taking the mark off never replaces the plain file, and says so once", function()
+  start({ [F .. "0-" .. T1 .. ".mkv"] = 100, [F .. T1 .. ".mkv"] = 999, [F .. T3 .. ".mkv"] = 200 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }))
+  fake.tick(3)
+  check(has(F .. "0-" .. T1 .. ".mkv") and fake.files[F .. T1 .. ".mkv"] == 999, "both take 1 files kept as they were")
+  check(has(F .. "0-" .. T3 .. ".mkv"), "the favourite is still marked")
+  check(warnings() == 1, "one warning, got " .. warnings())
+end)
+
+case("another profile's record folder is read when OBS switches profile", function()
+  start({ [F .. T3 .. ".mkv"] = 200 }, with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
+    function() fake.record_dir = "D:/Old" end)
+  fake.tick(2)
+  check(#fake.renames == 0, "nothing in the old folder")
+  fake.record_dir = "D:/Stream"
+  fake.event(fake.OBS_FRONTEND_EVENT_PROFILE_CHANGED)
+  fake.tick(2)
+  check(has(F .. "0-" .. T3 .. ".mkv"), "marked in the new folder")
+end)
+
 case("a file still open is tried again, and its failure is logged once", function()
   start({ [F .. T3 .. ".mkv"] = 200 }, with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
     function() fake.locked[F .. T3 .. ".mkv"] = true end)

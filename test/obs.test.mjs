@@ -2484,7 +2484,13 @@ test("TOOLS-500 spike: the link tells OBS the favourite take through a profile s
   assert.equal(sets.length, 2);
   obs.answer = (type) => (type === "SetProfileParameter" ? { ok: false, code: 600 } : null);
   assert.equal(await l.markFavourite(a3), false, "refused: not marked");
+  obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
+  assert.equal(await l.markFavourite(a3), false, "the old list unread: not marked");
+  assert.equal(obs.requests("SetProfileParameter").filter((r) => r.requestData?.parameterCategory === "TechiesPrompter").length, 3, "and nothing written over it");
   obs.answer = null;
+  delete obs.profile["TechiesPrompter/Favourites"];
+  await Promise.all([l.markFavourite(a3), l.markFavourite(b1)]);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`, "two stars at once: neither is lost");
   l.turn(false);
   assert.equal(await l.markFavourite(a3), false, "the link off: not marked");
 });
