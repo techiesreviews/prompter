@@ -2230,7 +2230,7 @@ function drawScreen() {
     : fails.length ? `${n(fails.length)} did not open` : "Connected";
   $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
   $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
-  // Open pressed from the keyboard hides itself: the keys move to the status words, not to the page body.
+  // Open, once it hides itself, hands its focus to the status words, so keyboard users are not dropped to the page body.
   if (on && document.activeElement === connectBtn) $("#screen-s").focus();
   connectBtn.hidden = on;
   connectBtn.textContent = where;
