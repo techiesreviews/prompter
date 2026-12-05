@@ -388,16 +388,15 @@
     background: var(--panel); border-radius: 16px; box-shadow: var(--ask-lift);
   }
   @media (max-height: 520px) { /* a phone on its side: more room for the words, the control bar still clear */
-    .ask-box { inset-block: 12px 84px; max-block-size: calc(100dvh - 96px); gap: 12px; padding: 16px 20px 12px; }
+    .ask-box {
+      --ask-top: 12px; inset-block: var(--ask-top) 84px; max-block-size: calc(100dvh - var(--ask-top) - 84px);
+      gap: 12px; padding: 16px 20px 12px;
+    }
     /* With the record light showing (the OBS link on, a script open), the box starts below it: a long
        cue never covers the light, so a take can still be stopped. */
-    :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box {
-      inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
-    }
+    :root:not([data-view="empty"]):has(.rec:not([hidden], [data-off])) .ask-box { --ask-top: var(--rec-room); }
     @media (hover: none) { /* and below Saves to, which always shows under OBS's dot with OBS off (TOOLS-541) */
-      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box {
-        inset-block-start: var(--rec-room); max-block-size: calc(100dvh - var(--rec-room) - 84px);
-      }
+      :root:not([data-view="empty"]):has(.rec[data-off]:not([hidden])) .ask-box { --ask-top: var(--rec-room); }
     }
   }
   .ask-box:focus { outline: none; } /* no ring or edge on the box (Lex, 2026-11-25); its buttons keep theirs */
@@ -405,6 +404,12 @@
     margin: 0; font: 600 clamp(26px, min(var(--size), 8vw), 72px)/1.25 var(--font-body); letter-spacing: -0.01em;
     color: var(--text); overflow-wrap: break-word; text-wrap: pretty;
     overflow-y: auto; overscroll-behavior: contain; /* a long cue scrolls; Skip and Use stay in view */
+  }
+  @media (max-height: 520px) {
+    /* A phone on its side: the words shrink until two whole lines fit in the box under the record light.
+       84px is the room kept for the control bar; 86px is the box's padding (28), gap (12) and buttons (44),
+       plus 2px so the second line is never clipped; 2.5 is two lines at a line height of 1.25. */
+    .ask-text { font-size: clamp(26px, min(var(--size), 8vw, (100dvh - var(--ask-top) - 84px - 86px) / 2.5), 72px); }
   }
   .ask-foot { display: flex; align-items: center; gap: 10px; }
   .ask-dots { display: flex; gap: 8px; margin-inline-end: auto; }
