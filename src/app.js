@@ -62,6 +62,7 @@ const toastText = $(".toast-text");
 const obsDot = $(".obs-dot"); // the link to OBS, beside the record light: opens OBS's popover
 const obsPop = $("#obs-pop");
 const camframeBtn = $("#files-pop .camframe"); // in the files popover, under "Saves to" (TOOLS-541)
+const camframeBarBtn = $("#camframe-btn"); // the bar's CamFrame button, after Follow my voice (TOOLS-552)
 const obsBtn = $("#obs-pop .obs");
 const obsAddr = $(".obs-addr"); // the OBS address row in OBS's popover: OBS on another computer or port (TOOLS-541)
 const obsAddressBox = $("#obs-address");
@@ -1250,6 +1251,8 @@ const CAMFRAME_SAYS = {
 };
 // The same in a word beside the switch.
 const CAMFRAME_STATUS = { off: "Off", looking: "Looking…", reconnecting: "Reconnecting…", on: "Connected", lost: "Not found" };
+// The bar button's dot (the states Follow my voice and the main screen use).
+const CAMFRAME_DOT = { off: "off", looking: "busy", reconnecting: "busy", on: "on", lost: "warn" };
 // A link's row (OBS's in its popover, CamFrame's in the files popover): its dot green when connected, blinking while it looks.
 function drawLinkRow(btn, state, words) {
   const row = btn.closest(".row");
@@ -1273,6 +1276,11 @@ function drawCamframe() {
     if (recRoom() !== room) { setLine(lineFrac); updateActive(); }
   }
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
+  // The bar's button shows the same on its dot: blinking while it looks, green connected, orange not found.
+  camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
+  camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
+  camframeBarBtn.setAttribute("aria-label", name);
+  camframeBarBtn.dataset.tip = name;
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
@@ -2197,9 +2205,9 @@ function setConnected(on) {
 // The bar's Main screen button and its popover (TOOLS-499, Lex's v10; TOOLS-540): off, opening, or on,
 // and warn once a page did not open. The popover's line says how the pages go; only the pages that
 // failed are listed by themselves, with why, a Retry and the helper's link; the full list waits behind
-// Show pages. The popover's button opens the main screen on the screen the browser names, or closes it.
-// The helper cannot close its window: there the button opens it again, and the pages that did not open
-// get one more try.
+// Show pages. The popover's button opens the main screen on the screen the browser names. Once it is
+// open the popover says only Main screen and Connected, with no button and no list (TOOLS-552, Lex
+// 2026-12-05: "just say main screen and then connected ... Because then we know it's working").
 function drawScreen() {
   const on = Boolean(connected());
   const opening = !on && helperOpening;
@@ -2219,12 +2227,11 @@ function drawScreen() {
   screenBtn.dataset.tip = label; // the tooltip says it too, not only the dot's colour
   const where = screenArea()?.name ? `Open on ${screenArea().name}` : "Open";
   const says = running ? prepWords(prepRun.of, 0, true)
-    : fails.length ? `${n(fails.length)} did not open`
-    : of.length && open === of.length ? prepWords(of.length, 0, false) : where;
+    : fails.length ? `${n(fails.length)} did not open` : "Connected";
   $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
   $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
-  connectBtn.textContent = on ? (helper.linked ? "Open again" : "Close") : where;
-  connectBtn.className = on ? "btn screen" : "btn primary screen";
+  connectBtn.hidden = on;
+  connectBtn.textContent = where;
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
   const rows = pages.map((p) => {
     const ok = on && p.state === "ready", busy = on && p.state === "opening", bad = on && p.state === "failed";
@@ -2235,9 +2242,9 @@ function drawScreen() {
   const failRows = fails.map((p) => `<div class="row warn"><span class="dot"></span><span><b>${esc(p.label)}</b><span class="s">${esc(script.prepWhy.get(p.url) || "The page did not open")}</span></span><span></span></div>`).join("");
   if (failRows !== failsDrawn) $("#fail-rows").innerHTML = failsDrawn = failRows;
   $("#page-fails").hidden = !fails.length || running;
-  // A script with no pages has no list to show; the list stays as it was folded or shown.
-  pagesToggle.hidden = !pages.length;
-  if (!pages.length) showPages(false);
+  // A script with no pages has no list to show, and once connected the list folds away; else it stays as it was.
+  pagesToggle.hidden = !pages.length || on;
+  if (pagesToggle.hidden) showPages(false);
   // The helper's link once, only where the browser can take it: beside the failures when there are any,
   // else at the foot of the popover.
   const offer = !helper.linked && helperInstallable(navigator.userAgentData);
@@ -2254,22 +2261,7 @@ function showPages(on) {
   pagesToggle.textContent = on ? "Hide pages" : "Show pages";
 }
 
-// The popover's Close: the main screen's window closes and nothing opens by itself until the next Open,
-// as before a first Open. Pages opened before stay opened (their sign-ins stay in the browser).
-function closeScreen() {
-  endPrep(false);
-  clearInterval(screenWatch);
-  try { mainWin?.close(); } catch { /* gone already */ }
-  mainWin = null;
-  scripts.now.shownUrl = "";
-  markShown();
-  hideCutNote();
-  setConnected(false);
-  drawNext();
-  setStatus("The main screen was closed.");
-}
-
-// The helper's main screen window was closed by hand: the button says Open again, and pages that
+// The helper's main screen window was closed by hand: the popover offers Open, and pages that
 // come by themselves say Missed until it is open (nothing opens by itself, as before a first Open).
 // Its tabs closed with it, so the next Open opens every page again.
 function helperGone() {
@@ -3991,6 +3983,7 @@ showInputs.forEach((input) => input.addEventListener("change", () => setTextOnly
 markInputs.forEach((input) => input.addEventListener("change", () => { if (input.value === "on") markPick(); else markOff(); }));
 markFix.addEventListener("click", () => (markTrouble === "ask" ? markAllow() : markPick()));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+camframeBarBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
@@ -4070,7 +4063,7 @@ document.addEventListener("click", (e) => {
   else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
-  else if (action === "connect") { if (button === connectBtn && connected() && !helper.linked) closeScreen(); else connectAndPreopen(); }
+  else if (action === "connect") connectAndPreopen();
   else if (action === "retry-pages") retryPages();
   else if (action === "toggle-pages") showPages(pagesToggle.getAttribute("aria-expanded") !== "true");
   else if (action === "hint-ok") hideHint();

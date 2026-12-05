@@ -359,7 +359,7 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.equal(init.result.serverInfo.name, "techies-prompter");
     const tools = await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
     assert.equal(tools.result.tools.length, 3);
-    const made = await (await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "make_prompter_link", arguments: { markdown: EXAMPLE_SCRIPT, preset: "lex" } } })).json();
+    const made = await (await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "make_prompter_link", arguments: { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check" } } })).json();
     link = made.result.structuredContent.link;
     assert.ok(link.startsWith(`${base}/#s=`));
     assert.equal((await fetch(`${base}/mcp`)).status, 405);
@@ -560,7 +560,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(Math.abs(dockBox.x + dockBox.width / 2 - 683) < 2, "the control bar is centred");
   assert.ok(dockBox.y + dockBox.height <= 900 && dockBox.y > 900 - 100, `control bar at ${Math.round(dockBox.y)}px`);
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
-    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Reading look", "Main screen: off"]);
+    ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Reading look", "Main screen: off", "CamFrame link: off"]);
   await shot(page, "demo-desktop");
   ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Look, main screen (no mic without the speech API), centred at the bottom");
 
@@ -667,23 +667,23 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.deepEqual([await A.locator(".open-btn").getAttribute("data-dot"), await A.locator(".open-btn").getAttribute("aria-label"), await A.locator(".open-btn").getAttribute("data-tip")], ["on", "Open · MCP connected to Claude", "Open a script · MCP connected to Claude"]);
     const listed = (await agentRpc(token, "tools/list")).body.result.tools.map((t) => t.name);
     assert.deepEqual(listed, ["get_format", "check_script", "make_prompter_link", "show_script", "get_open_script", "push_suggestions", "clear_suggestions"]);
-    const shown = await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex" });
+    const shown = await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check" });
     assert.equal(shown.isError, undefined, JSON.stringify(shown).slice(0, 300));
     assert.match(shown.content[0].text, /^Opened in the prompter \(preset "lex"\)/);
     await A.waitForFunction(() => document.querySelectorAll(".section").length === 5);
-    assert.deepEqual(await A.evaluate(() => [location.hash.startsWith("#s=") && location.hash.endsWith("&p=lex"), localStorage.getItem("prompter-last-script"), localStorage.getItem("prompter-preset")]), [true, EXAMPLE_SCRIPT, "lex"], "opened like a #s= link with its preset, and kept as the last script");
+    assert.deepEqual(await A.evaluate(() => [location.hash.startsWith("#s=") && location.hash.endsWith("&p=lex&n=Kit%20check"), localStorage.getItem("prompter-last-script"), localStorage.getItem("prompter-preset")]), [true, EXAMPLE_SCRIPT, "lex"], "opened like a #s= link with its preset, and kept as the last script");
     assert.deepEqual(await A.locator("#open-menu .mcp-action").evaluateAll((els) => els.map((el) => el.textContent)), ["Disconnect MCP"], "no status updates in the menu while the agent works");
     await shot(A, "mcp-connected-desktop");
     const read = await agentCall(token, "get_open_script");
     assert.deepEqual(read.structuredContent, { open: true, preset: "lex", markdown: EXAMPLE_SCRIPT });
     // show_script can say when the script was saved: it goes in the address and is remembered with the script.
-    const dated = await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", saved: "2026-11-05" });
+    const dated = await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check", saved: "2026-11-05" });
     assert.equal(dated.isError, undefined, JSON.stringify(dated).slice(0, 300));
-    await A.waitForFunction(() => location.hash.endsWith("&p=lex&d=2026-11-05"));
+    await A.waitForFunction(() => location.hash.endsWith("&p=lex&d=2026-11-05&n=Kit%20check"));
     assert.equal(await A.evaluate(() => localStorage.getItem("prompter-last-saved")), "2026-11-05");
-    assert.equal((await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", saved: "last Tuesday" })).isError, true, "a made-up date is refused");
-    await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex" });
-    await A.waitForFunction(() => location.hash.endsWith("&p=lex"));
+    assert.equal((await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check", saved: "last Tuesday" })).isError, true, "a made-up date is refused");
+    await agentCall(token, "show_script", { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check" });
+    await A.waitForFunction(() => location.hash.endsWith("&p=lex&n=Kit%20check"));
     assert.equal(await A.evaluate(() => localStorage.getItem("prompter-last-saved")), "", "a script shown without a date forgets the old one");
     ok("an agent with the copied token: initialize turns the item into Disconnect MCP (no agent row, no status updates) with a green dot on Open, its name (claude-code → Claude) in Open's label and tooltip; show_script opens the example script with the lex preset in this tab (a #s= address, remembered as the last script); get_open_script reads it back");
 
@@ -3105,9 +3105,10 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual([await noteOf(), await noAlert()], ["cut3.localhost may have cut the main screen off.", true], "a slow site: the same note, no alert");
   // Reconnecting while the page that cut it off is still the one at the reading line does not send it
   // again (it would cut the new window off too), also when pressed twice: the new window waits for the
-  // next page, and no link is marked as showing. Opened twice: the main screen's button closes it, then opens it again.
+  // next page, and no link is marked as showing. Opened twice: closed by hand (its popover has no Close,
+  // TOOLS-552), then opened again.
   let fourthWin = await reconnect();
-  await Promise.all([fourthWin.waitForEvent("close"), viaPop(CW, ".screen")]);
+  await fourthWin.close();
   fourthWin = await reconnect();
   await CW.waitForTimeout(1200);
   assert.deepEqual([fourthWin.url(), (await screenOf(CW))[0], cutCtx.pages().length, await noteOf()], ["about:blank", "true", 6, ""], "the new window waits with its message, after a second Reconnect too");
@@ -3348,8 +3349,11 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n${introLines}\n\n### **1 · NEXT · 01:00**\n\n- After: ${site}/after\n\nThe next page.\n`, "lex", base));
   await PW.locator(".section").first().waitFor();
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; }); // a new link in the same tab keeps the page
-  // The main screen is still open: its button closes it, then opens it for this script.
-  await Promise.all([prepWin.waitForEvent("close"), viaPop(PW, ".screen")]);
+  // The main screen is still open: closed by hand (its popover has no Close, TOOLS-552) well after the last
+  // page went to it (sooner reads as a site that cut it off), then opened for this script.
+  await PW.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 31000; });
+  await prepWin.close();
+  await PW.waitForFunction(() => document.querySelector(".cut-text").textContent === "The main screen was closed or cut off.");
   const [endWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await ended(1);
   assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."]);
@@ -3359,7 +3363,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // A script that opens no page: Connect only.
   await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
   await PW.locator(".section").first().waitFor();
-  await Promise.all([endWin.waitForEvent("close"), viaPop(PW, ".screen")]);
+  await endWin.close(); // by hand: the popover has no Close (TOOLS-552)
   await PW.evaluate(() => { window.__said.length = 0; });
   const [wordsWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await PW.waitForTimeout(600);
@@ -3369,7 +3373,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // its site is remembered so the next run leaves it for its own window.
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\n\n### **1 · MORE RULES · 01:00**\n\n- More rules: ${cut2}/cuts\n\nAnother site that cuts.\n`, "lex", base));
   await PW.locator(".section").first().waitFor();
-  await Promise.all([wordsWin.waitForEvent("close"), viaPop(PW, ".screen")]);
+  await wordsWin.close();
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; });
   const before = wins.length;
   await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
@@ -3422,7 +3426,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const [placedWin] = await Promise.all([placeCtx.waitForEvent("page"), viaPop(PL, ".screen")]);
   await placedWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent === "Main screen. Pages will open here.");
   assert.deepEqual(await PL.evaluate(() => window.__features), ["popup=yes,width=1400,height=900"], "the first one opens plain and asks for the permission");
-  await PL.waitForFunction(() => document.querySelector("#screen-s").textContent === "Open on Display 2", null, { timeout: 3000 });
+  await PL.waitForFunction(() => document.querySelector("#screen-toggle").textContent === "Open on Display 2", null, { timeout: 3000 });
   const fullLine = (win) => win.evaluate(() => {
     const line = document.querySelector("[data-full]");
     return line && { text: line.textContent, shown: !line.hidden && line.offsetHeight > 0, size: parseFloat(getComputedStyle(line).fontSize) };
@@ -3468,7 +3472,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await LN.goto(await makeLink("### **WORDS · 00:00**\n\nJust words here.\n", "lex", base));
   await LN.locator(".section").first().waitFor();
   const [longWin] = await Promise.all([longCtx.waitForEvent("page"), viaPop(LN, ".screen")]);
-  await LN.waitForFunction(() => document.querySelector("#screen-s").textContent.startsWith("Open on DELL"), null, { timeout: 3000 });
+  await LN.waitForFunction(() => document.querySelector("#screen-toggle").textContent.startsWith("Open on DELL"), null, { timeout: 3000 });
   await longWin.close();
   await LN.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   // At a desktop width the button sits beside the words; in a narrow window it may go under them.
@@ -4076,10 +4080,12 @@ export async function run({ browser, base, mode, dist, out }) {
   const mobileDock = await m.locator(".dock").boundingBox();
   assert.ok(mobileDock.x >= 0 && mobileDock.x + mobileDock.width <= 390, `control bar ${Math.round(mobileDock.width)}px fits`);
   assert.ok(Math.abs(mobileDock.x + mobileDock.width / 2 - 195) < 2, "control bar centred");
-  const tops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  // A phone has room for eight 44px buttons: CamFrame (a program on a computer) stays in the files popover there (TOOLS-552).
+  assert.equal(await m.locator("#camframe-btn").isVisible(), false, "no CamFrame button in a phone's bar");
+  const tops = await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => Math.round(el.getBoundingClientRect().top)));
   assert.equal(tops.length, 8, "eight buttons: Open, previous, play, next, clock, Look, Main screen, Follow my voice");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
-  assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
+  assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
   await (await dock(m, ".open-btn")).click();
   await popAbove(m, "#open-menu", ".open-btn", "mobile Open");
