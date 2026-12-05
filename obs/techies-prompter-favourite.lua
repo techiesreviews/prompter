@@ -9,9 +9,10 @@
 -- OBS records but does not say which file, it waits for Stop. It never replaces a file that is
 -- already there, and it touches nothing outside the scene folders the Prompter names.
 --
--- It also keeps best-takes.md in the project's folder: the Prompter sends the file's text (key
--- "BestTakes": the project, "|", the text in %XX form) and this script writes it when it changes,
--- only into a project folder the favourites name and that is already there. On every look it writes
+-- It also keeps best-takes.md in each project's folder: the Prompter sends the files' texts (key
+-- "BestTakes": one entry per project, split by spaces, each the project, "|", the text in %XX form)
+-- and this script writes a project's file when its text changes, only into a project folder the
+-- favourites name and that is already there. On every look it writes
 -- the time into key "AddOn", so the Prompter knows the add-on runs.
 
 obs = obslua
@@ -29,7 +30,7 @@ local settled = false -- every move of the current favourites is done
 local value = nil -- the favourites as last read
 local dir = nil -- the record folder, without a slash at the end
 local looks = 0
-local best_done = nil -- the BestTakes value last handled (written, or refused for good)
+local best_done = {} -- project -> the best-takes.md text (in %XX form) last written there
 
 local function warn_once(text)
   if logged[text] then return end
@@ -179,32 +180,31 @@ local function tidy(fav)
   return done
 end
 
--- best-takes.md from the Prompter's text, when it changed. Only into a project folder the
--- favourites name and that is there; a folder not there is tried again on the next look.
+-- best-takes.md from the Prompter's text, for each project whose text changed. Only into a project
+-- folder the favourites name and that is there; a project not named yet, or a folder not there, is
+-- tried again on the next look.
 local function write_best()
   local now = obs.config_get_string(obs.obs_frontend_get_profile_config(), CATEGORY, BEST)
-  if not now or now == best_done or not dir then return end
-  local project, coded = now:match("^([%l%d%-]+)|(.+)$")
-  local named = false
-  for _, fav in ipairs(parse(value)) do
-    if project and fav.folder:match("^[^/]+") == project then named = true end
-  end
-  if not named then
-    best_done = now
-    return
-  end
-  local folder = dir .. "/" .. project
-  local d = obs.os_opendir(folder)
-  if not d then
-    warn_once("Techies Prompter: did not write " .. BEST_FILE .. ": " .. folder .. " is not there")
-    return
-  end
-  obs.os_closedir(d)
-  local text = coded:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
-  if obs.os_quick_write_utf8_file(folder .. "/" .. BEST_FILE, text, #text, false) then
-    best_done = now
-  else
-    warn_once("Techies Prompter: could not write " .. folder .. "/" .. BEST_FILE .. " yet; trying again")
+  if not now or not dir then return end
+  local named = {}
+  for _, fav in ipairs(parse(value)) do named[fav.folder:match("^[^/]+")] = true end
+  for entry in now:gmatch("%S+") do
+    local project, coded = entry:match("^([%l%d%-]+)|(.+)$")
+    if project and named[project] and best_done[project] ~= coded then
+      local folder = dir .. "/" .. project
+      local d = obs.os_opendir(folder)
+      if not d then
+        warn_once("Techies Prompter: did not write " .. BEST_FILE .. ": " .. folder .. " is not there")
+      else
+        obs.os_closedir(d)
+        local text = coded:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+        if obs.os_quick_write_utf8_file(folder .. "/" .. BEST_FILE, text, #text, false) then
+          best_done[project] = coded
+        else
+          warn_once("Techies Prompter: could not write " .. folder .. "/" .. BEST_FILE .. " yet; trying again")
+        end
+      end
+    end
   end
 end
 

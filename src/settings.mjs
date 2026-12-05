@@ -48,9 +48,11 @@ export const STORED = {
 
 /**
  * Keys no setting may use again: the old Line spacing (Normal, Roomy, Spacious), which Line height,
- * Paragraph spacing and Layout replaced with Lex's new defaults for everyone (TOOLS-486).
+ * Paragraph spacing and Layout replaced with Lex's new defaults for everyone (TOOLS-486); and the
+ * recordings folder the browser was allowed into for the 0- mark, unused since the OBS add-on marks the
+ * favourite take (TOOLS-500).
  */
-export const RETIRED = ["prompter-spacing"];
+export const RETIRED = ["prompter-spacing", "prompter-folders"];
 
 /** A number from what was stored or asked for; nothing (null, "") is no number, not 0. */
 const toNumber = (raw) => (raw === null || raw === undefined || raw === "" ? NaN : Number(raw));

@@ -8,7 +8,7 @@ What was built:
 
 - The add-on: [obs/techies-prompter-favourite.lua](../../obs/techies-prompter-favourite.lua).
 - The Prompter-side call: `markFavourite(name)` on the OBS link, and `favouritesValue`, in [src/obs.mjs](../../src/obs.mjs). Since the TOOLS-500 build, the star button calls it.
-- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 32 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
+- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 33 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
 
 ## Question 1: how does the Prompter tell the add-on which take is the favourite?
 
@@ -98,7 +98,7 @@ The star button now tells the add-on (TOOLS-500 build). The full try:
 
 Answered by the TOOLS-500 build:
 
-- **The Files popover.** Allow folder and Pick folder are gone (ADR 0011). The add-on writes the time into `TechiesPrompter/AddOn` on every look; the Prompter reads it over the link and shows "Add the OBS add-on to get the 0- mark" with its link only when the time is missing or more than two minutes off.
+- **The Files popover.** Allow folder and Pick folder are gone (ADR 0011). The add-on writes the time into `TechiesPrompter/AddOn` on every look; the Prompter reads it over the link and shows "Add the OBS add-on to get the 0- mark" with its link only when the time is missing or does not move between two reads three seconds apart.
 - **The Plain / 0- choice.** With Plain the Prompter sends nothing, and a line next to the choice says marks already given stay.
 - **Starring while OBS is closed or out of reach.** The Prompter keeps the favourites it could not send and sends them once the link is back.
-- **best-takes.md.** The add-on writes it from the text the Prompter sends (`TechiesPrompter/BestTakes`), only into a project folder its favourites name and that is already there. The browser no longer writes it.
+- **best-takes.md.** The add-on writes it from the text the Prompter sends (`TechiesPrompter/BestTakes`: one entry per project, at most five, so two scripts open one after the other each keep their file), only into a project folder its favourites name and that is already there. The browser no longer writes it.

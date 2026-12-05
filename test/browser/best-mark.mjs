@@ -27,7 +27,7 @@ const ADDON = "https://github.com/techiesreviews/prompter/blob/dev/obs/techies-p
 const FAVOURITES = "TechiesPrompter/Favourites";
 const BEST = "TechiesPrompter/BestTakes";
 const fav = (take) => `melapress-black-friday/02-second-part/scene-02-second-part-take-0${take}`;
-const running = () => String(Math.floor(Date.now() / 1000));
+const ADD_ON = "TechiesPrompter/AddOn";
 
 export async function run({ browser, base, out }) {
   const checks = [];
@@ -102,13 +102,14 @@ export async function run({ browser, base, out }) {
     await page.mouse.move(683, 300);
   };
   const favouriteIs = (obs, want, what, timeout = 4000) => obsUntil(() => obs.profile[FAVOURITES] === want, `${what}: ${obs.profile[FAVOURITES]}`, timeout);
-  const bestText = (obs) => {
-    const value = obs.profile[BEST] || "";
-    const cut = value.indexOf("|");
-    return { project: value.slice(0, cut), text: decodeURIComponent(value.slice(cut + 1)) };
+  // BestTakes holds one entry per project, split by spaces: the project, "|", the text in %XX form.
+  const bestText = (obs, project = "melapress-black-friday") => {
+    const entry = (obs.profile[BEST] || "").split(" ").find((e) => e.startsWith(`${project}|`)) || "";
+    return { project: entry ? project : "", text: decodeURIComponent(entry.slice(project.length + 1)) };
   };
 
   let obs = await startObsStandin({ port: 4455 });
+  let addOnLooks = null; // the add-on running: it writes a new time on each look, also into OBS once it is back
   const ctx = await browser.newContext(DESKTOP);
   await ctx.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const page = await ctx.newPage();
@@ -157,7 +158,9 @@ export async function run({ browser, base, out }) {
     await page.waitForTimeout(500);
     assert.equal(obs.profile[FAVOURITES], undefined, "no take yet: nothing sent");
     // The add-on running (it writes the time into the profile on each look): the line goes on the next open.
-    obs.profile["TechiesPrompter/AddOn"] = running();
+    let look = 1;
+    obs.profile[ADD_ON] = String(look++); // it has already looked once before the popover opens
+    addOnLooks = setInterval(() => { obs.profile[ADD_ON] = String(look++); }, 500);
     await closeFiles(page);
     await settings(page);
     await until(page, () => document.querySelector(".obs-mark-addon").hidden);
@@ -213,7 +216,6 @@ export async function run({ browser, base, out }) {
     ok("a star made while OBS is closed is kept and sent as soon as OBS is back");
 
     // Plain: nothing goes to OBS, and the marks already given stay.
-    obs.profile["TechiesPrompter/AddOn"] = running();
     await settings(page);
     await page.locator('.obs-mark label:has(input[value="off"])').click();
     assert.equal((await row(page)).on, false);
@@ -224,6 +226,7 @@ export async function run({ browser, base, out }) {
     assert.equal(obs.profile[FAVOURITES], fav(1), "Plain sends nothing");
     ok("Plain sends nothing to OBS");
   } finally {
+    clearInterval(addOnLooks);
     await ctx.close();
     await obs.stop();
   }

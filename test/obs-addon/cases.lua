@@ -320,6 +320,31 @@ case("the star moved: best-takes.md is written again with the new text", functio
   check(fake.writes == 2, "two writes, got " .. fake.writes)
 end)
 
+case("best-takes.md sent before the favourites name its project is written once they do", function()
+  start({ [F .. T3 .. ".mkv"] = 200 }, with(NO_REMUX, { ["TechiesPrompter/BestTakes"] = best("proj", MD) }))
+  fake.tick()
+  check(fake.writes == 0, "no favourite names the project yet: nothing written")
+  fake.profile["TechiesPrompter/Favourites"] = FAV3
+  fake.tick()
+  check(fake.written[MD_PATH] == MD, "written once a favourite names it, got " .. tostring(fake.written[MD_PATH]))
+end)
+
+case("two projects' best-takes.md in one value: each written in its own folder", function()
+  local OTHER_MD = "# Other: best takes\n"
+  local OTHER_PATH = "D:/Stream/other/best-takes.md"
+  start({ [F .. T3 .. ".mkv"] = 200, ["D:/Stream/other/01-hi/scene-01-hi-take-01.mkv"] = 100 },
+    with(NO_REMUX, {
+      ["TechiesPrompter/Favourites"] = "other/01-hi/scene-01-hi-take-01|" .. FAV3,
+      ["TechiesPrompter/BestTakes"] = best("other", OTHER_MD) .. " " .. best("proj", MD),
+    }))
+  fake.tick()
+  check(fake.written[MD_PATH] == MD, "proj's text, got " .. tostring(fake.written[MD_PATH]))
+  check(fake.written[OTHER_PATH] == OTHER_MD, "other's text, got " .. tostring(fake.written[OTHER_PATH]))
+  fake.profile["TechiesPrompter/BestTakes"] = best("proj", MD .. "more\n") .. " " .. best("other", OTHER_MD)
+  fake.tick()
+  check(fake.writes == 3, "only the project whose text changed is written again, got " .. fake.writes)
+end)
+
 case("best-takes.md only in a project folder the favourites name and that is there", function()
   local files = { [F .. T3 .. ".mkv"] = 200, ["D:/Stream/other/01-hi/scene-01-hi-take-01.mkv"] = 100 }
   for _, bad in ipairs({

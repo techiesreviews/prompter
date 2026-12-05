@@ -16,8 +16,9 @@ export const OBS_MISSES = 3;
 /**
  * The waits: before trying again after the first and second miss, between tries once not found, and for
  * an answer. `newer`: a recording OBS began more than this long after a stop was asked is another one.
+ * `addOn`: between the two reads of the add-on's time (it writes every two seconds).
  */
-export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300 };
+export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300, addOn: 3000 };
 /** The take memory keeps this many scripts. */
 export const TAKES_KEPT = 20;
 /** The take numbers kept per scene and script (the newest). */
@@ -126,12 +127,13 @@ export const FAVOURITES_KEPT = 20;
 /**
  * The favourites setting after `name` is starred: newest first, one take per scene folder, joined by "|".
  * `name` is a take name ("proj/02-intro/scene-02-intro-take-03"), or a scene folder with a slash at the end
- * ("proj/02-intro/") when that scene has no favourite any more.
+ * ("proj/02-intro/") when that scene has no favourite any more. `kept`: how many scenes stay, so a send of
+ * more than FAVOURITES_KEPT owed stars at once keeps them all.
  */
-export function favouritesValue(old, name) {
+export function favouritesValue(old, name, kept = FAVOURITES_KEPT) {
   const folder = (n) => n.slice(0, n.lastIndexOf("/") + 1);
   const rest = String(old ?? "").split("|").filter((n) => n && folder(n) !== folder(name));
-  return [name, ...rest].slice(0, FAVOURITES_KEPT).join("|");
+  return [name, ...rest].slice(0, kept).join("|");
 }
 
 /** A folder's name as words, first letter big: "Melapress black friday" for `melapress-black-friday`. */
@@ -162,21 +164,30 @@ export function bestTakesMd({ folder, updated, scenes }) {
  */
 export const BEST_TAKES = { parameterCategory: "TechiesPrompter", parameterName: "BestTakes" };
 
-/** The BestTakes setting: the project's folder, "|", then the text in %XX form, so it stays one line. */
-export function bestTakesValue(project, text) {
-  return `${project}|${encodeURIComponent(text)}`;
+/** How many projects' best-takes.md texts the BestTakes setting holds at once. */
+export const BEST_TAKES_KEPT = 5;
+
+/**
+ * The BestTakes setting after `project`'s best-takes.md text changes: one entry per project, newest first,
+ * at most BEST_TAKES_KEPT, split by spaces. An entry is the project's folder, "|", then the text in %XX
+ * form, so the whole setting stays one line with no spaces inside an entry.
+ */
+export function bestTakesValue(old, project, text) {
+  const rest = String(old ?? "").split(/\s+/).filter((e) => e && !e.startsWith(`${project}|`));
+  return [`${project}|${encodeURIComponent(text)}`, ...rest].slice(0, BEST_TAKES_KEPT).join(" ");
 }
 
 /** Where the add-on writes the time (seconds since 1970) on each of its looks, so the Prompter knows it runs. */
 export const ADD_ON = { parameterCategory: "TechiesPrompter", parameterName: "AddOn" };
 
 /**
- * Whether the add-on runs, from the time it last wrote (`value`) and this computer's clock (`nowMs`): the
- * time is at most two minutes off, either way, so a few missed looks or clocks a little apart still count.
+ * Whether the add-on runs, from two reads of what it writes a few seconds apart: both are times and the
+ * second is not the first, so the add-on still looks. No clock is compared, so computers whose clocks
+ * disagree still count.
  */
-export function addOnRunning(value, nowMs) {
-  if (typeof value !== "string" || !/^\d+$/.test(value)) return false;
-  return Math.abs(Number(value) - nowMs / 1000) <= 120;
+export function addOnRunning(first, second) {
+  const time = (v) => typeof v === "string" && /^\d+$/.test(v);
+  return time(first) && time(second) && first !== second;
 }
 
 /** Where a project's takes save, written as OBS writes its folder: "D:\\Stream\\my-video\\". */
@@ -1162,9 +1173,18 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     } catch { return null; }
   }
 
-  /** Whether the favourite-take add-on runs in OBS (see addOnRunning); null while OBS is out of reach or will not say. */
+  /**
+   * Whether the favourite-take add-on runs in OBS (see addOnRunning): reads its time, and when there is one,
+   * reads again `delays.addOn` later. Null while OBS is out of reach or will not say.
+   */
   async function addOn() {
-    try { return addOnRunning((await request("GetProfileParameter", ADD_ON))?.parameterValue, Date.now()); } catch { return null; }
+    const read = async () => (await request("GetProfileParameter", ADD_ON))?.parameterValue;
+    try {
+      const first = await read();
+      if (typeof first !== "string" || !/^\d+$/.test(first)) return false; // the add-on never wrote a time
+      await new Promise((done) => later(done, delays.addOn));
+      return addOnRunning(first, await read());
+    } catch { return null; }
   }
 
   /**
@@ -1176,7 +1196,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
-  let owedBest = null; // best-takes.md's setting value not yet in OBS
+  const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
   const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
   function sendOwed() {
     const run = marking.then(async () => {
@@ -1184,27 +1204,30 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         const names = [...owed];
         if (names.length) {
           let value = (await request("GetProfileParameter", FAVOURITES))?.parameterValue;
-          for (const n of [...names].reverse()) value = favouritesValue(value, n);
+          const kept = Math.max(FAVOURITES_KEPT, names.length);
+          for (const n of [...names].reverse()) value = favouritesValue(value, n, kept);
           await request("SetProfileParameter", { ...FAVOURITES, parameterValue: value });
           owed = owed.filter((n) => !names.includes(n));
         }
-        const best = owedBest;
-        if (best !== null) {
-          await request("SetProfileParameter", { ...BEST_TAKES, parameterValue: best });
-          if (owedBest === best) owedBest = null;
+        const best = [...owedBest];
+        if (best.length) {
+          let value = (await request("GetProfileParameter", BEST_TAKES))?.parameterValue;
+          for (const [project, text] of best) value = bestTakesValue(value, project, text);
+          await request("SetProfileParameter", { ...BEST_TAKES, parameterValue: value });
+          for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
         }
       } catch { /* kept: sent again with the next star or when the link is back */ }
-      return !owed.length && owedBest === null;
+      return !owed.length && !owedBest.size;
     });
     marking = run;
     return run;
   }
   function markFavourite(names, best) {
     for (const name of [names].flat().reverse()) owed = [name, ...owed.filter((n) => folderOf(n) !== folderOf(name))];
-    if (best) owedBest = bestTakesValue(best.project, best.text);
+    if (best) { owedBest.delete(best.project); owedBest.set(best.project, best.text); }
     return sendOwed();
   }
-  sendWhenBack = () => { if (owed.length || owedBest !== null) sendOwed(); };
+  sendWhenBack = () => { if (owed.length || owedBest.size) sendOwed(); };
 
   return Object.assign(link, { turn, retry, start, stop, whenStopped, recordDir, markFavourite, addOn });
 }
