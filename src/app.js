@@ -2230,6 +2230,8 @@ function drawScreen() {
     : fails.length ? `${n(fails.length)} did not open` : "Connected";
   $("#screen-row").className = "row" + (on ? (fails.length && !running ? " warn" : " ok") : opening ? " busy" : "");
   $("#screen-s").textContent = on ? says : opening ? "Opening…" : connectBtn.dataset.on === "cut" ? "Closed or cut off" : "Not open";
+  // Open pressed from the keyboard hides itself: the keys move to the status words, not to the page body.
+  if (on && document.activeElement === connectBtn) $("#screen-s").focus();
   connectBtn.hidden = on;
   connectBtn.textContent = where;
   connectBtn.dataset.helper = helper.linked ? "yes" : "no"; // which way the main screen opens
@@ -2843,8 +2845,8 @@ function clearFailed() {
 // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
 const notDuringTake = () => setStatus(obs.state === "on" ? "Pages not opened while recording." : "Pages not opened: OBS may still be recording.");
 // The popover's Retry: the pages that failed open again, on the main screen that is open now. The list of
-// failures hides while they open, so the keys move to the main screen's status words first (the main
-// button would close the main screen at a second Enter). A page whose window cut itself off is not tried
+// failures hides while they open, so the keys move to the main screen's status words first (otherwise
+// they would drop to the page body). A page whose window cut itself off is not tried
 // again: it opens in a window of its own at its line, and the status line says so.
 function retryPages() {
   if (prepRun || !connected()) return;
