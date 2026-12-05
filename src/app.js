@@ -1707,7 +1707,7 @@ async function starFile(i, take) {
   drawRecord();
   drawFiles();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
-  await sendFavourites(scene.base);
+  if (await sendFavourites(scene.base) !== true) return; // the moved files flash only once OBS has the star
   clearTimeout(flashTimer);
   flashed = new Set([...keys, `md:${i}`]);
   drawFiles();
@@ -1865,10 +1865,11 @@ function sendFavourites(firstBase) {
     if (scene.base === firstBase) names.unshift(name); else names.push(name); // the scene just starred goes first
   }
   if (!names.length) return Promise.resolve();
-  return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project), whenText(Date.now())) });
+  const when = book.videos[videoHere()]?.at; // the last star's time, as the files popover shows it
+  return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project, book), when ? whenText(when) : "") });
 }
 
-// Whether the OBS add-on runs (its TechiesPrompter/AddOn time is recent): true, false, or null when not known
+// Whether the OBS add-on runs (its TechiesPrompter/AddOn time moves between two reads): true, false, or null when not known
 // (the link not on). Asked each time the link connects and the files popover opens; only the latest ask counts.
 let addOnHere = null;
 let addOnAsk = 0;

@@ -829,6 +829,7 @@
   .obs-mark-note b { color: var(--text); font-weight: 600; }
   .obs-mark-note[hidden] { display: none; }
   .obs-mark-note a { color: var(--text); text-decoration: underline; }
+  @media (pointer: coarse) { .obs-mark-addon a { display: inline-flex; align-items: center; min-block-size: 44px; } } /* 44px targets on phones */
 
   /* The column's width on its two edges (TOOLS-499 v10): very faint while the pointer is over the
      words, clear on hover; drag either one, or the arrow keys on it. app.js places them. */

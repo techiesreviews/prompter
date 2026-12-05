@@ -9,11 +9,11 @@ import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
   folderBest, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd,
-  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, bestTakesValue, ADD_ON, addOnRunning,
+  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
-const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50 };
+const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60 };
 const until = async (what, ms = 3000) => {
   const end = Date.now() + ms;
   while (!what()) {
@@ -2392,6 +2392,7 @@ test("TOOLS-500 spike: the favourites list keeps one name per scene folder, newe
   assert.equal(kept.length, FAVOURITES_KEPT);
   assert.equal(FAVOURITES_KEPT, 20);
   assert.equal(kept[0], a3);
+  assert.equal(favouritesValue(many, a3, 30).split("|").length, 26, "a longer limit when a whole script is sent at once");
 });
 
 test("TOOLS-500 spike: the link tells OBS the favourite take through a profile setting the add-on reads", async (t) => {
@@ -2433,12 +2434,22 @@ test("TOOLS-500: the link sends a whole script's favourites at once, the starred
   assert.equal(await l.markFavourite([b1, a3], { project: "proj", text }), true);
   assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}|${c2}`, "newest first; another project's favourite stays");
   assert.deepEqual(BEST_TAKES, { parameterCategory: "TechiesPrompter", parameterName: "BestTakes" });
-  assert.equal(obs.profile["TechiesPrompter/BestTakes"], bestTakesValue("proj", text));
-  assert.equal(bestTakesValue("proj", text), `proj|${encodeURIComponent(text)}`, "one line in OBS's profile file: the project, then the text");
-  assert.ok(!bestTakesValue("proj", text).includes("\n"));
+  assert.equal(obs.profile["TechiesPrompter/BestTakes"], bestTakesValue(null, "proj", text));
+  assert.equal(bestTakesValue(null, "proj", text), `proj|${encodeURIComponent(text)}`, "one line in OBS's profile file: the project, then the text");
+  assert.ok(!bestTakesValue(null, "proj", text).includes("\n"));
+  assert.equal(bestTakesValue("proj|old other|x", "proj", "new"), "proj|new other|x", "the same project: its old text makes way");
+  assert.equal(bestTakesValue("other|x", "proj", "a b"), "proj|a%20b other|x", "another project's text stays, newest first, apart by a space");
+  let six = null;
+  for (const p of ["p1", "p2", "p3", "p4", "p5", "p6"]) six = bestTakesValue(six, p, p);
+  assert.equal(BEST_TAKES_KEPT, 5);
+  assert.equal(six, "p6|p6 p5|p5 p4|p4 p3|p3 p2|p2", "at most five projects, the oldest dropped");
   obs.answer = (type, data) => (type === "SetProfileParameter" && data?.parameterName === "BestTakes" ? { ok: false, code: 600 } : null);
   assert.equal(await l.markFavourite(a3, { project: "proj", text: "new" }), false, "best-takes.md's text refused: not done");
   obs.answer = null;
+  const many = Array.from({ length: 25 }, (_, i) => `proj/${String(i + 10)}-s/scene-${String(i + 10)}-s-take-01`);
+  assert.equal(await l.markFavourite(many), true);
+  assert.deepEqual(obs.profile["TechiesPrompter/Favourites"].split("|"), many, "a whole script of 25 scenes: none dropped");
+  assert.equal(obs.profile["TechiesPrompter/BestTakes"], bestTakesValue(null, "proj", "new"), "the refused text went with the next star");
   l.turn(false);
 });
 
@@ -2460,9 +2471,11 @@ test("TOOLS-500: a star made while OBS is closed, out of reach or refusing goes 
   l.turn(false);
   assert.equal(await l.markFavourite(a5, { project: "proj", text: "five" }), false);
   assert.equal(await l.markFavourite(b1), false);
+  const c2 = "other/01-hi/scene-01-hi-take-02";
+  assert.equal(await l.markFavourite(c2, { project: "other", text: "hi" }), false);
   l.turn(true);
-  await until(() => obs.profile["TechiesPrompter/Favourites"] === `${b1}|${a5}`);
-  await until(() => obs.profile["TechiesPrompter/BestTakes"] === bestTakesValue("proj", "five"));
+  await until(() => obs.profile["TechiesPrompter/Favourites"] === `${c2}|${b1}|${a5}`);
+  await until(() => obs.profile["TechiesPrompter/BestTakes"] === "other|hi proj|five"); // two projects' texts owed: both sent, newest first
   const sets = obs.requests("SetProfileParameter").length;
   obs.drop();
   await until(() => l.state === "on");
@@ -2478,10 +2491,15 @@ test("TOOLS-500: the link reads whether the favourite-take add-on runs in OBS fr
   await until(() => l.state === "on");
   assert.deepEqual(ADD_ON, { parameterCategory: "TechiesPrompter", parameterName: "AddOn" });
   assert.equal(await l.addOn(), false, "never written: not added");
-  obs.profile["TechiesPrompter/AddOn"] = String(Math.floor(Date.now() / 1000));
-  assert.equal(await l.addOn(), true);
-  obs.profile["TechiesPrompter/AddOn"] = String(Math.floor(Date.now() / 1000) - 600);
-  assert.equal(await l.addOn(), false, "written long ago: the add-on was taken out");
+  obs.profile["TechiesPrompter/AddOn"] = "";
+  assert.equal(await l.addOn(), false, "cleared when taken out of OBS: not added");
+  obs.profile["TechiesPrompter/AddOn"] = "1733400000";
+  assert.equal(await l.addOn(), false, "a time that does not move: the add-on stopped, or OBS kept an old one");
+  let n = 1000; // a clock far from this computer's: still running, since only the change counts
+  const tick = setInterval(() => { obs.profile["TechiesPrompter/AddOn"] = String(++n); }, 10);
+  t.after(() => clearInterval(tick));
+  assert.equal(await l.addOn(), true, "the time moves between two reads: running");
+  clearInterval(tick);
   obs.answer = (type) => (type === "GetProfileParameter" ? { ok: false, code: 600 } : null);
   assert.equal(await l.addOn(), null, "OBS will not say: not known");
   obs.answer = null;
@@ -2489,15 +2507,14 @@ test("TOOLS-500: the link reads whether the favourite-take add-on runs in OBS fr
   assert.equal(await l.addOn(), null, "the link off: not known");
 });
 
-test("TOOLS-500: the add-on counts as running while the time it wrote is at most two minutes off this computer's clock", () => {
-  const now = 1_733_400_000_000;
-  const s = now / 1000;
-  assert.equal(addOnRunning(String(s), now), true);
-  assert.equal(addOnRunning(String(s - 119), now), true, "a few looks missed, or the clocks a little apart");
-  assert.equal(addOnRunning(String(s + 60), now), true, "OBS's computer a little ahead");
-  assert.equal(addOnRunning(String(s - 121), now), false);
-  assert.equal(addOnRunning(String(s + 121), now), false);
-  for (const bad of [null, undefined, "", "soon", "12abc", "-5"]) assert.equal(addOnRunning(bad, now), false, String(bad));
+test("TOOLS-500: the add-on counts as running when the time it writes moved between two reads, whatever either clock says", () => {
+  assert.equal(addOnRunning("100", "102"), true);
+  assert.equal(addOnRunning("100", "98"), true, "OBS's clock set back between the reads");
+  assert.equal(addOnRunning("100", "100"), false, "not moving: not running");
+  for (const bad of [null, undefined, "", "soon", "12abc", "-5"]) {
+    assert.equal(addOnRunning(bad, "100"), false, String(bad));
+    assert.equal(addOnRunning("100", bad), false, String(bad));
+  }
 });
 
 test("TOOLS-500: where a project's takes save, written as OBS writes its folder", () => {

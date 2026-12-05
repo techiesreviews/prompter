@@ -45,7 +45,8 @@ test("each setting keeps the key the live site saves under", () => {
   assert.equal(new Set(all).size, all.length, "no two share a key");
   // The old Line spacing (Normal, Roomy, Spacious) is no longer read: Lex's new defaults apply to everyone
   // (TOOLS-486). Its key stays retired, so a later setting never reads an old word as its own value.
-  assert.deepEqual(RETIRED, ["prompter-spacing"]);
+  // The same for the browser database that kept the picked recordings folder, unused since the add-on (TOOLS-500).
+  assert.deepEqual(RETIRED, ["prompter-spacing", "prompter-folders"]);
   for (const key of RETIRED) assert.ok(!all.includes(key), `${key} is retired`);
 });
 
