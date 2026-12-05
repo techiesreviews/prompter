@@ -53,7 +53,8 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | scene | scene, `folderKey` |
 | take | take; the take book's `takes` |
 | take book | `STORED.takes` |
-| favourite | `star`, `folderBest` |
+| favourite | `star`, `folderBest`; sent to the add-on by `sendFavourites` and `markFavourite` |
 | 0- mark | `BEST_MARK` |
+| OBS add-on | `obs/techies-prompter-favourite.lua`; profile keys `FAVOURITES`, `BEST_TAKES`, `ADD_ON`; the Files popover's line `.obs-mark-addon` |
 | project folder | `videoName`, `recordingName`, `projectOf` |
 | scene rail, Scenes page | `.rec-rail`, `.scenes-page` |

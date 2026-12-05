@@ -7,8 +7,8 @@ Date: 2026-12-05. Decision record: [ADR 0011](../adr/0011-an-obs-add-on-marks-th
 What was built:
 
 - The add-on: [obs/techies-prompter-favourite.lua](../../obs/techies-prompter-favourite.lua).
-- The Prompter-side call: `markFavourite(name)` on the OBS link, and `favouritesValue`, in [src/obs.mjs](../../src/obs.mjs). Nothing in the Prompter's screens calls it yet.
-- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 26 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
+- The Prompter-side call: `markFavourite(name)` on the OBS link, and `favouritesValue`, in [src/obs.mjs](../../src/obs.mjs). Since the TOOLS-500 build, the star button calls it.
+- Tests that need no OBS: [test/obs.test.mjs](../../test/obs.test.mjs) for the Prompter call, and [test/obs-addon.test.mjs](../../test/obs-addon.test.mjs), which runs the add-on under LuaJIT against a stand-in for OBS ([test/obs-addon/fake.lua](../../test/obs-addon/fake.lua), 32 cases in [test/obs-addon/cases.lua](../../test/obs-addon/cases.lua)). The checks on GitHub install LuaJIT for them.
 
 ## Question 1: how does the Prompter tell the add-on which take is the favourite?
 
@@ -83,13 +83,22 @@ A throwaway OBS 32.1.0 was unpacked at user level only (no system install, nothi
 
 ## What Lex must try on LexTop (Windows)
 
-Today, one step: download the add-on from <https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua> (the download button, top right of the file), then in OBS: Tools > Scripts > `+` and pick the downloaded file. It should appear with its description, and "Script Log" should show no red text.
+The star button now tells the add-on (TOOLS-500 build). The full try:
 
-The star does not reach the add-on yet: nothing in the Prompter's screens calls `markFavourite`. The steps for the star and the rename (star a take, see `0-` a few seconds after Stop, star another and see the mark move, nothing changes while recording or paused) come with the slice that wires the star button, which the fleet builds and puts on the preview first.
+1. **Install the add-on.** Download it from <https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua> (the download button, top right of the file). In OBS: Tools > Scripts > `+`, and pick the downloaded file. It should appear with its description, and "Script Log" should show no red text. (The Prompter's Files popover also shows this link and step, but only while OBS says the add-on is not running.)
+2. **Turn the mark on.** In the Prompter on LexTop, turn the OBS link on, open the Files popover from the saves line, and pick "0- in front" under "Best take's files". The extra line about the add-on should not be there.
+3. **Star a take.** Record two takes of one scene. Star the first take with the star button, then press Stop. About 2 to 4 seconds after Stop, that take's files in the recordings folder should start with `0-` (the mkv, and the mp4 too if OBS remuxes).
+4. **Move the star.** Star the second take. The `0-` should leave the first take's files and go on the second take's.
+5. **While recording.** Start a third take and star it while it records (also try pausing). Nothing should be renamed until you press Stop.
+6. **best-takes.md.** Open the project's folder next to the scene folders: best-takes.md should list each scene's starred take. Only the add-on writes it.
+7. **OBS closed.** Close OBS, star another take in the Prompter, then open OBS again. Once the record light says OBS is connected, the `0-` should move to that take.
+8. **Plain name.** Pick "Plain name". The line under it says marks already given stay. Starring now renames nothing.
 
 ## Open questions for later
 
-- **The Files popover.** Allow folder and Pick folder go (ADR 0011). Should the Prompter know the add-on is installed? The add-on could write a profile setting back (for example `TechiesPrompter/AddOn = 1`) that the Prompter reads, so it can say "Add the OBS add-on to get the 0- mark" only when it is missing.
-- **The Plain / 0- choice.** When "Best take's files" is Plain, should the Prompter send nothing (the add-on then never renames), or should the add-on have its own switch? Sending nothing is simplest; but then switching to Plain does not take existing marks off.
-- **Starring while OBS is closed or out of reach.** `markFavourite` returns false. The Prompter should resend the favourites when the link comes back, or the star and the `0-` disagree until the next star.
-- **Later work:** best-takes.md (ADR 0011 says the add-on keeps it; not part of this spike), and wiring the star button to `markFavourite`.
+Answered by the TOOLS-500 build:
+
+- **The Files popover.** Allow folder and Pick folder are gone (ADR 0011). The add-on writes the time into `TechiesPrompter/AddOn` on every look; the Prompter reads it over the link and shows "Add the OBS add-on to get the 0- mark" with its link only when the time is missing or more than two minutes off.
+- **The Plain / 0- choice.** With Plain the Prompter sends nothing, and a line next to the choice says marks already given stay.
+- **Starring while OBS is closed or out of reach.** The Prompter keeps the favourites it could not send and sends them once the link is back.
+- **best-takes.md.** The add-on writes it from the text the Prompter sends (`TechiesPrompter/BestTakes`), only into a project folder its favourites name and that is already there. The browser no longer writes it.

@@ -29,6 +29,14 @@ Each entry:
 - Spec: `test/browser/page.mjs`
 - Steps: none yet (no kit shots command)
 
+### F-rec-02 Star a take: the OBS add-on puts 0- on its files
+- Try: Add the OBS add-on once (OBS > Tools > Scripts > +, the file `obs/techies-prompter-favourite.lua`). Turn the OBS link on, open the Files popover from the saves line and pick "0- in front" under "Best take's files". Record two takes of a scene and star one with the star button (or in the Files popover); press Stop. Then star the other take. Close OBS, star the first take again, and open OBS.
+- Good: A few seconds after Stop, the starred take's files in the recordings folder start with `0-`; starring another take moves the `0-` to it. best-takes.md in the project's folder lists each scene's starred take. A star given while OBS was closed reaches it once the link is back. Under the choice, one line says where takes save, and one says "Plain leaves any 0- already given in place." Only while OBS says the add-on is not running, one more line links to the add-on file with the install step. No Allow folder or Pick folder button, nothing pops up, and the star looks as before. With "Plain name", nothing is sent and no file is renamed.
+- Files: `src/app.js`, `src/obs.mjs`, `src/page.html`, `src/settings.mjs`, `obs/techies-prompter-favourite.lua`
+- Phone: yes
+- Spec: `test/browser/best-mark.mjs`
+- Steps: none yet (no kit shots command)
+
 ## Control bar
 
 ### F-bar-01 Tips and popovers next to their button
