@@ -2733,7 +2733,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.match(await L.locator(".status").textContent(), /The main screen was closed\./);
   assert.equal(await L.locator(".cut-note").isHidden(), true, "no cut-off note");
   await L.evaluate(() => document.querySelector("#screen-pop").hidePopover());
-  await L.waitForTimeout(3000);
+  await L.waitForTimeout(3000); // proves no cut-off note comes: there is no change to wait for, so past the window watch
   assert.equal(await L.locator(".cut-note").isHidden(), true, "still no cut-off note once the watch would have run");
   await scrollToSection(L, 1);
   await L.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
@@ -3450,7 +3450,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(runWins().length, 4, "the main screen and the 3 page windows are open before Close");
   await openPop(PW, "#screen-pop");
   await PW.locator("#screen-close").click();
-  for (let i = 0; i < 40 && runWins().length; i++) await PW.waitForTimeout(50);
+  for (let i = 0; i < 40 && runWins().length; i++) await PW.waitForTimeout(50); // polls the test's own window list, which no page shows
   assert.equal(runWins().length, 0, "Close while pages open: the main screen and every page window close");
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "off");
   assert.match(await PW.locator(".status").textContent(), /The main screen was closed\.$/);
