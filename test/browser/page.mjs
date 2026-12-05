@@ -4674,7 +4674,21 @@ export async function run({ browser, base, mode, dist, out }) {
   await shot(C, "camframe-lost-desktop");
   await C.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
   await C.keyboard.press("Escape");
-  await (await dock(C, "#camframe-btn")).click();
+  const camLostBar = await dock(C, "#camframe-btn");
+  await camLostBar.hover();
+  await C.waitForTimeout(600);
+  const tipBox = await C.locator("#camframe-btn").evaluate((el) => {
+    const tip = getComputedStyle(el, "::after");
+    const r = el.getBoundingClientRect();
+    const half = parseFloat(tip.width) / 2;
+    return { shown: tip.opacity, left: r.left + r.width / 2 - half, right: r.left + r.width / 2 + half, room: innerWidth };
+  });
+  assert.equal(tipBox.shown, "1", "the download tip shows on hover");
+  assert.ok(tipBox.left >= 0 && tipBox.right <= tipBox.room, `the one-line tip stays inside the window (${JSON.stringify(tipBox)})`);
+  const camDock = await C.locator(".dock").boundingBox();
+  await C.screenshot({ path: join(out, "camframe-download-tip-desktop.png"), clip: { x: Math.max(0, camDock.x - 160), y: camDock.y - 60, width: camDock.width + 320, height: camDock.height + 70 } });
+  screenshots.push(join(out, "camframe-download-tip-desktop.png"));
+  await camLostBar.click();
   const opened = await C.evaluate(() => window.__opened);
   assert.equal(opened.length, 1, "one click opens one download");
   assert.match(opened[0][0], /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
