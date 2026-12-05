@@ -2449,6 +2449,27 @@ test("TOOLS-500: a star given while the one before it is being sent: both say OB
   assert.equal(obs.profile["TechiesPrompter/Favourites"], `${b1}|${a3}`);
 });
 
+test("TOOLS-500: a star OBS refused says so, also when a newer star in the same scene came in while it was sent", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  const a3 = "proj/02-intro/scene-02-intro-take-03";
+  const a4 = "proj/02-intro/scene-02-intro-take-04";
+  let held = false;
+  let refused = false;
+  obs.answer = (type) => {
+    if (type === "GetProfileParameter" && !held) return (held = true), { delay: 200 };
+    if (type === "SetProfileParameter" && !refused) return (refused = true), { ok: false, code: 600 };
+    return null;
+  };
+  const first = l.markFavourite(a3);
+  await until(() => held);
+  const second = l.markFavourite(a4); // the same scene: takes the first one's place in what is owed
+  assert.deepEqual(await Promise.all([first, second]), [false, true], "the first star's files never moved, so they do not flash");
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], a4);
+});
+
 test("TOOLS-500: the link sends a whole script's favourites at once, the starred one first, and best-takes.md's text with them", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
