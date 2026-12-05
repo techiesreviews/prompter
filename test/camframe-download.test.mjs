@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./runtime.mjs";
-import { CAMFRAME_DOWNLOAD_PATH, CAMFRAME_DOWNLOAD_TIP, CAMFRAME_LATEST_API, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl, camframeDownloadTarget, pickCamframeAsset } from "../src/camframe-download.mjs";
+import { CAMFRAME_DOWNLOAD_PATH, CAMFRAME_DOWNLOAD_TIP, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl } from "../src/camframe-download.mjs";
+import { CAMFRAME_LATEST_API, camframeDownloadTarget, pickCamframeAsset } from "../src/camframe-latest.mjs";
 
 const { default: worker } = await import("../src/worker.mjs");
 

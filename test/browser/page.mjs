@@ -1381,25 +1381,36 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfCtx.close();
   ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
 
-  // TOOLS-555: on a Mac with an Apple chip (Chrome says the chip), the not-found click asks the site for that Mac's file.
-  const macCtx = await browser.newContext(DESKTOP);
-  await macCtx.addInitScript(NO_SPEECH);
-  await macCtx.addInitScript(() => {
-    localStorage.setItem("prompter-camframe", "on");
-    Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ platform: "macOS", getHighEntropyValues: async () => ({ architecture: "arm" }) }), configurable: true });
-  });
-  const mac = await macCtx.newPage();
-  cfWatch(mac, "CamFrame download on a Mac");
-  await mac.goto(`${base}/#demo`);
-  await mac.locator(".section").first().waitFor();
-  await mac.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
-  await mac.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
-  await (await dock(mac, "#camframe-btn")).click();
-  const macOpened = await mac.evaluate(() => window.__opened.map((a) => a[0]));
-  const macLive = await mac.evaluate(() => /^https?:$/.test(location.protocol));
-  assert.deepEqual(macOpened, [macLive ? "/api/camframe-download?for=mac-arm64" : "https://github.com/techiesreviews/camframe/releases/latest"], "an Apple-chip Mac gets its own file from the site (the release page off the site)");
-  await macCtx.close();
-  ok("CamFrame download: an Apple-chip Mac's click asks the site for the arm64 disk image");
+  // TOOLS-555: the not-found click asks the site for this computer's file, or opens the release page when the
+  // computer cannot be told. An Apple-chip Mac in Chrome says its chip; a Mac in Safari or Firefox has no
+  // userAgentData and only says "MacIntel" (Intel and Apple chips alike), so it gets the release page.
+  const RELEASES = "https://github.com/techiesreviews/camframe/releases/latest";
+  const computers = [
+    { name: "an Apple-chip Mac", ua: { platform: "macOS", arch: "arm" }, file: "mac-arm64" },
+    { name: "a Mac that does not say its chip", ua: null, platform: "MacIntel", file: null },
+    { name: "a Windows computer", ua: { platform: "Windows", arch: "x86" }, file: "windows" },
+  ];
+  for (const pc of computers) {
+    const pcCtx = await browser.newContext(DESKTOP);
+    await pcCtx.addInitScript(NO_SPEECH);
+    await pcCtx.addInitScript(({ ua, platform }) => {
+      localStorage.setItem("prompter-camframe", "on");
+      Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => (ua ? { platform: ua.platform, getHighEntropyValues: async () => ({ architecture: ua.arch }) } : undefined), configurable: true });
+      if (platform) Object.defineProperty(Navigator.prototype, "platform", { get: () => platform, configurable: true });
+    }, pc);
+    const pcPage = await pcCtx.newPage();
+    cfWatch(pcPage, `CamFrame download on ${pc.name}`);
+    await pcPage.goto(`${base}/#demo`);
+    await pcPage.locator(".section").first().waitFor();
+    await pcPage.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
+    await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    await (await dock(pcPage, "#camframe-btn")).click();
+    const pcOpened = await pcPage.evaluate(() => window.__opened.map((a) => a[0]));
+    const pcLive = await pcPage.evaluate(() => /^https?:$/.test(location.protocol));
+    assert.deepEqual(pcOpened, [pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES], `${pc.name} gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
+    await pcCtx.close();
+  }
+  ok("CamFrame download: an Apple-chip Mac's click asks the site for the arm64 disk image, a Windows click for the installer, and a Mac that does not say its chip opens the release page");
 
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
