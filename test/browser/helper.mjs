@@ -172,9 +172,9 @@ export async function run({ browser, base, out }) {
     await P.locator(".next-up .redo").click();
     await shows("/play", "its Open button");
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
-    // Connected, the popover says only Main screen and Connected: no Open again, no Show pages (TOOLS-552).
+    // Connected, the popover says only Main screen and Connected: no Open again (TOOLS-552), and no Show pages (TOOLS-556).
     await (await dock("#screen-btn")).click();
-    assert.deepEqual([await P.locator("#screen-s").textContent(), await P.locator("#screen-pop .screen").isVisible(), await P.locator('#screen-pop [data-action="toggle-pages"]').isVisible(), await P.locator("#screen-close").isVisible()], ["Connected", false, false, false], "connected: no button (no Close with the helper)");
+    assert.deepEqual([await P.locator("#screen-s").textContent(), await P.locator("#screen-pop .screen").isVisible(), await P.locator('#screen-pop [data-action="toggle-pages"]').count(), await P.locator("#screen-close").isVisible()], ["Connected", false, 0, false], "connected: no button (no Close with the helper)");
     await P.keyboard.press("Escape");
     ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed and its Open button shows the page; the popover still says Connected, with no button");
     // After a missed switch the main screen's page is not taken for granted: scrolled back, the page

@@ -109,7 +109,7 @@ The control bar's popover for text size, scroll speed, width, line height, parag
 _Avoid_: Settings
 
 **Main screen popover**:
-Opens from the control bar's Main screen button: opens the main screen and lists the script's pages and where each one is; once it is open it says only Main screen and Connected (and any page that did not open).
+Opens from the control bar's Main screen button: opens the main screen; once it is open it says only Main screen and Connected (and any page that did not open). It sits right above its button, like every tip and popover of the control bar.
 
 **OBS popover**:
 Opens from the dot by the record light: the OBS link, its address and its password.
@@ -142,9 +142,6 @@ The dialog where a script is pasted, with the **Camera cues** list to insert one
 **Pre-open**:
 On opening the main screen, every page the script uses opens once by itself, all at once, before the take (a tab each in the helper's window, or a window of its own each without the helper), then the main screen goes back to the reading line's page. Only a page that did not open is named, with its reason and a **Retry** button.
 _Avoid_: Before recording (the old dialog, now on the Producer)
-
-**Show pages**:
-The button in the Main screen popover that unfolds the full list of the script's pages and how each pre-opened; folded away by default, as only failures need a look, and gone once the main screen is open.
 
 **Install the helper**:
 The one short link in the Main screen popover to the browser helper's download, shown only while the helper is not linked and the browser can take it.

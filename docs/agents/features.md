@@ -28,3 +28,13 @@ Each entry:
 - Phone: no
 - Spec: `test/browser/page.mjs`
 - Steps: none yet (no kit shots command)
+
+## Control bar
+
+### F-bar-01 Tips and popovers next to their button
+- Try: Open the page on a computer; hover or Tab to each control bar button, at the bar's left and right ends too; open Open, Look, Main screen and Follow my voice; open the OBS dot and the saves line under the record light; make the window narrow and try again.
+- Good: Each tip shows right above its own button and each popover opens right above (or, for the OBS and Files popovers, right below) the button that opened it, never cut off at a window edge: near an edge it slides inwards, and with no room above it opens below. The Main screen popover has no Show pages button: it opens the main screen and, once open, says Main screen and Connected, with the small Close next to it when the helper is not linked. Browsers without anchor positioning still place every popover by its button.
+- Files: `src/page.html`, `src/app.js`
+- Phone: yes
+- Spec: `test/browser/page.mjs`
+- Steps: none yet (no kit shots command)
