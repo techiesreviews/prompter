@@ -112,25 +112,64 @@ case("a file still open is tried again, and its failure is logged once", functio
   check(has(F .. "0-" .. T3 .. ".mkv"), "closed: marked")
 end)
 
-case("the take OBS is still recording is left alone until Stop", function()
+-- The Prompter puts OBS's own file name format back as soon as a take starts, so the add-on asks
+-- the recording output which file it writes, not the profile.
+local DATE_FORMAT = { ["Output/FilenameFormatting"] = "%CCYY-%MM-%DD %hh-%mm-%ss" }
+local function recording(path) return function() fake.recording, fake.recording_path = true, path end end
+
+case("the take OBS is still recording (or has paused) is left alone until Stop", function()
   start({ [F .. T3 .. ".mkv"] = 200 },
-    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["Output/FilenameFormatting"] = FAV3 }),
-    function() fake.recording = true end)
+    with(NO_REMUX, with(DATE_FORMAT, { ["TechiesPrompter/Favourites"] = FAV3 })),
+    recording(F .. T3 .. ".mkv"))
   fake.tick(5)
   check(has(F .. T3 .. ".mkv"), "recording: not renamed, even with a steady size")
-  fake.recording = false
+  check(fake.held == 0, "every output and settings released, " .. fake.held .. " held")
+  fake.recording, fake.recording_path = false, nil
   fake.event(fake.OBS_FRONTEND_EVENT_RECORDING_STOPPED)
   fake.tick(2)
   check(has(F .. "0-" .. T3 .. ".mkv"), "stopped: marked")
 end)
 
+case("a later split part being recorded holds the whole take back", function()
+  start({ [F .. T3 .. ".mkv"] = 200, [F .. T3 .. " (2).mkv"] = 50 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
+    recording(F .. T3 .. " (2).mkv"))
+  fake.tick(4)
+  check(has(F .. T3 .. ".mkv") and has(F .. T3 .. " (2).mkv"), "no part renamed while a part records")
+end)
+
+case("Windows back slashes in the recording path are understood", function()
+  start({ [F .. T3 .. ".mkv"] = 200 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
+    recording("D:\\Stream\\proj\\02-intro\\" .. T3 .. ".mkv"))
+  fake.tick(4)
+  check(has(F .. T3 .. ".mkv"), "recording: not renamed")
+end)
+
+case("while recording, a recording path it cannot read holds every favourite back", function()
+  start({ [F .. T3 .. ".mkv"] = 200 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
+    recording(nil))
+  fake.tick(4)
+  check(has(F .. T3 .. ".mkv"), "unknown file: waits for Stop")
+  check(fake.held == 0, "released, " .. fake.held .. " held")
+end)
+
 case("another take recording in the same scene does not hold the favourite back", function()
   start({ [F .. T3 .. ".mkv"] = 200, [F .. T4 .. ".mkv"] = 10 },
-    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3, ["Output/FilenameFormatting"] = "proj/02-intro/" .. T4 }),
-    function() fake.recording = true end)
+    with(NO_REMUX, with(DATE_FORMAT, { ["TechiesPrompter/Favourites"] = FAV3 })),
+    recording(F .. T4 .. ".mkv"))
   fake.tick(2)
   check(has(F .. "0-" .. T3 .. ".mkv"), "take 3 marked")
   check(has(F .. T4 .. ".mkv"), "take 4 untouched")
+end)
+
+case("the same take number recording in another scene does not hold the favourite back", function()
+  start({ [F .. T3 .. ".mkv"] = 200, [G .. "scene-03-demo-take-03.mkv"] = 10 },
+    with(NO_REMUX, { ["TechiesPrompter/Favourites"] = FAV3 }),
+    recording(G .. "scene-03-demo-take-03.mkv"))
+  fake.tick(2)
+  check(has(F .. "0-" .. T3 .. ".mkv"), "take 3 of scene 02 marked")
 end)
 
 case("split recording: every part of the take gets the mark", function()
