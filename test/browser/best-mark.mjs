@@ -175,7 +175,7 @@ export async function run({ browser, base, out }) {
     await page.locator('.obs-mark label:has(input[value="on"])').click();
     assert.equal((await row(page)).on, true);
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), "on", "remembered on this device");
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(500); // fixed wait on purpose: proves nothing is sent, so there is no state to wait for
     assert.equal(obs.profile[FAVOURITES], undefined, "no take yet: nothing sent");
     // The add-on running (it writes the time into the profile on each look): the line goes on the next open.
     let look = 1;
@@ -242,7 +242,7 @@ export async function run({ browser, base, out }) {
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), null, "off is the default: nothing kept");
     await closeFiles(page);
     await railStar(page, 2);
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(1500); // fixed wait on purpose: proves Plain sends nothing, so there is no state to wait for
     assert.equal(obs.profile[FAVOURITES], fav(1), "Plain sends nothing");
     ok("Plain sends nothing to OBS");
   } finally {
@@ -292,7 +292,7 @@ export async function run({ browser, base, out }) {
     await obsSwitch(wp);
     await until(wp, () => document.querySelector(".obs-mark-folder").textContent === "Takes save to melapress-black-friday/.");
     assert.doesNotMatch((await row(wp)).note, /D:\\Stream/, "no old folder");
-    await wp.waitForTimeout(500);
+    await wp.waitForTimeout(500); // fixed wait on purpose: proves the add-on line stays away, so there is no state to wait for
     assert.equal((await row(wp)).addOn, null, "no add-on line while OBS is out of reach");
     ok("OBS's folder is forgotten when the link is turned off; back on without OBS, the files popover names no old folder and no add-on line");
   } finally {
