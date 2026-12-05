@@ -10,6 +10,6 @@ Evidence: TOOLS-555 (Lex's try-4 note, 2026-12-05); `src/camframe-download.mjs`,
 
 ## Consequences
 
-- The Worker makes one call out, to GitHub's public release list, only when the person clicks the download. It sends no script and keeps nothing; the answer is not cached.
+- The Worker makes one call out, to GitHub's public release list, only when the person clicks the download. It sends no script; Cloudflare keeps GitHub's public answer (release names and file addresses, nothing about the person) for 10 minutes, so many clicks make few calls to GitHub, and a new release reaches the button within 10 minutes.
 - The route uses the same guard as the other routes (this site only, 20 a minute per person).
 - Safari and Firefox on a Mac do not say the chip, so they get the release page, where the person picks.

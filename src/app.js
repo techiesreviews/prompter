@@ -1289,10 +1289,12 @@ function drawCamframe() {
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   // The bar's button shows the same on its dot: blinking while it looks, green connected, orange not found.
   camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
-  camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
   // Not found: one short line, and a click downloads CamFrame (TOOLS-555); the files popover keeps the longer help.
+  // The click opens a tab then, not a switch, so a screen reader hears no pressed state.
   const lost = camframe.state === "lost";
-  camframeBarBtn.setAttribute("aria-label", lost ? `${name}. ${CAMFRAME_DOWNLOAD_TIP}` : name);
+  if (lost) camframeBarBtn.removeAttribute("aria-pressed");
+  else camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
+  camframeBarBtn.setAttribute("aria-label", lost ? `${name}. ${CAMFRAME_DOWNLOAD_TIP} (opens in a new tab)` : name);
   camframeBarBtn.dataset.tip = lost ? CAMFRAME_DOWNLOAD_TIP : name;
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).

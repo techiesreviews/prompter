@@ -62,9 +62,9 @@ test("pickCamframeAsset: nothing for an unknown computer, a missing file, or a l
 
 test("camframeDownloadTarget: asks GitHub for the Latest release once, and falls back to the release page", async () => {
   const asked = [];
-  const github = (body, status = 200) => async (url, init) => { asked.push([url, init.headers["User-Agent"]]); return Response.json(body, { status }); };
+  const github = (body, status = 200) => async (url, init) => { asked.push([url, init.headers["User-Agent"], init.cf?.cacheTtl]); return Response.json(body, { status }); };
   assert.equal(await camframeDownloadTarget("windows", github(ELECTRON)), `${DL}/v0.9.0/CamFrame-Setup-0.9.0-Windows-x64.exe`);
-  assert.deepEqual(asked, [[CAMFRAME_LATEST_API, "techies-prompter"]], "GitHub's API wants a User-Agent");
+  assert.deepEqual(asked, [[CAMFRAME_LATEST_API, "techies-prompter", 600]], "GitHub's API wants a User-Agent; Cloudflare keeps its answer 10 minutes");
   assert.equal(await camframeDownloadTarget("mac-arm64", github(RUST)), `${DL}/rust-v0.1.0/CamFrame-Rust-0.1.0-macOS-arm64-beta.dmg`, "whichever build GitHub marks Latest");
   assert.equal(await camframeDownloadTarget("windows", github({ message: "API rate limit exceeded" }, 403)), CAMFRAME_RELEASES, "rate limited");
   assert.equal(await camframeDownloadTarget("windows", async () => { throw new TypeError("network"); }), CAMFRAME_RELEASES, "GitHub unreachable");
