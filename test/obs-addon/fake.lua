@@ -17,6 +17,8 @@ function fake.reset()
   fake.profile = {} -- "Section/Name" -> string
   fake.record_dir = "D:/Stream"
   fake.recording = false
+  fake.recording_path = nil -- the file the recording output writes to, as its settings say
+  fake.held = 0 -- outputs and settings handed out and not yet released
   fake.timers = {} -- callback -> ms
   fake.callbacks = {}
   fake.logs = {}
@@ -38,6 +40,24 @@ end
 
 function fake.obs_frontend_get_current_record_output_path() return fake.record_dir end
 function fake.obs_frontend_recording_active() return fake.recording end
+
+-- The recording output and its settings. Each must be released, like in OBS.
+function fake.obs_frontend_get_recording_output()
+  if not fake.recording then return nil end
+  fake.held = fake.held + 1
+  return { output = true }
+end
+function fake.obs_output_get_settings(output)
+  assert(output and output.output, "not an output")
+  fake.held = fake.held + 1
+  return { data = { path = fake.recording_path } }
+end
+function fake.obs_data_get_string(data, name)
+  assert(data and data.data, "not settings")
+  return data.data[name] or ""
+end
+function fake.obs_data_release(data) assert(data and data.data) fake.held = fake.held - 1 end
+function fake.obs_output_release(output) assert(output and output.output) fake.held = fake.held - 1 end
 
 -- Folders exist when a file lies somewhere under them.
 local function children(path)
