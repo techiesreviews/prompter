@@ -1711,7 +1711,7 @@ async function starFile(i, take) {
   drawFiles();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
   const sent = await sendFavourites(scene.base);
-  if (!sent) return; // the moved files flash only once OBS has the star
+  if (!sent || !prefs.read("bestMark")) return; // the moved files flash only once OBS has the star (Plain picked meanwhile: none sent)
   clearTimeout(flashTimer);
   flashed = new Set([...keys, ...(sent === true ? [`md:${i}`] : [])]); // best-takes.md's line only once OBS has its text
   drawFiles();
