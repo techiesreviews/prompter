@@ -3445,11 +3445,12 @@ export async function run({ browser, base, mode, dist, out }) {
   const beforeClose = wins.length;
   await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await PW.waitForFunction(() => window.__said.includes("Opening 3 pages…"), null, { timeout: 5000 });
+  const runWins = () => wins.slice(beforeClose).filter((w) => !w.isClosed());
+  for (let i = 0; i < 40 && runWins().length < 4; i++) await PW.waitForTimeout(50); // polls the test's own window list
+  assert.equal(runWins().length, 4, "the main screen and the 3 page windows are open before Close");
   await openPop(PW, "#screen-pop");
   await PW.locator("#screen-close").click();
-  const runWins = () => wins.slice(beforeClose).filter((w) => !w.isClosed());
-  // The page windows opened from the same click, before "Opening 3 pages…" was said, so all are in the list.
-  for (let i = 0; i < 40 && runWins().length; i++) await PW.waitForTimeout(50); // polls the test's own window list
+  for (let i = 0; i < 40 && runWins().length; i++) await PW.waitForTimeout(50);
   assert.equal(runWins().length, 0, "Close while pages open: the main screen and every page window close");
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "off");
   assert.match(await PW.locator(".status").textContent(), /The main screen was closed\.$/);
