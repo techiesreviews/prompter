@@ -1200,16 +1200,17 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
    * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
    * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
    * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
-   * and sent with the next star or as soon as the link is back. True once OBS has this star's favourites and
-   * those owed before it (best-takes.md's text, if refused, stays owed and goes with the next send).
+   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed
+   * before it; "favourites" when OBS has the favourites but refused best-takes.md's text (it stays owed).
    */
   // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
   const owedBest = new Map(); // project → best-takes.md text not yet in OBS, the newest last
   const folderOf = (n) => n.slice(0, n.lastIndexOf("/") + 1);
-  // True when OBS took the favourites owed as this send started (a star that comes in meanwhile has its own
-  // send); false when OBS refused them or was out of reach, even if a newer star has since taken their place.
+  // True when OBS took what was owed as this send started (a star that comes in meanwhile has its own send);
+  // "favourites" when it took the favourites and refused the text; false when OBS refused the favourites or
+  // was out of reach, even if a newer star has since taken their place.
   function sendOwed() {
     const run = marking.then(async () => {
       const names = [...owed];
@@ -1231,7 +1232,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
           for (const [project, text] of best) if (owedBest.get(project) === text) owedBest.delete(project);
         }
         return true;
-      } catch { return starred; /* the rest kept: sent again with the next star or when the link is back */ }
+      } catch { return starred && "favourites"; /* the rest kept: sent again with the next star or when the link is back */ }
     });
     marking = run;
     return run;

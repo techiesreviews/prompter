@@ -2493,7 +2493,7 @@ test("TOOLS-500: the link sends a whole script's favourites at once, the starred
   assert.equal(BEST_TAKES_KEPT, 5);
   assert.equal(six, "p6|p6 p5|p5 p4|p4 p3|p3 p2|p2", "at most five projects, the oldest dropped");
   obs.answer = (type, data) => (type === "SetProfileParameter" && data?.parameterName === "BestTakes" ? { ok: false, code: 600 } : null);
-  assert.equal(await l.markFavourite(a3, { project: "proj", text: "new" }), true, "the favourite is in; best-takes.md's text waits");
+  assert.equal(await l.markFavourite(a3, { project: "proj", text: "new" }), "favourites", "the favourite is in; best-takes.md's text waits");
   obs.answer = null;
   const many = Array.from({ length: 25 }, (_, i) => `proj/${String(i + 10)}-s/scene-${String(i + 10)}-s-take-01`);
   assert.equal(await l.markFavourite(many), true);
@@ -2554,6 +2554,25 @@ test("TOOLS-500: favourites waiting for OBS are forgotten (Plain picked), so not
   l.turn(false);
 });
 
+test("TOOLS-500: a star whose send waits behind another is forgotten too (Plain picked meanwhile)", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on");
+  const a3 = "proj/02-intro/scene-02-intro-take-03";
+  const b1 = "proj/03-demo/scene-03-demo-take-01";
+  let held = false;
+  obs.answer = (type) => (type === "GetProfileParameter" && !held ? ((held = true), { delay: 200 }) : null);
+  const first = l.markFavourite(a3);
+  await until(() => held);
+  const second = l.markFavourite(b1, { project: "proj", text: "one" }); // waits behind the first send
+  l.forgetFavourites();
+  await Promise.all([first, second]);
+  assert.equal(obs.profile["TechiesPrompter/Favourites"], a3, "only the star already on its way reached OBS");
+  assert.equal(obs.profile["TechiesPrompter/BestTakes"], undefined);
+  l.turn(false);
+});
+
 test("TOOLS-500: only best-takes.md's text refused: the star is in OBS, and the text goes with the next send", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
@@ -2562,7 +2581,7 @@ test("TOOLS-500: only best-takes.md's text refused: the star is in OBS, and the 
   const a3 = "proj/02-intro/scene-02-intro-take-03";
   const b1 = "proj/03-demo/scene-03-demo-take-01";
   obs.answer = (type, data) => (type === "SetProfileParameter" && data?.parameterName === "BestTakes" ? { ok: false, code: 600 } : null);
-  assert.equal(await l.markFavourite(a3, { project: "proj", text: "three" }), true, "the favourite is in OBS: the star landed");
+  assert.equal(await l.markFavourite(a3, { project: "proj", text: "three" }), "favourites", "the favourite is in OBS (the star landed); the text is not");
   assert.equal(obs.profile["TechiesPrompter/Favourites"], a3);
   assert.equal(obs.profile["TechiesPrompter/BestTakes"], undefined);
   obs.answer = null;
