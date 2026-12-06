@@ -1252,11 +1252,18 @@ if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntro
 // this computer (TOOLS-555); a click on the button itself stays the switch. The tip is a popover so the pointer can
 // move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
 // and goes once neither the pointer nor focus is on the button or the tip (a short wait lets the pointer cross the gap).
+// A touch screen has no hover: there the first tap while not found shows the tip, and a tap with it open is the switch.
 const camframeTip = $("#camframe-tip");
 const camframeTipLink = camframeTip.querySelector("a");
+camframeTipLink.textContent = CAMFRAME_DOWNLOAD_LINK;
+camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length));
+camframeTipLink.href = CAMFRAME_RELEASES;
 camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
 let camframeTipTimer = 0;
+const fineHover = matchMedia("(hover: hover) and (pointer: fine)");
 const camframeTipHeld = () => camframeBarBtn.matches(":hover, :focus-visible") || camframeTip.matches(":hover, :focus-within");
+// The pointer or keyboard focus already on the button (a touch screen's left-over :hover does not count).
+const camframeTipWanted = () => camframeBarBtn.matches(":focus-visible") || (fineHover.matches && camframeBarBtn.matches(":hover"));
 function showCamframeTip(wait) {
   clearTimeout(camframeTipTimer);
   camframeTipTimer = setTimeout(() => {
@@ -1284,12 +1291,17 @@ camframeTip.addEventListener("pointerenter", () => clearTimeout(camframeTipTimer
 for (const el of [camframeBarBtn, camframeTip]) {
   el.addEventListener("pointerleave", letGoCamframeTip);
   el.addEventListener("focusout", letGoCamframeTip);
-  el.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !camframeTip.matches(":popover-open")) return;
-    e.stopPropagation();
-    hideCamframeTip();
-  });
 }
+// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), before any other use of Esc.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !camframeTip.matches(":popover-open")) return;
+  e.stopPropagation();
+  hideCamframeTip();
+}, true);
+// A tap or click anywhere else closes it (a touch screen has no pointer leaving).
+document.addEventListener("pointerdown", (e) => {
+  if (camframeTip.matches(":popover-open") && !camframeTip.contains(e.target) && !camframeBarBtn.contains(e.target)) hideCamframeTip();
+});
 camframeTipLink.addEventListener("click", () => setTimeout(hideCamframeTip));
 
 // CamFrame's row in the files popover (under "Saves to", TOOLS-541) says how the link is doing: a status word, a dot that
@@ -1336,9 +1348,11 @@ function drawCamframe() {
   const lost = camframe.state === "lost";
   camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
   camframeBarBtn.setAttribute("aria-label", name);
-  camframeBarBtn.dataset.tip = lost ? CAMFRAME_DOWNLOAD_TIP : name;
-  if (lost) camframeBarBtn.setAttribute("aria-describedby", camframeTip.id);
-  else {
+  camframeBarBtn.dataset.tip = name; // not found, the tip popover stands in for it
+  if (lost) {
+    camframeBarBtn.setAttribute("aria-describedby", camframeTip.id);
+    if (was !== "lost" && camframeTipWanted()) showCamframeTip(0); // the pointer or focus was already on the button
+  } else {
     camframeBarBtn.removeAttribute("aria-describedby");
     hideCamframeTip();
   }
@@ -3817,7 +3831,11 @@ markInputs.forEach((input) => input.addEventListener("change", () => {
   sendFavourites(); // Plain sends nothing; the 0- already given stays
 }));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
-camframeBarBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+camframeBarBtn.addEventListener("click", (e) => {
+  // Not found on a touch screen: the first tap shows the tip with its link (no hover there), the next is the switch.
+  if (camframe.state === "lost" && (e.pointerType === "touch" || e.pointerType === "pen") && !camframeTip.matches(":popover-open")) return showCamframeTip(0);
+  setCamframeOn(!camframe.on);
+});
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));

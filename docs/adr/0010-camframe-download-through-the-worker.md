@@ -10,6 +10,6 @@ Evidence: TOOLS-555 (Lex's try-4 note, 2026-12-05); `src/camframe-download.mjs` 
 
 ## Consequences
 
-- The Worker makes one call out, to GitHub's public release list, only when the person clicks the tip's download link. It sends no script; Cloudflare keeps GitHub's public answer (release names and file addresses, nothing about the person) for 10 minutes in each of its data centres, which cuts the calls to GitHub (GitHub's limit counts Cloudflare's shared addresses, so a refused call still gives the release page), and a new release reaches the button within 10 minutes.
+- The Worker makes one call out, to GitHub's public release list, only when the person clicks the tip's download link. It sends no script; Cloudflare keeps GitHub's public answer (release names and file addresses, nothing about the person) for 10 minutes in each of its data centres, which cuts the calls to GitHub (GitHub's limit counts Cloudflare's shared addresses, so a refused call still gives the release page), and a new release reaches the tip's link within 10 minutes.
 - The route uses the same guard as the other routes: 20 a minute per person, and a request that carries another website's Origin is refused. A plain link from another website still works, because a link sends no Origin; that is harmless, since the route only sends the person to CamFrame's own releases.
 - Safari and Firefox on a Mac do not say the chip, so they get the release page, where the person picks.

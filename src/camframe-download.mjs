@@ -6,7 +6,8 @@
 // CamFrame's release page instead. Inlined into the page whole, so the Worker's GitHub call lives in the
 // Worker-only src/camframe-latest.mjs, never here.
 
-export const CAMFRAME_DOWNLOAD_TIP = "Download CamFrame to connect with the Prompter";
+export const CAMFRAME_DOWNLOAD_LINK = "Download CamFrame";
+export const CAMFRAME_DOWNLOAD_TIP = `${CAMFRAME_DOWNLOAD_LINK} to connect with the Prompter`;
 export const CAMFRAME_DOWNLOAD_PATH = "/api/camframe-download";
 export const CAMFRAME_RELEASES = "https://github.com/techiesreviews/camframe/releases/latest";
 
