@@ -8,7 +8,7 @@ import { createServer } from "node:net";
 import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
-  folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd,
+  folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd, takeFile, sceneTakes, bestTakesText,
   FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
@@ -2657,4 +2657,50 @@ test("TOOLS-500: best-takes.md names each scene's best take and its file, in scr
     "- Outro: no takes yet",
     "",
   ].join("\n"), "a file not seen on disk yet is named as OBS records it, without its ending");
+});
+
+test("a take's file name is the last part of the name OBS records it under", () => {
+  const scene = sceneOf("2. What it costs");
+  assert.equal(takeFile(scene.base, 3), "scene-02-what-it-costs-take-03");
+  assert.equal(takeName(scene, 3, "melapress"), `melapress/${scene.base}/${takeFile(scene.base, 3)}`);
+  assert.equal(takeFile("00-intro", 12), "scene-00-intro-take-12");
+});
+
+test("a script's scenes in order, each with its folder in the project and this script's own takes", () => {
+  const sections = [{ title: "INTRO" }, { title: "1. Cold open" }, { title: "2. What it costs" }];
+  const cold = sceneOf("1. Cold open");
+  const costs = sceneOf("2. What it costs");
+  let book = addTake(readTakes(null), "v", folderKey("melapress", cold.base), 1, 1);
+  book = addTake(book, "v", folderKey("melapress", cold.base), 2, 2);
+  book = starTake(book, "v", folderKey("melapress", cold.base), 1, 3);
+  book = addTake(book, "other", folderKey("melapress", costs.base), 4, 5);
+  const scenes = sceneTakes(sections, "melapress", book, "v");
+  assert.deepEqual(scenes.map((s) => s.i), [0, 1, 2]);
+  assert.deepEqual(scenes.map((s) => s.scene), sections.map((s) => sceneOf(s.title)));
+  assert.deepEqual(scenes.map((s) => s.folder), sections.map((s) => folderKey("melapress", sceneOf(s.title).base)));
+  assert.deepEqual(scenes[1], { i: 1, scene: cold, folder: folderKey("melapress", cold.base), takes: [1, 2], best: 1 });
+  assert.deepEqual([scenes[2].takes, scenes[2].best], [[], 0], "another script's takes in the same folder are not this script's");
+  assert.deepEqual(sceneTakes([], "melapress", book, "v"), []);
+});
+
+test("best-takes.md's text from a script's scenes: each scene by its words, each best take by its file", () => {
+  const sections = [{ title: "INTRO" }, { title: "1. Cold open" }, { title: "2. What it costs" }];
+  const cold = folderKey("melapress", sceneOf("1. Cold open").base);
+  const costs = folderKey("melapress", sceneOf("2. What it costs").base);
+  let book = addTake(readTakes(null), "v", cold, 1, 1);
+  book = addTake(book, "v", cold, 2, 2);
+  for (const n of [1, 2, 3]) book = addTake(book, "v", costs, n, n);
+  book = starTake(book, "v", costs, 1);
+  const text = bestTakesText("melapress", sceneTakes(sections, "melapress", book, "v"), "3 Dec 2026, 14:12");
+  assert.equal(text, [
+    "# Melapress: best takes",
+    "Updated 3 Dec 2026, 14:12",
+    "",
+    "- INTRO: no takes yet",
+    "- 01 Cold open: take 2 of 2",
+    "  01-cold-open/0-scene-01-cold-open-take-02",
+    "- 02 What it costs: take 1 of 3",
+    "  02-what-it-costs/0-scene-02-what-it-costs-take-01",
+    "",
+  ].join("\n"));
 });

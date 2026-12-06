@@ -102,7 +102,12 @@ export function folderKey(project, base) {
  * folders), the project `scenes` for a script with no name.
  */
 export function takeName(scene, take, project = NO_PROJECT) {
-  return `${project}/${scene.base}/scene-${scene.base}-take-${pad2(take)}`;
+  return `${project}/${scene.base}/${takeFile(scene.base, take)}`;
+}
+
+/** A take's file name in its scene folder, without the 0- or the ending: `scene-02-title-take-03`. */
+export function takeFile(base, take) {
+  return `scene-${base}-take-${pad2(take)}`;
 }
 
 /**
@@ -152,10 +157,21 @@ export function bestTakesMd({ folder, updated, scenes }) {
   for (const s of scenes) {
     const name = `${s.number ? `${pad2(s.number)} ` : ""}${s.words}`;
     if (!s.best) { lines.push(`- ${name}: no takes yet`); continue; }
-    const file = s.file || `${BEST_MARK}scene-${s.base}-take-${pad2(s.best)}`;
+    const file = s.file || `${BEST_MARK}${takeFile(s.base, s.best)}`;
     lines.push(`- ${name}: take ${s.best} of ${s.count}`, `  ${s.base}/${file}`);
   }
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * best-takes.md's text for a project from its scenes as sceneTakes gives them; each best take is named as
+ * OBS records it.
+ */
+export function bestTakesText(project, scenes, updated) {
+  return bestTakesMd({
+    folder: project, updated,
+    scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length })),
+  });
 }
 
 /**
@@ -251,6 +267,18 @@ export function readTakes(text) {
 export function takesFor(book, video, base) {
   const s = Object.hasOwn(book.videos, video) && Object.hasOwn(book.videos[video].scenes, base) ? book.videos[video].scenes[base] : null;
   return s ? { takes: [...s.takes], best: s.best } : { takes: [], best: 0 };
+}
+
+/**
+ * A script's scenes in order, each with its scene folder in `project` and this script's takes there:
+ * [{ i, scene, folder, takes, best }], `i` the section's place in the script.
+ */
+export function sceneTakes(sections, project, book, video) {
+  return sections.map((s, i) => {
+    const scene = sceneOf(s.title);
+    const folder = folderKey(project, scene.base);
+    return { i, scene, folder, ...takesFor(book, video, folder) };
+  });
 }
 
 /**

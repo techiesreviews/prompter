@@ -581,7 +581,7 @@ function openNear(id, at) {
 }
 
 function hidePopovers() {
-  document.querySelectorAll(".pop").forEach((pop) => { if (pop.matches(":popover-open")) pop.hidePopover(); });
+  document.querySelectorAll(".pop, .cam-tip").forEach((pop) => { if (pop.matches(":popover-open")) pop.hidePopover(); });
 }
 
 for (const pop of document.querySelectorAll(".pop")) {
@@ -589,6 +589,7 @@ for (const pop of document.querySelectorAll(".pop")) {
     const open = e.newState === "open";
     const button = pop.anchorButton || (open ? invoker : pop.shownBy) || invokerOf(pop);
     if (open) pop.shownBy = button;
+    if (open) hideCamframeTip();
     button?.setAttribute("aria-expanded", String(open));
     if (open && !anchored) popNudge(pop, button);
   });
@@ -604,10 +605,12 @@ for (const pop of document.querySelectorAll(".pop")) {
     // That focus only holds the bar when it is keyboard focus.
     const button = pop.shownBy;
     if (button?.isConnected && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
+    // The CamFrame tip held back while this popover was open shows now if the pointer or focus is still on its button (at once for keyboard focus, as usual).
+    if (camframeTipWanted()) showCamframeTip(camframeBarBtn.matches(":focus-visible") ? 0 : CAMFRAME_TIP_SHOW_MS);
   });
 }
 if (!anchored) window.addEventListener("resize", () => {
-  for (const pop of document.querySelectorAll(".pop:popover-open")) place(pop, pop.shownBy);
+  for (const pop of document.querySelectorAll(".pop:popover-open, .cam-tip:popover-open")) place(pop, pop.shownBy);
 });
 
 function showDialog(dialog) {
@@ -743,7 +746,9 @@ function askSkip() { if (ask.skip()) drawAsk(); }
 // cues instead of the sections. Returns true when it took the key.
 function askKey(e) {
   if (!askShowing && askPill.hidden) return false;
-  if (document.querySelector("dialog[open], :popover-open") || e.metaKey || e.ctrlKey || e.altKey) return false;
+  // CamFrame's download tip is a popover too, but only a hint: the box keeps its keys while it shows (its own Esc
+  // listener closes the tip first).
+  if (document.querySelector("dialog[open], :popover-open:not(.cam-tip)") || e.metaKey || e.ctrlKey || e.altKey) return false;
   if (e.target.closest?.("textarea, select, input, .pop")) return false;
   const k = e.key;
   const onButton = Boolean(e.target.closest?.("button, a"));
@@ -1246,9 +1251,70 @@ function setCamframeOn(on) {
 let camframeArch = "";
 const camframeSays = () => ({ platform: navigator.userAgentData?.platform || navigator.platform || "", userAgent: navigator.userAgent, touch: navigator.maxTouchPoints || 0 });
 if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then((v) => { camframeArch = v.architecture || ""; }, () => {});
-function downloadCamframe() {
-  window.open(camframeDownloadUrl(camframeComputer({ ...camframeSays(), arch: camframeArch }), live), "_blank", "noopener");
+
+// Not found: the bar button's tip is one short line whose "Download CamFrame" is a link to the newest CamFrame for
+// this computer (TOOLS-555); a click on the button itself stays the switch. The tip is a popover so the pointer can
+// move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
+// and goes once neither the pointer nor focus is on the button or the tip (a short wait lets the pointer cross the gap).
+// A touch screen has no hover: there the first tap while not found shows the tip, and a tap with it open is the switch.
+const camframeTip = $("#camframe-tip");
+const camframeTipLink = camframeTip.querySelector("a");
+camframeTipLink.prepend(CAMFRAME_DOWNLOAD_LINK); // before the screen-reader-only " (opens in a new tab)"
+camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length));
+camframeTipLink.href = CAMFRAME_RELEASES;
+// The button's description: the tip's line without the link's new-tab words, as the button itself opens no tab.
+const camframeTipSays = $("#camframe-tip-says");
+camframeTipSays.textContent = CAMFRAME_DOWNLOAD_TIP;
+camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
+let camframeTipTimer = 0;
+const CAMFRAME_TIP_SHOW_MS = 300; // the bar's other tips wait as long: transition-delay: 300ms on .dock-btn:hover::after in page.html
+const CAMFRAME_TIP_HIDE_MS = 200; // time to move the pointer from the button onto the tip's link
+const fineHover = matchMedia("(hover: hover) and (pointer: fine)");
+const camframeTipHeld = () => camframeBarBtn.matches(":hover, :focus-visible") || camframeTip.matches(":hover, :focus-within");
+// The pointer or keyboard focus already on the button (a touch screen's left-over :hover does not count).
+const camframeTipWanted = () => camframeBarBtn.matches(":focus-visible") || (fineHover.matches && camframeBarBtn.matches(":hover"));
+function showCamframeTip(wait) {
+  clearTimeout(camframeTipTimer);
+  camframeTipTimer = setTimeout(() => {
+    // Not over an open popover (Look, files…): it would cover that popover's rows and steal its first Esc.
+    if (camframe.state !== "lost" || camframeTip.matches(":popover-open") || document.querySelector(".pop:popover-open")) return;
+    camframeTipLink.href = camframeDownloadUrl(camframeComputer({ ...camframeSays(), arch: camframeArch }), live);
+    camframeTip.showPopover();
+    if (!anchored) place(camframeTip, camframeBarBtn);
+  }, wait);
 }
+function hideCamframeTip() {
+  clearTimeout(camframeTipTimer);
+  if (!camframeTip.matches(":popover-open")) return;
+  const back = camframeTip.contains(document.activeElement);
+  camframeTip.hidePopover();
+  if (back) camframeBarBtn.focus({ preventScroll: true });
+}
+function letGoCamframeTip() {
+  clearTimeout(camframeTipTimer);
+  camframeTipTimer = setTimeout(() => { if (!camframeTipHeld()) hideCamframeTip(); }, CAMFRAME_TIP_HIDE_MS);
+}
+camframeBarBtn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showCamframeTip(CAMFRAME_TIP_SHOW_MS); });
+// Focus coming back from the tip (Esc, or its link used) does not open it again.
+camframeBarBtn.addEventListener("focus", (e) => { if (camframeBarBtn.matches(":focus-visible") && !camframeTip.contains(e.relatedTarget)) showCamframeTip(0); });
+camframeTip.addEventListener("pointerenter", () => clearTimeout(camframeTipTimer));
+for (const el of [camframeBarBtn, camframeTip]) {
+  el.addEventListener("pointerleave", letGoCamframeTip);
+  el.addEventListener("focusout", letGoCamframeTip);
+}
+// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), and only the tip: the cue box's Esc
+// (Skip) waits for the next press.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !camframeTip.matches(":popover-open")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  hideCamframeTip();
+}, true);
+// A tap or click anywhere else closes it (a touch screen has no pointer leaving).
+document.addEventListener("pointerdown", (e) => {
+  if (camframeTip.matches(":popover-open") && !camframeTip.contains(e.target) && !camframeBarBtn.contains(e.target)) hideCamframeTip();
+});
+camframeTipLink.addEventListener("click", () => setTimeout(hideCamframeTip));
 
 // CamFrame's row in the files popover (under "Saves to", TOOLS-541) says how the link is doing: a status word, a dot that
 // blinks while looking or reconnecting and is green when connected, and the switch's name and
@@ -1289,13 +1355,19 @@ function drawCamframe() {
   drawLinkRow(camframeBtn, camframe.state, CAMFRAME_STATUS[camframe.state]);
   // The bar's button shows the same on its dot: blinking while it looks, green connected, orange not found.
   camframeBarBtn.dataset.state = CAMFRAME_DOT[camframe.state];
-  // Not found: one short line, and a click downloads CamFrame (TOOLS-555); the files popover keeps the longer help.
-  // The click opens a tab then, not a switch, so a screen reader hears no pressed state.
+  // Not found: the tip is one short line with a Download CamFrame link (TOOLS-555, camframeTip above); the files
+  // popover keeps the longer help.
   const lost = camframe.state === "lost";
-  if (lost) camframeBarBtn.removeAttribute("aria-pressed");
-  else camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
-  camframeBarBtn.setAttribute("aria-label", lost ? `${name}. ${CAMFRAME_DOWNLOAD_TIP} (opens in a new tab)` : name);
-  camframeBarBtn.dataset.tip = lost ? CAMFRAME_DOWNLOAD_TIP : name;
+  camframeBarBtn.setAttribute("aria-pressed", String(camframe.on));
+  camframeBarBtn.setAttribute("aria-label", name);
+  camframeBarBtn.dataset.tip = name; // not found, the tip popover stands in for it
+  if (lost) {
+    camframeBarBtn.setAttribute("aria-describedby", camframeTipSays.id);
+    if (was !== "lost" && camframeTipWanted()) showCamframeTip(0); // the pointer or focus was already on the button
+  } else {
+    camframeBarBtn.removeAttribute("aria-describedby");
+    hideCamframeTip();
+  }
   showCueMenu();
   // Not again when it comes back from a missed check or two (reconnecting).
   if (was !== camframe.state && ((camframe.state === "on" && was !== "reconnecting") || camframe.state === "lost")) setStatus(`${name}.`);
@@ -1523,17 +1595,15 @@ let railDrawn = "";
 function drawRail(book, video) {
   const current = Math.max(0, scripts.now.active);
   const project = projectHere();
-  const html = scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const folder = folderKey(project, scene.base);
-    const t = takesFor(book, video, folder);
+  const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
+    const { i, scene, folder } = t;
     const view = takeView(t, picked[folder], false);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
     }).join("");
     const takes = t.takes.length ? `, ${t.takes.length} take${t.takes.length === 1 ? "" : "s"}` : "";
-    return `<div class="rail-scene"><button class="rail-go" type="button" data-i="${i}" aria-current="${i === current}" aria-label="Go to ${esc(say)}${takes}" title="${esc(s.title)}">${esc(scene.tag)}</button>${dots}</div>`;
+    return `<div class="rail-scene"><button class="rail-go" type="button" data-i="${i}" aria-current="${i === current}" aria-label="Go to ${esc(say)}${takes}" title="${esc(scripts.now.sections[i].title)}">${esc(scene.tag)}</button>${dots}</div>`;
   }).join("");
   if (railDrawn === html) return;
   const focused = recRail.contains(document.activeElement) && document.activeElement !== recRail ? document.activeElement : null;
@@ -1551,9 +1621,8 @@ function drawScenes(book = takesBook(), video = videoHere()) {
   const current = Math.max(0, scripts.now.active);
   const project = projectHere();
   let total = 0;
-  const html = scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const t = takesFor(book, video, folderKey(project, scene.base));
+  const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
+    const { i, scene } = t;
     const n = t.takes.length;
     total += n;
     const name = scene.number ? scene.words : "";
@@ -1603,24 +1672,10 @@ const whenText = (ms) => {
   return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** A take's file name in its scene folder, without the 0-, as OBS is given it. */
-const takeFile = (base, take) => `scene-${base}-take-${String(take).padStart(2, "0")}`;
-
 /** The open script's scenes with their takes in this project, in script order. */
 function filesScenes(project = projectHere(), book = takesBook(), video = videoHere()) {
-  return scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const folder = folderKey(project, scene.base);
-    return { i, scene, folder, ...takesFor(book, video, folder) };
-  });
+  return sceneTakes(scripts.now.sections, project, book, video);
 }
-
-/** best-takes.md's text for a project, from the open script's scenes. */
-const mdText = (project, scenes, updated) => bestTakesMd({
-  folder: project,
-  updated,
-  scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length })),
-});
 
 // A take OBS is still recording.
 const takeBusy = (project, base, take) => [...takeOf.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
@@ -1675,7 +1730,7 @@ function drawFiles() {
   if (filesFresh && html.includes(" new\"")) filesFresh = ""; // comes in once
 
   const when = bestUpdated(book, video); // the same time the add-on is sent, so the preview matches the file
-  const md = mdText(project, scenes, when ? whenText(when) : "").split("\n");
+  const md = bestTakesText(project, scenes, when ? whenText(when) : "").split("\n");
   // The lines as best-takes.md has them: the title, Updated, a blank line, then a scene per entry (one or two lines).
   const lines = [`<span class="ln h">${esc(md[0])}</span>`, `<span class="ln">${esc(md[1])}</span>`, `<span class="ln"> </span>`];
   let at = 3;
@@ -1870,7 +1925,7 @@ function sendFavourites(firstBase) {
   }
   if (!names.length) return Promise.resolve();
   const when = bestUpdated(book, videoHere()); // the script's last take or star, as the files popover shows it
-  return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project, book), when ? whenText(when) : "") });
+  return obs.markFavourite(names, { project, text: bestTakesText(project, filesScenes(project, book), when ? whenText(when) : "") });
 }
 
 // Whether the OBS add-on runs (its TechiesPrompter/AddOn time moves between two reads): true, false, or null when not known
@@ -3649,7 +3704,7 @@ let mouseNearBottom = false;
 let lastTouch = 0;
 function tuckDock(tucked) {
   // Only keyboard focus holds the bar: a clicked or tapped button keeps focus too.
-  if (tucked && (mouseNearBottom || dockEl.querySelector(":focus-visible") || document.querySelector(".pop:popover-open"))) return;
+  if (tucked && (mouseNearBottom || dockEl.querySelector(":focus-visible") || document.querySelector(".pop:popover-open, .cam-tip:popover-open"))) return;
   dockEl.dataset.tucked = String(tucked);
 }
 window.addEventListener("scroll", () => {
@@ -3788,7 +3843,17 @@ markInputs.forEach((input) => input.addEventListener("change", () => {
   sendFavourites(); // Plain sends nothing; the 0- already given stays
 }));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
-camframeBarBtn.addEventListener("click", () => (camframe.state === "lost" ? downloadCamframe() : setCamframeOn(!camframe.on)));
+// Safari and older Firefox send a tap's click as a plain MouseEvent with no pointer type, so the press before it says.
+let camframePress = "";
+camframeBarBtn.addEventListener("pointerdown", (e) => { camframePress = e.pointerType; });
+camframeBarBtn.addEventListener("pointercancel", () => { camframePress = ""; }); // the touch became a scroll: no click follows
+camframeBarBtn.addEventListener("click", (e) => {
+  const by = e.pointerType || camframePress;
+  camframePress = "";
+  // Not found on a touch screen: the first tap shows the tip with its link (no hover there), the next is the switch.
+  if (camframe.state === "lost" && (by === "touch" || by === "pen") && !camframeTip.matches(":popover-open")) return showCamframeTip(0);
+  setCamframeOn(!camframe.on);
+});
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
 obsPassword.addEventListener("change", () => setObsPassword(obsPassword.value));
 obsAddressBox.addEventListener("change", () => setObsAddress(obsAddressBox.value));
