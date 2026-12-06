@@ -1,6 +1,7 @@
-// The CamFrame download (TOOLS-555): when CamFrame is not found, the control bar's CamFrame button says
-// CAMFRAME_DOWNLOAD_TIP and a click opens the newest CamFrame for this computer. The page may not call GitHub
-// (its CSP), so it opens the site's own CAMFRAME_DOWNLOAD_PATH, and the Worker answers with a redirect to the
+// The CamFrame download (TOOLS-555): when CamFrame is not found, the control bar's CamFrame button's tip says
+// CAMFRAME_DOWNLOAD_TIP, and its "Download CamFrame" is a link to the newest CamFrame for this computer (a click on
+// the button itself stays the switch). The page may not call GitHub (its CSP), so the link goes to the site's own
+// CAMFRAME_DOWNLOAD_PATH, and the Worker answers with a redirect to the
 // file of the release GitHub marks Latest. Whatever cannot be told (the computer, GitHub's answer) opens
 // CamFrame's release page instead. Inlined into the page whole, so the Worker's GitHub call lives in the
 // Worker-only src/camframe-latest.mjs, never here.
@@ -29,7 +30,7 @@ export function camframeComputer({ platform = "", userAgent = "", arch = "", tou
   return arch === "arm" ? "mac-arm64" : arch === "x86" ? "mac-x64" : "";
 }
 
-/** Where the click goes: the site's download for a known computer on the live site, otherwise the release page. */
+/** Where the tip's link goes: the site's download for a known computer on the live site, otherwise the release page. */
 export function camframeDownloadUrl(computer, live) {
   return live && Object.hasOwn(CAMFRAME_FILES, computer) ? `${CAMFRAME_DOWNLOAD_PATH}?for=${computer}` : CAMFRAME_RELEASES;
 }
