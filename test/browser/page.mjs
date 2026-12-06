@@ -1515,6 +1515,16 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.ok(tapTip.x <= tapBtn.x + tapBtn.width && tapTip.x + tapTip.width >= tapBtn.x, "over its button's column");
   await tp.touchscreen.tap(DESKTOP.viewport.width / 2, 300);
   await tp.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  // Safari and older Firefox send the tap's click as a plain MouseEvent, with no pointer type: the touch press before it
+  // still makes the first tap show the tip.
+  await tapBar.evaluate((el) => {
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  await tp.locator("#camframe-tip:popover-open").waitFor({ timeout: 2000 });
+  assert.deepEqual(await tapState(), ["warn", "on", true], "a click with no pointer type after a touch press shows the tip and leaves the link on");
+  await tp.touchscreen.tap(DESKTOP.viewport.width / 2, 300);
+  await tp.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
   await tapBar.tap();
   await tp.locator("#camframe-tip:popover-open").waitFor();
   await tapBar.tap();
