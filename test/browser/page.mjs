@@ -1487,6 +1487,40 @@ export async function run({ browser, base, mode, dist, out }) {
   }
   ok("CamFrame download: a Mac's tip link asks the site for the disk image for its chip (Apple or Intel), a Windows one for the installer, and a Mac that does not say its chip gets the release page; a click on the button itself downloads nothing");
 
+  // A wide touch screen has no hover: the first tap on the not-found button shows the tip (and changes nothing),
+  // a tap elsewhere closes it, and a tap with it open is the switch. Without anchor positioning, the page places it.
+  {
+  const tapCtx = await browser.newContext({ ...DESKTOP, hasTouch: true });
+  await tapCtx.addInitScript(NO_SPEECH);
+  await tapCtx.addInitScript(() => {
+    localStorage.setItem("prompter-camframe", "on");
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...a) => (/position-(anchor|area)/.test(a.join(" ")) ? false : supports(...a));
+  });
+  const tp = await tapCtx.newPage();
+  cfWatch(tp, "CamFrame not found on a touch screen");
+  await tp.goto(`${base}/#demo`);
+  await tp.locator(".section").first().waitFor();
+  await tp.addStyleTag({ content: ".cam-tip { position-area: none !important; position-try-fallbacks: none !important; }" });
+  await tp.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
+  const tapBar = tp.locator(".dock #camframe-btn"); // no mouse here: the bar is up while the page has not scrolled
+  const tapState = () => tp.evaluate(() => [document.querySelector("#camframe-btn").dataset.state, localStorage.getItem("prompter-camframe"), document.querySelector("#camframe-tip").matches(":popover-open")]);
+  await tapBar.tap();
+  await tp.locator("#camframe-tip:popover-open").waitFor();
+  assert.deepEqual(await tapState(), ["warn", "on", true], "the first tap shows the tip and leaves the link on");
+  const [tapTip, tapBtn] = [await tp.locator("#camframe-tip").boundingBox(), await tapBar.boundingBox()];
+  assert.ok(tapTip.y + tapTip.height <= tapBtn.y && tapTip.x >= 0 && tapTip.x + tapTip.width <= DESKTOP.viewport.width, `without anchor positioning the page places the tip above its button, inside the window (${JSON.stringify([tapTip, tapBtn])})`);
+  assert.ok(tapTip.x <= tapBtn.x + tapBtn.width && tapTip.x + tapTip.width >= tapBtn.x, "over its button's column");
+  await tp.touchscreen.tap(DESKTOP.viewport.width / 2, 300);
+  await tp.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  await tapBar.tap();
+  await tp.locator("#camframe-tip:popover-open").waitFor();
+  await tapBar.tap();
+  assert.deepEqual(await tapState(), ["off", null, false], "a tap with the tip open turns the link off, and the tip goes");
+  await tapCtx.close();
+  }
+  ok("CamFrame not found on a touch screen: the first tap shows the tip with its link (placed above the button without anchor positioning too), a tap elsewhere closes it, and a tap with it open turns the link off");
+
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
   // and Tab reaches it first.
@@ -4825,7 +4859,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // do that as a link in the tooltip"): the bar's button keeps its orange dot and its switch, and its tip is that one
   // line with "Download CamFrame" as a link. The tip stays open while the pointer moves onto the link, and Tab reaches it.
   const downloadTip = "Download CamFrame to connect with the Prompter";
-  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", downloadTip], "not found: the bar's button has an orange dot, is still a switch (on), and has the one-line download tip");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", "CamFrame link: not found"], "not found: the bar's button has an orange dot and is still a switch (on); the download tip stands in for its usual tip");
   await shot(C, "camframe-lost-desktop");
   await C.keyboard.press("Escape");
   const camTip = C.locator("#camframe-tip");
@@ -4881,7 +4915,45 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.keyboard.press("Tab");
   await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
   ok("CamFrame not found, from the keyboard: Tab onto the button shows the tip, the next Tab is its link, Esc closes it, and Tab past it closes it");
-  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", downloadTip], "nothing here turned the link off: it keeps looking for CamFrame");
+  // Esc closes a tip the pointer opened, wherever focus is; opening another popover closes it too.
+  await C.evaluate(() => document.activeElement?.blur());
+  await (await dock(C, "#camframe-btn")).hover();
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  await C.keyboard.press("Escape");
+  assert.equal(await tipOpen(), false, "Esc closes the tip the pointer opened, with no focus on it");
+  await C.mouse.move(room / 2, 200);
+  await (await dock(C, "#camframe-btn")).hover();
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  await C.evaluate(() => document.querySelector("#look-btn").click());
+  await C.locator("#look-pop:popover-open").waitFor();
+  assert.equal(await tipOpen(), false, "opening another popover closes the tip");
+  await C.keyboard.press("Escape");
+  await C.locator("#look-pop:popover-open").waitFor({ state: "detached" });
+  await C.mouse.move(room / 2, 200);
+  // Enter on the link opens the download in a new tab; the tip goes, focus is back on the button, the link stays on.
+  await camCtx.route("https://github.com/**", (r) => r.fulfill({ body: "ok" }));
+  await dock(C, "#camframe-btn");
+  await C.mouse.move(room / 2, 200);
+  await C.evaluate(() => {
+    let before = document.querySelector("#camframe-btn").previousElementSibling;
+    while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
+    before.focus();
+  });
+  await C.keyboard.press("Tab");
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  await C.keyboard.press("Tab");
+  const enterHref = await camTipLink.evaluate((el) => el.href);
+  const [download] = await Promise.all([camCtx.waitForEvent("page"), C.keyboard.press("Enter")]);
+  await download.waitForLoadState();
+  assert.equal(download.url(), enterHref, "Enter on the link opens its download in a new tab");
+  await download.close();
+  await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "the tip goes and focus is back on the button");
+  await C.waitForTimeout(350);
+  assert.equal(await tipOpen(), false, "the tip does not open again as focus comes back");
+  await camCtx.unroute("https://github.com/**");
+  ok("CamFrame not found: Esc closes the tip however it opened, another popover closes it, and Enter on its link opens the download in a new tab, closes the tip and puts focus back on the button");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", "CamFrame link: not found"], "nothing here turned the link off: it keeps looking for CamFrame");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "still remembered on");
   await openPop(C, "#files-pop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
@@ -4907,7 +4979,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal((await camLook()).state, "off");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), null);
   await camCtx.close();
-  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title (the bar's button: an orange dot, the one-line tip \"Download CamFrame to connect with the Prompter\", and a click opens the download in a new tab while the link stays on, TOOLS-555); reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
+  ok("CamFrame link: cue lines read as a camera instruction (a camera mark, \"Camera: face small\" bold and dimmed like a reminder, the line's other words muted) whether or not the link is on; off by default (no calls at all); CamFrame's row in the files popover under Saves to (Enter, Space or a click on its switch turn the same remembered setting on and off) says its state in a word, a dot and the switch's name: Off, Looking… or Reconnecting… with a blinking dot (reduced motion: no blinking), Connected with a green dot, Not found with the permission help in the switch's title (the bar's button: an orange dot, the one-line tip \"Download CamFrame to connect with the Prompter\", and its Download CamFrame link opens the download in a new tab; a click on the button itself turns the link off, TOOLS-555); reopening the popover checks again; connected and not found are read out once, not on every check; a cue line sends its cue to 127.0.0.1:47833 once per pass down (by hand, a section jump sending only the last cue it passed, auto-scroll, and Follow my voice), again after scrolling back above it, never the script; a refused cue keeps the link on; a reload with the link remembered connects by itself and sends nothing for cues already above; one missed check says reconnecting and connects again by itself, several in a row say not found; a cue that does not get through is sent once more, and twice not through reconnects; a cue still on its way when the link is turned off and on changes nothing; no note pops up for a cue (switched, refused or not reached)", reloadNote);
 
   // ---- Camera layouts: the Prompter saves the two layout Scenes in a CamFrame with API 2 ----
   await cam.start();
