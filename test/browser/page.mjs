@@ -1467,11 +1467,13 @@ export async function run({ browser, base, mode, dist, out }) {
     cfWatch(pcPage, `CamFrame download on ${pc.name}`);
     await pcPage.goto(`${base}/#demo`);
     await pcPage.locator(".section").first().waitFor();
-    await pcPage.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
-    await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
+    // The pointer rests on the button while it is still looking: the tip opens by itself once CamFrame is not found.
     const pcBar = await dock(pcPage, "#camframe-btn");
     await pcBar.hover();
+    assert.notEqual(await pcBar.getAttribute("data-state"), "warn", "the pointer is on the button before CamFrame is not found");
+    await pcPage.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
     await pcPage.locator("#camframe-tip:popover-open").waitFor();
+    await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
     const pcHref = await pcPage.locator("#camframe-tip a").getAttribute("href");
     const pcLive = await pcPage.evaluate(() => /^https?:$/.test(location.protocol));
     assert.equal(pcHref, pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES, `${pc.name}'s link gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
@@ -4927,6 +4929,11 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.evaluate(() => document.querySelector("#look-btn").click());
   await C.locator("#look-pop:popover-open").waitFor();
   assert.equal(await tipOpen(), false, "opening another popover closes the tip");
+  await C.mouse.move(room / 2, 200);
+  await (await dock(C, "#camframe-btn")).hover();
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  await C.keyboard.press("Escape");
+  assert.deepEqual([await tipOpen(), await C.locator("#look-pop").evaluate((el) => el.matches(":popover-open"))], [false, true], "with a popover open under the tip, Esc closes only the tip");
   await C.keyboard.press("Escape");
   await C.locator("#look-pop:popover-open").waitFor({ state: "detached" });
   await C.mouse.move(room / 2, 200);
