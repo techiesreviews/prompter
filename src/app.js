@@ -1260,6 +1260,7 @@ camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length)
 camframeTipLink.href = CAMFRAME_RELEASES;
 camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
 let camframeTipTimer = 0;
+const CAMFRAME_TIP_HIDE_MS = 200; // time to move the pointer from the button onto the tip's link
 const fineHover = matchMedia("(hover: hover) and (pointer: fine)");
 const camframeTipHeld = () => camframeBarBtn.matches(":hover, :focus-visible") || camframeTip.matches(":hover, :focus-within");
 // The pointer or keyboard focus already on the button (a touch screen's left-over :hover does not count).
@@ -1282,7 +1283,7 @@ function hideCamframeTip() {
 }
 function letGoCamframeTip() {
   clearTimeout(camframeTipTimer);
-  camframeTipTimer = setTimeout(() => { if (!camframeTipHeld()) hideCamframeTip(); }, 200);
+  camframeTipTimer = setTimeout(() => { if (!camframeTipHeld()) hideCamframeTip(); }, CAMFRAME_TIP_HIDE_MS);
 }
 camframeBarBtn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showCamframeTip(300); });
 // Focus coming back from the tip (Esc, or its link used) does not open it again.
