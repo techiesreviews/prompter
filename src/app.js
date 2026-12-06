@@ -744,7 +744,9 @@ function askSkip() { if (ask.skip()) drawAsk(); }
 // cues instead of the sections. Returns true when it took the key.
 function askKey(e) {
   if (!askShowing && askPill.hidden) return false;
-  if (document.querySelector("dialog[open], :popover-open") || e.metaKey || e.ctrlKey || e.altKey) return false;
+  // CamFrame's download tip is a popover too, but only a hint: the box keeps its keys while it shows (its own Esc
+  // listener closes the tip first).
+  if (document.querySelector("dialog[open], :popover-open:not(.cam-tip)") || e.metaKey || e.ctrlKey || e.altKey) return false;
   if (e.target.closest?.("textarea, select, input, .pop")) return false;
   const k = e.key;
   const onButton = Boolean(e.target.closest?.("button, a"));
@@ -1255,11 +1257,12 @@ if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntro
 // A touch screen has no hover: there the first tap while not found shows the tip, and a tap with it open is the switch.
 const camframeTip = $("#camframe-tip");
 const camframeTipLink = camframeTip.querySelector("a");
-camframeTipLink.textContent = CAMFRAME_DOWNLOAD_LINK;
+camframeTipLink.prepend(CAMFRAME_DOWNLOAD_LINK); // before the screen-reader-only " (opens in a new tab)"
 camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length));
 camframeTipLink.href = CAMFRAME_RELEASES;
 camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
 let camframeTipTimer = 0;
+const CAMFRAME_TIP_SHOW_MS = 300; // the bar's other tips wait as long: transition-delay: 300ms on .dock-btn:hover::after in page.html
 const CAMFRAME_TIP_HIDE_MS = 200; // time to move the pointer from the button onto the tip's link
 const fineHover = matchMedia("(hover: hover) and (pointer: fine)");
 const camframeTipHeld = () => camframeBarBtn.matches(":hover, :focus-visible") || camframeTip.matches(":hover, :focus-within");
@@ -1268,7 +1271,8 @@ const camframeTipWanted = () => camframeBarBtn.matches(":focus-visible") || (fin
 function showCamframeTip(wait) {
   clearTimeout(camframeTipTimer);
   camframeTipTimer = setTimeout(() => {
-    if (camframe.state !== "lost" || camframeTip.matches(":popover-open")) return;
+    // Not over an open popover (Look, files…): it would cover that popover's rows and steal its first Esc.
+    if (camframe.state !== "lost" || camframeTip.matches(":popover-open") || document.querySelector(".pop:popover-open")) return;
     camframeTipLink.href = camframeDownloadUrl(camframeComputer({ ...camframeSays(), arch: camframeArch }), live);
     camframeTip.showPopover();
     if (!anchored) place(camframeTip, camframeBarBtn);
@@ -1285,7 +1289,7 @@ function letGoCamframeTip() {
   clearTimeout(camframeTipTimer);
   camframeTipTimer = setTimeout(() => { if (!camframeTipHeld()) hideCamframeTip(); }, CAMFRAME_TIP_HIDE_MS);
 }
-camframeBarBtn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showCamframeTip(300); });
+camframeBarBtn.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") showCamframeTip(CAMFRAME_TIP_SHOW_MS); });
 // Focus coming back from the tip (Esc, or its link used) does not open it again.
 camframeBarBtn.addEventListener("focus", (e) => { if (camframeBarBtn.matches(":focus-visible") && !camframeTip.contains(e.relatedTarget)) showCamframeTip(0); });
 camframeTip.addEventListener("pointerenter", () => clearTimeout(camframeTipTimer));
