@@ -1292,9 +1292,11 @@ for (const el of [camframeBarBtn, camframeTip]) {
   el.addEventListener("pointerleave", letGoCamframeTip);
   el.addEventListener("focusout", letGoCamframeTip);
 }
-// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), before any other use of Esc.
+// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), and only the tip: an open popover
+// under it stays for the next Esc.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !camframeTip.matches(":popover-open")) return;
+  e.preventDefault();
   e.stopPropagation();
   hideCamframeTip();
 }, true);
