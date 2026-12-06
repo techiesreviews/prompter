@@ -1444,9 +1444,10 @@ export async function run({ browser, base, mode, dist, out }) {
   await cfCtx.close();
   ok("CamFrame on with OBS off: Saves to shows under OBS's dot, its switch turns CamFrame off (and the device forgets it), and Saves to still comes after; the paste window's line names that way");
 
-  // TOOLS-555: the not-found click asks the site for this computer's file, or opens the release page when the
+  // TOOLS-555: the not-found tip's link asks the site for this computer's file, or opens the release page when the
   // computer cannot be told. An Apple-chip Mac in Chrome says its chip; a Mac in Safari or Firefox has no
   // userAgentData and only says "MacIntel" (Intel and Apple chips alike), so it gets the release page.
+  // A click on the button itself downloads nothing: it turns the link off, as it does in every other state.
   const RELEASES = "https://github.com/techiesreviews/camframe/releases/latest";
   const computers = [
     { name: "an Apple-chip Mac", ua: { platform: "macOS", arch: "arm" }, file: "mac-arm64" },
@@ -1468,13 +1469,23 @@ export async function run({ browser, base, mode, dist, out }) {
     await pcPage.locator(".section").first().waitFor();
     await pcPage.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
     await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
-    await (await dock(pcPage, "#camframe-btn")).click();
-    const pcOpened = await pcPage.evaluate(() => window.__opened.map((a) => a[0]));
+    const pcBar = await dock(pcPage, "#camframe-btn");
+    await pcBar.hover();
+    await pcPage.locator("#camframe-tip:popover-open").waitFor();
+    const pcHref = await pcPage.locator("#camframe-tip a").getAttribute("href");
     const pcLive = await pcPage.evaluate(() => /^https?:$/.test(location.protocol));
-    assert.deepEqual(pcOpened, [pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES], `${pc.name} gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
+    assert.equal(pcHref, pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES, `${pc.name}'s link gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
+    let pcNew = 0;
+    pcCtx.on("page", () => pcNew++);
+    pcPage.on("download", () => pcNew++);
+    const pcUrl = pcPage.url();
+    await pcBar.click();
+    await pcPage.waitForTimeout(500);
+    assert.deepEqual([await pcPage.evaluate(() => window.__opened.length), pcNew, pcPage.url()], [0, 0, pcUrl], `a click on ${pc.name}'s CamFrame button opens no tab and downloads nothing`);
+    assert.deepEqual(await pcBar.evaluate((el) => [el.dataset.state, el.getAttribute("aria-pressed"), document.querySelector("#camframe-tip").matches(":popover-open")]), ["off", "false", false], "the click turns the link off, and the tip goes");
     await pcCtx.close();
   }
-  ok("CamFrame download: a Mac's click asks the site for the disk image for its chip (Apple or Intel), a Windows click for the installer, and a Mac that does not say its chip opens the release page");
+  ok("CamFrame download: a Mac's tip link asks the site for the disk image for its chip (Apple or Intel), a Windows one for the installer, and a Mac that does not say its chip gets the release page; a click on the button itself downloads nothing");
 
   // CamFrame off with OBS off (TOOLS-541 release fix): Saves to still comes under OBS's dot, so CamFrame can be
   // turned on without OBS. CamFrame's row comes first in the files popover then, so phones see it at once
@@ -4810,29 +4821,67 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
   // TOOLS-555 (Lex, 2026-12-05: "I want the tool tip to be very simple when it cannot connect, something like, download
-  // cameframe to connect with the prompter. when clicking it, it downloads latest release of camframe"): the bar's
-  // button keeps its orange dot, its tip is that one line, and a click opens the download in a new tab (the link stays on).
+  // cameframe to connect with the prompter"; then: "I don't want to click the camframe button to download it directly,
+  // do that as a link in the tooltip"): the bar's button keeps its orange dot and its switch, and its tip is that one
+  // line with "Download CamFrame" as a link. The tip stays open while the pointer moves onto the link, and Tab reaches it.
   const downloadTip = "Download CamFrame to connect with the Prompter";
-  const lostName = `CamFrame link: not found. ${downloadTip} (opens in a new tab)`;
-  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "not found: the bar's button has an orange dot and the one-line download tip; it opens a tab now, so no pressed state");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", downloadTip], "not found: the bar's button has an orange dot, is still a switch (on), and has the one-line download tip");
   await shot(C, "camframe-lost-desktop");
-  await C.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
   await C.keyboard.press("Escape");
+  const camTip = C.locator("#camframe-tip");
+  const camTipLink = camTip.locator("a");
+  const tipOpen = () => camTip.evaluate((el) => el.matches(":popover-open"));
   const camLostBar = await dock(C, "#camframe-btn");
   await camLostBar.hover();
-  await C.waitForFunction(() => getComputedStyle(document.querySelector("#camframe-btn"), "::after").opacity === "1");
-  const tipBox = { ...(await tipBoxOf(C, "#camframe-btn")), ...(await C.locator("#camframe-btn").evaluate((el) => ({ shown: getComputedStyle(el, "::after").opacity, room: innerWidth }))) };
-  assert.equal(tipBox.shown, "1", "the download tip shows on hover");
-  assert.ok(tipBox.left >= 0 && tipBox.right <= tipBox.room, `the one-line tip stays inside the window (${JSON.stringify(tipBox)})`);
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  assert.deepEqual(await camTip.evaluate((el) => [el.textContent, el.querySelector("a").textContent, el.parentElement.matches(".dock"), el.previousElementSibling.id]),
+    [downloadTip, "Download CamFrame", true, "camframe-btn"], "the tip is the one line, Download CamFrame is a link in it, and it comes right after the button (so Tab goes button, then link)");
+  assert.equal(await camLostBar.evaluate((el) => [getComputedStyle(el, "::after").display, el.getAttribute("aria-describedby")].join()), "none,camframe-tip", "the button's usual tip stands down for it, and the tip describes the button");
+  assert.deepEqual(await camTipLink.evaluate((el) => [el.target, el.rel]), ["_blank", "noopener"], "the link downloads in a new tab, so the Prompter stays open");
+  assert.match(await camTipLink.getAttribute("href"), /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
+  const [camTipBox, camBarBox] = [await camTip.boundingBox(), await camLostBar.boundingBox()];
+  const room = await C.evaluate(() => innerWidth);
+  assert.ok(camTipBox.x >= 0 && camTipBox.x + camTipBox.width <= room, `the one-line tip stays inside the window (${JSON.stringify(camTipBox)})`);
+  assert.ok(camTipBox.y + camTipBox.height <= camBarBox.y, `the tip sits above its button (${JSON.stringify([camTipBox, camBarBox])})`);
+  assert.ok(camTipBox.height < 40, `the tip is one line (${camTipBox.height}px tall)`);
   const camDock = await C.locator(".dock").boundingBox();
   await C.screenshot({ path: join(out, "camframe-download-tip-desktop.png"), clip: { x: Math.max(0, camDock.x - 160), y: camDock.y - 60, width: camDock.width + 320, height: camDock.height + 70 } });
   screenshots.push(join(out, "camframe-download-tip-desktop.png"));
-  await camLostBar.click();
-  const opened = await C.evaluate(() => window.__opened);
-  assert.equal(opened.length, 1, "one click opens one download");
-  assert.match(opened[0][0], /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
-  assert.deepEqual(opened[0].slice(1), ["_blank", "noopener"], "in a new tab, so the Prompter stays open");
-  assert.deepEqual(await barLook(), ["warn", null, lostName, downloadTip], "the click does not turn the link off: it keeps looking for CamFrame");
+  // The pointer goes from the button up onto the link, across the gap between them: the tip stays.
+  const linkBox = await camTipLink.boundingBox();
+  await C.mouse.move(linkBox.x + linkBox.width / 2, linkBox.y + linkBox.height / 2, { steps: 12 });
+  await C.waitForTimeout(600);
+  assert.equal(await tipOpen(), true, "the tip stays open while the pointer moves onto the link");
+  assert.equal(await camTipLink.evaluate((el) => el.matches(":hover")), true, "and the pointer is on the link");
+  // The pointer leaves: the tip goes.
+  await C.mouse.move(room / 2, 200);
+  await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  ok("CamFrame not found: hovering its bar button shows the one-line tip, and the pointer can move onto its Download CamFrame link; it goes when the pointer leaves");
+  // From the keyboard: Tab onto the button shows the tip, the next Tab is the link, Esc closes it and goes back to the button.
+  await dock(C, "#camframe-btn");
+  await C.mouse.move(room / 2, 200);
+  await C.evaluate(() => {
+    let before = document.querySelector("#camframe-btn").previousElementSibling;
+    while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
+    before.focus();
+  });
+  await C.keyboard.press("Tab");
+  assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "Tab reaches the CamFrame button");
+  await C.locator("#camframe-tip:popover-open").waitFor();
+  await C.keyboard.press("Tab");
+  assert.equal(await C.evaluate(() => document.activeElement.textContent), "Download CamFrame", "the next Tab is the link in the tip");
+  await C.waitForTimeout(400);
+  assert.equal(await tipOpen(), true, "the tip stays open while its link has focus");
+  await C.keyboard.press("Escape");
+  assert.equal(await tipOpen(), false, "Esc closes the tip");
+  assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "and focus goes back to the button");
+  await C.waitForTimeout(300);
+  assert.equal(await tipOpen(), false, "the tip does not open again as focus comes back");
+  await C.keyboard.press("Tab");
+  await C.keyboard.press("Tab");
+  await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  ok("CamFrame not found, from the keyboard: Tab onto the button shows the tip, the next Tab is its link, Esc closes it, and Tab past it closes it");
+  assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", downloadTip], "nothing here turned the link off: it keeps looking for CamFrame");
   assert.equal(await C.evaluate(() => localStorage.getItem("prompter-camframe")), "on", "still remembered on");
   await openPop(C, "#files-pop");
   // A cue while CamFrame is gone: tried twice, no note, scrolling carries on.
