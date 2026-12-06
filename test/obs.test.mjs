@@ -2683,17 +2683,24 @@ test("a script's scenes in order, each with its folder in the project and this s
   assert.deepEqual(sceneTakes([], "melapress", book, "v"), []);
 });
 
-test("best-takes.md's text from a script's scenes: the same as bestTakesMd given each scene's words and best take", () => {
+test("best-takes.md's text from a script's scenes: each scene by its words, each best take by its file", () => {
   const sections = [{ title: "INTRO" }, { title: "1. Cold open" }, { title: "2. What it costs" }];
-  const cold = sceneOf("1. Cold open");
-  let book = addTake(readTakes(null), "v", folderKey("melapress", cold.base), 1, 1);
-  book = addTake(book, "v", folderKey("melapress", cold.base), 2, 2);
-  const scenes = sceneTakes(sections, "melapress", book, "v");
-  const text = bestTakesText("melapress", scenes, "3 Dec 2026, 14:12");
-  assert.equal(text, bestTakesMd({
-    folder: "melapress", updated: "3 Dec 2026, 14:12",
-    scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length })),
-  }));
-  assert.match(text, new RegExp(`- 01 Cold open: take 2 of 2\n  ${cold.base}/0-${takeFile(cold.base, 2)}\n`));
-  assert.match(text, /- INTRO: no takes yet\n/, "a scene with no number goes by its tag");
+  const cold = folderKey("melapress", sceneOf("1. Cold open").base);
+  const costs = folderKey("melapress", sceneOf("2. What it costs").base);
+  let book = addTake(readTakes(null), "v", cold, 1, 1);
+  book = addTake(book, "v", cold, 2, 2);
+  for (const n of [1, 2, 3]) book = addTake(book, "v", costs, n, n);
+  book = starTake(book, "v", costs, 1);
+  const text = bestTakesText("melapress", sceneTakes(sections, "melapress", book, "v"), "3 Dec 2026, 14:12");
+  assert.equal(text, [
+    "# Melapress: best takes",
+    "Updated 3 Dec 2026, 14:12",
+    "",
+    "- INTRO: no takes yet",
+    "- 01 Cold open: take 2 of 2",
+    "  01-cold-open/0-scene-01-cold-open-take-02",
+    "- 02 What it costs: take 1 of 3",
+    "  02-what-it-costs/0-scene-02-what-it-costs-take-01",
+    "",
+  ].join("\n"));
 });
