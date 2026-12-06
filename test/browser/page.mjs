@@ -1482,7 +1482,7 @@ export async function run({ browser, base, mode, dist, out }) {
     pcPage.on("download", () => pcNew++);
     const pcUrl = pcPage.url();
     await pcBar.click();
-    await pcPage.waitForTimeout(500);
+    await pcPage.waitForTimeout(500); // nothing to wait for: proves no tab and no download come after the click
     assert.deepEqual([await pcPage.evaluate(() => window.__opened.length), pcNew, pcPage.url()], [0, 0, pcUrl], `a click on ${pc.name}'s CamFrame button opens no tab and downloads nothing`);
     assert.deepEqual(await pcBar.evaluate((el) => [el.dataset.state, el.getAttribute("aria-pressed"), document.querySelector("#camframe-tip").matches(":popover-open")]), ["off", "false", false], "the click turns the link off, and the tip goes");
     await pcCtx.close();
@@ -4886,7 +4886,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // The pointer goes from the button up onto the link, across the gap between them: the tip stays.
   const linkBox = await camTipLink.boundingBox();
   await C.mouse.move(linkBox.x + linkBox.width / 2, linkBox.y + linkBox.height / 2, { steps: 12 });
-  await C.waitForTimeout(600);
+  await C.waitForTimeout(600); // past the tip's hide delay, to prove it stays open
   assert.equal(await tipOpen(), true, "the tip stays open while the pointer moves onto the link");
   assert.equal(await camTipLink.evaluate((el) => el.matches(":hover")), true, "and the pointer is on the link");
   // The pointer leaves: the tip goes.
@@ -4906,12 +4906,12 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.locator("#camframe-tip:popover-open").waitFor();
   await C.keyboard.press("Tab");
   assert.equal(await C.evaluate(() => document.activeElement.textContent), "Download CamFrame", "the next Tab is the link in the tip");
-  await C.waitForTimeout(400);
+  await C.waitForTimeout(400); // past the tip's hide delay, to prove it stays open while its link has focus
   assert.equal(await tipOpen(), true, "the tip stays open while its link has focus");
   await C.keyboard.press("Escape");
   assert.equal(await tipOpen(), false, "Esc closes the tip");
   assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "and focus goes back to the button");
-  await C.waitForTimeout(300);
+  await C.waitForTimeout(300); // nothing to wait for: proves the tip does not open again as focus comes back
   assert.equal(await tipOpen(), false, "the tip does not open again as focus comes back");
   await C.keyboard.press("Tab");
   await C.keyboard.press("Tab");
@@ -4956,7 +4956,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await download.close();
   await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
   assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "the tip goes and focus is back on the button");
-  await C.waitForTimeout(350);
+  await C.waitForTimeout(350); // past the tip's show delay, to prove it does not open again
   assert.equal(await tipOpen(), false, "the tip does not open again as focus comes back");
   await camCtx.unroute("https://github.com/**");
   ok("CamFrame not found: Esc closes the tip however it opened, another popover closes it, and Enter on its link opens the download in a new tab, closes the tip and puts focus back on the button");
