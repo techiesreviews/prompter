@@ -605,8 +605,8 @@ for (const pop of document.querySelectorAll(".pop")) {
     // That focus only holds the bar when it is keyboard focus.
     const button = pop.shownBy;
     if (button?.isConnected && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
-    // The CamFrame tip held back while this popover was open shows now if the pointer or focus is still on its button.
-    if (camframeTipWanted()) showCamframeTip(CAMFRAME_TIP_SHOW_MS);
+    // The CamFrame tip held back while this popover was open shows now if the pointer or focus is still on its button (at once for keyboard focus, as usual).
+    if (camframeTipWanted()) showCamframeTip(camframeBarBtn.matches(":focus-visible") ? 0 : CAMFRAME_TIP_SHOW_MS);
   });
 }
 if (!anchored) window.addEventListener("resize", () => {
