@@ -1523,17 +1523,15 @@ let railDrawn = "";
 function drawRail(book, video) {
   const current = Math.max(0, scripts.now.active);
   const project = projectHere();
-  const html = scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const folder = folderKey(project, scene.base);
-    const t = takesFor(book, video, folder);
+  const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
+    const { i, scene, folder } = t;
     const view = takeView(t, picked[folder], false);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
     }).join("");
     const takes = t.takes.length ? `, ${t.takes.length} take${t.takes.length === 1 ? "" : "s"}` : "";
-    return `<div class="rail-scene"><button class="rail-go" type="button" data-i="${i}" aria-current="${i === current}" aria-label="Go to ${esc(say)}${takes}" title="${esc(s.title)}">${esc(scene.tag)}</button>${dots}</div>`;
+    return `<div class="rail-scene"><button class="rail-go" type="button" data-i="${i}" aria-current="${i === current}" aria-label="Go to ${esc(say)}${takes}" title="${esc(scripts.now.sections[i].title)}">${esc(scene.tag)}</button>${dots}</div>`;
   }).join("");
   if (railDrawn === html) return;
   const focused = recRail.contains(document.activeElement) && document.activeElement !== recRail ? document.activeElement : null;
@@ -1551,9 +1549,8 @@ function drawScenes(book = takesBook(), video = videoHere()) {
   const current = Math.max(0, scripts.now.active);
   const project = projectHere();
   let total = 0;
-  const html = scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const t = takesFor(book, video, folderKey(project, scene.base));
+  const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
+    const { i, scene } = t;
     const n = t.takes.length;
     total += n;
     const name = scene.number ? scene.words : "";
@@ -1603,24 +1600,10 @@ const whenText = (ms) => {
   return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
 
-/** A take's file name in its scene folder, without the 0-, as OBS is given it. */
-const takeFile = (base, take) => `scene-${base}-take-${String(take).padStart(2, "0")}`;
-
 /** The open script's scenes with their takes in this project, in script order. */
 function filesScenes(project = projectHere(), book = takesBook(), video = videoHere()) {
-  return scripts.now.sections.map((s, i) => {
-    const scene = sceneOf(s.title);
-    const folder = folderKey(project, scene.base);
-    return { i, scene, folder, ...takesFor(book, video, folder) };
-  });
+  return sceneTakes(scripts.now.sections, project, book, video);
 }
-
-/** best-takes.md's text for a project, from the open script's scenes. */
-const mdText = (project, scenes, updated) => bestTakesMd({
-  folder: project,
-  updated,
-  scenes: scenes.map((s) => ({ number: s.scene.number, words: s.scene.words || s.scene.tag, base: s.scene.base, best: s.best, count: s.takes.length })),
-});
 
 // A take OBS is still recording.
 const takeBusy = (project, base, take) => [...takeOf.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
@@ -1675,7 +1658,7 @@ function drawFiles() {
   if (filesFresh && html.includes(" new\"")) filesFresh = ""; // comes in once
 
   const when = bestUpdated(book, video); // the same time the add-on is sent, so the preview matches the file
-  const md = mdText(project, scenes, when ? whenText(when) : "").split("\n");
+  const md = bestTakesText(project, scenes, when ? whenText(when) : "").split("\n");
   // The lines as best-takes.md has them: the title, Updated, a blank line, then a scene per entry (one or two lines).
   const lines = [`<span class="ln h">${esc(md[0])}</span>`, `<span class="ln">${esc(md[1])}</span>`, `<span class="ln"> </span>`];
   let at = 3;
@@ -1870,7 +1853,7 @@ function sendFavourites(firstBase) {
   }
   if (!names.length) return Promise.resolve();
   const when = bestUpdated(book, videoHere()); // the script's last take or star, as the files popover shows it
-  return obs.markFavourite(names, { project, text: mdText(project, filesScenes(project, book), when ? whenText(when) : "") });
+  return obs.markFavourite(names, { project, text: bestTakesText(project, filesScenes(project, book), when ? whenText(when) : "") });
 }
 
 // Whether the OBS add-on runs (its TechiesPrompter/AddOn time moves between two reads): true, false, or null when not known
