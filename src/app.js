@@ -3843,9 +3843,15 @@ markInputs.forEach((input) => input.addEventListener("change", () => {
   sendFavourites(); // Plain sends nothing; the 0- already given stays
 }));
 camframeBtn.addEventListener("click", () => setCamframeOn(!camframe.on));
+// Safari and older Firefox send a tap's click as a plain MouseEvent with no pointer type, so the press before it says.
+let camframePress = "";
+camframeBarBtn.addEventListener("pointerdown", (e) => { camframePress = e.pointerType; });
+camframeBarBtn.addEventListener("pointercancel", () => { camframePress = ""; }); // the touch became a scroll: no click follows
 camframeBarBtn.addEventListener("click", (e) => {
+  const by = e.pointerType || camframePress;
+  camframePress = "";
   // Not found on a touch screen: the first tap shows the tip with its link (no hover there), the next is the switch.
-  if (camframe.state === "lost" && (e.pointerType === "touch" || e.pointerType === "pen") && !camframeTip.matches(":popover-open")) return showCamframeTip(0);
+  if (camframe.state === "lost" && (by === "touch" || by === "pen") && !camframeTip.matches(":popover-open")) return showCamframeTip(0);
   setCamframeOn(!camframe.on);
 });
 obsBtn.addEventListener("click", () => setObsOn(!obs.on));
