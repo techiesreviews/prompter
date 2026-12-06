@@ -4877,7 +4877,7 @@ export async function run({ browser, base, mode, dist, out }) {
     return [seen.textContent, el.querySelector("a").textContent, el.parentElement.matches(".dock"), el.previousElementSibling.id];
   }), [downloadTip, "Download CamFrame (opens in a new tab)", true, "camframe-btn"], "the tip is the one line, Download CamFrame is a link in it (its name says it opens a new tab), and it comes right after the button (so Tab goes button, then link)");
   assert.deepEqual(await camTipLink.locator(".sr-only").evaluate((el) => [el.textContent, el.getBoundingClientRect().width <= 1]), [" (opens in a new tab)", true], "the new-tab words are for screen readers only");
-  assert.equal(await camLostBar.evaluate((el) => [getComputedStyle(el, "::after").display, el.getAttribute("aria-describedby")].join()), "none,camframe-tip", "the button's usual tip stands down for it, and the tip describes the button");
+  assert.deepEqual(await camLostBar.evaluate((el) => [getComputedStyle(el, "::after").display, document.getElementById(el.getAttribute("aria-describedby"))?.textContent]), ["none", downloadTip], "the button's usual tip stands down for it, and the button is described by the tip's line without the link's new-tab words (the button itself opens no tab)");
   assert.deepEqual(await camTipLink.evaluate((el) => [el.target, el.rel]), ["_blank", "noopener"], "the link downloads in a new tab, so the Prompter stays open");
   assert.match(await camTipLink.getAttribute("href"), /^(\/api\/camframe-download\?for=(windows|mac-arm64|mac-x64)|https:\/\/github\.com\/techiesreviews\/camframe\/releases\/latest)$/, "the site's download for this computer, or CamFrame's release page");
   const [camTipBox, camBarBox] = [await camTip.boundingBox(), await camLostBar.boundingBox()];
@@ -4940,9 +4940,39 @@ export async function run({ browser, base, mode, dist, out }) {
   await (await dock(C, "#camframe-btn")).hover();
   await C.waitForTimeout(500); // past the tip's show delay, to prove it stays closed
   assert.deepEqual([await tipOpen(), await C.locator("#look-pop").evaluate((el) => el.matches(":popover-open"))], [false, true], "with a popover open, hovering the button does not show the tip");
+  // Esc closes Look; the pointer still rests on the button, so the tip shows now, as the bar's other tips do.
   await C.keyboard.press("Escape");
   await C.locator("#look-pop:popover-open").waitFor({ state: "detached" });
+  await C.locator("#camframe-tip:popover-open").waitFor({ timeout: 2000 });
   await C.mouse.move(room / 2, 200);
+  await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
+  // A popover opened during the tip's show delay: the tip never shows over it.
+  await (await dock(C, "#camframe-btn")).hover();
+  await C.evaluate(() => document.querySelector("#look-btn").click());
+  await C.waitForTimeout(400); // past the tip's show delay, to prove it stays closed
+  assert.deepEqual([await tipOpen(), await C.locator("#look-pop").evaluate((el) => el.matches(":popover-open"))], [false, true], "a popover opened while the tip waits to show: the tip stays closed");
+  await C.mouse.move(room / 2, 200);
+  await C.keyboard.press("Escape");
+  await C.locator("#look-pop:popover-open").waitFor({ state: "detached" });
+  // Keyboard focus on the button with a popover open: no tip, and Esc closes the popover; once it is gone, the tip
+  // shows for the focused button.
+  await C.evaluate(() => document.querySelector("#look-btn").click());
+  await C.locator("#look-pop:popover-open").waitFor();
+  await C.evaluate(() => {
+    let before = document.querySelector("#camframe-btn").previousElementSibling;
+    while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
+    before.focus();
+  });
+  await C.keyboard.press("Tab");
+  assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "Tab reaches the CamFrame button with Look open");
+  await C.waitForTimeout(100); // the tip shows at once on keyboard focus: proves it does not
+  assert.deepEqual([await tipOpen(), await C.locator("#look-pop").evaluate((el) => el.matches(":popover-open"))], [false, true], "with a popover open, keyboard focus on the button does not show the tip");
+  await C.keyboard.press("Escape");
+  await C.locator("#look-pop:popover-open").waitFor({ state: "detached" });
+  await C.locator("#camframe-tip:popover-open").waitFor({ timeout: 2000 });
+  await C.keyboard.press("Escape");
+  assert.equal(await tipOpen(), false, "the next Esc closes the tip");
+  await C.evaluate(() => document.activeElement?.blur());
   // Enter on the link opens the download in a new tab; the tip goes, focus is back on the button, the link stays on.
   await camCtx.route("https://github.com/**", (r) => r.fulfill({ body: "ok" }));
   await dock(C, "#camframe-btn");
@@ -5015,7 +5045,13 @@ export async function run({ browser, base, mode, dist, out }) {
     await C.keyboard.press("Escape");
     assert.deepEqual([await tipOpen(), await camAskBox.isVisible(), (await camBoxRow())[0]], [false, true, "Show the download."], "Esc closes only the tip: the box still shows its cue");
     await C.mouse.move(room / 2, 200);
-    while (await camAskBox.isVisible()) await C.keyboard.press("Escape"); // skips each cue, then the box closes
+    for (let i = 0; i < 2 && (await camAskBox.isVisible()); i++) await C.keyboard.press("Escape"); // skips each of the two cues
+    await camAskBox.waitFor({ state: "hidden" });
+    // Disconnect MCP, so the agent does not stay connected for the rest of this page.
+    await (await dock(C, ".open-btn")).click();
+    await C.locator("#open-menu .mcp-action").click();
+    await C.waitForFunction(() => !document.querySelector(".open-btn").dataset.dot);
+    if (await C.locator("#open-menu:popover-open").count()) await C.keyboard.press("Escape");
     ok("CamFrame not found, with the Producer's cue box open: the tip showing does not take the box's keys (Page Down moves to the next cue, the script stays), and Esc closes only the tip");
   }
   assert.deepEqual(await barLook(), ["warn", "true", "CamFrame link: not found", "CamFrame link: not found"], "nothing here turned the link off: it keeps looking for CamFrame");
@@ -5037,6 +5073,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.locator("#camframe-tip:popover-open").waitFor();
   await passCue(0, -120);
   await C.waitForTimeout(400);
+  assert.equal(await tipOpen(), true, "the tip still shows just before CamFrame answers");
   await passCue(0);
   await C.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "on");
   assert.deepEqual(await C.evaluate(() => [document.querySelector("#camframe-tip").matches(":popover-open"), document.querySelector(".dock #camframe-btn").getAttribute("aria-describedby")]),

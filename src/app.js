@@ -605,6 +605,8 @@ for (const pop of document.querySelectorAll(".pop")) {
     // That focus only holds the bar when it is keyboard focus.
     const button = pop.shownBy;
     if (button?.isConnected && (pop.contains(document.activeElement) || document.activeElement === document.body)) button.focus({ preventScroll: true });
+    // The CamFrame tip held back while this popover was open shows now if the pointer or focus is still on its button.
+    if (camframeTipWanted()) showCamframeTip(CAMFRAME_TIP_SHOW_MS);
   });
 }
 if (!anchored) window.addEventListener("resize", () => {
@@ -1260,6 +1262,9 @@ const camframeTipLink = camframeTip.querySelector("a");
 camframeTipLink.prepend(CAMFRAME_DOWNLOAD_LINK); // before the screen-reader-only " (opens in a new tab)"
 camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length));
 camframeTipLink.href = CAMFRAME_RELEASES;
+// The button's description: the tip's line without the link's new-tab words, as the button itself opens no tab.
+const camframeTipSays = $("#camframe-tip-says");
+camframeTipSays.textContent = CAMFRAME_DOWNLOAD_TIP;
 camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
 let camframeTipTimer = 0;
 const CAMFRAME_TIP_SHOW_MS = 300; // the bar's other tips wait as long: transition-delay: 300ms on .dock-btn:hover::after in page.html
@@ -1297,8 +1302,8 @@ for (const el of [camframeBarBtn, camframeTip]) {
   el.addEventListener("pointerleave", letGoCamframeTip);
   el.addEventListener("focusout", letGoCamframeTip);
 }
-// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), and only the tip: an open popover
-// under it stays for the next Esc.
+// Esc closes the tip wherever focus is (hovered open with focus elsewhere too), and only the tip: the cue box's Esc
+// (Skip) waits for the next press.
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || !camframeTip.matches(":popover-open")) return;
   e.preventDefault();
@@ -1357,7 +1362,7 @@ function drawCamframe() {
   camframeBarBtn.setAttribute("aria-label", name);
   camframeBarBtn.dataset.tip = name; // not found, the tip popover stands in for it
   if (lost) {
-    camframeBarBtn.setAttribute("aria-describedby", camframeTip.id);
+    camframeBarBtn.setAttribute("aria-describedby", camframeTipSays.id);
     if (was !== "lost" && camframeTipWanted()) showCamframeTip(0); // the pointer or focus was already on the button
   } else {
     camframeBarBtn.removeAttribute("aria-describedby");
