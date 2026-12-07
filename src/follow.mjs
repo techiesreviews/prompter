@@ -222,6 +222,18 @@ export function heardLink(links, heard, { tailWords = 8 } = {}) {
 }
 
 /**
+ * The links Follow my voice listens for (heardLink's candidates): the links of the active section, then
+ * the next section's, as `{ label, s, l, key: "s:l", url }`, where `url` is the link's address as
+ * `toUrl` gives it (the page passes its main screen address). Links inside a line are left out: their
+ * words are ordinary spoken words, so hearing them earlier would open the link early. They open at
+ * their line.
+ */
+export function voiceLinks(sections, active, toUrl = (url) => url) {
+  return [active, active + 1].flatMap((si) => (sections[si]?.links || [])
+    .flatMap((l, li) => (l.inText ? [] : [{ label: l.label, s: si, l: li, key: `${si}:${li}`, url: toUrl(l.url) }])));
+}
+
+/**
  * Follow my voice for one open script, fresh, at `line` (the line at the reading line; -1 before the
  * first): `follow` is where the voice is (followStart, then followWords), `final` how many of this speech
  * session's results are final and already followed, `linkKey` and `linkAt` the link the voice last opened

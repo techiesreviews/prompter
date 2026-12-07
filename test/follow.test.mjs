@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -218,6 +218,29 @@ test("a link inside a line: voice follow hears only its words, never the address
   assert.deepEqual(candidates.map((c) => c.label), ["the docs", "Plugin Check"]);
   assert.equal(heardLink(candidates, "and now run plugin check")?.l, 1);
   assert.equal(heardLink(candidates, "developer mozilla org"), null, "the address is not a label");
+});
+
+test("voiceLinks: the active section's links, then the next one's, never a link inside a line", () => {
+  const sections = [
+    { links: [{ label: "Zero", url: "https://zero.example/" }] },
+    { links: [{ label: "Patchstack", url: "https://patchstack.com/" }, { label: "the docs", url: "https://docs.example/", inText: true }, { label: "Plugin Check", url: "https://wordpress.org/plugins/plugin-check/" }] },
+    { links: [{ label: "Wordfence", url: "https://wordfence.com/" }] },
+    { links: [{ label: "Too far", url: "https://far.example/" }] },
+  ];
+  assert.deepEqual(voiceLinks(sections, 1), [
+    { label: "Patchstack", s: 1, l: 0, key: "1:0", url: "https://patchstack.com/" },
+    { label: "Plugin Check", s: 1, l: 2, key: "1:2", url: "https://wordpress.org/plugins/plugin-check/" },
+    { label: "Wordfence", s: 2, l: 0, key: "2:0", url: "https://wordfence.com/" },
+  ], "the inline link keeps its place number; earlier and later sections are left out");
+  assert.deepEqual(voiceLinks(sections, 2, (url) => `screen:${url}`).map((c) => c.url), ["screen:https://wordfence.com/", "screen:https://far.example/"], "the address goes through toUrl");
+  assert.deepEqual(voiceLinks(sections, 3).map((c) => c.key), ["3:0"], "no section after the last");
+  assert.deepEqual(voiceLinks([{}], 0), [], "a section with no links");
+  assert.deepEqual(voiceLinks([], -1), [], "no script sections at all");
+});
+
+test("voiceLinks on a parsed script: a link inside a sentence is not listened for", () => {
+  const [s] = parse("### **A**\n- Patchstack: https://patchstack.com/\nRead [the docs](https://developer.mozilla.org/en-US/) now.");
+  assert.deepEqual(voiceLinks([s], 0), [{ label: "Patchstack", s: 0, l: 0, key: "0:0", url: "https://patchstack.com/" }]);
 });
 
 // ---------- One speech result, followed (voiceStep) ----------

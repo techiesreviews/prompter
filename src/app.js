@@ -3490,7 +3490,7 @@ function onVoiceResult(e) {
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const { voice, line, word, link } = voiceStep(script.voiceLines, script.voice, results,
-    { links: voiceLinkCandidates(), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
+    { links: voiceLinks(scripts.now.sections, scripts.now.active, screenUrl), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
   script.voice = voice;
   const cur = main.querySelector(".cur");
   // While the reader scrolls, the line and its words are marked but the page is not moved: the place comes
@@ -3499,14 +3499,6 @@ function onVoiceResult(e) {
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
-}
-
-// Links inside a line are left out: their words are ordinary spoken words, so
-// hearing them earlier would open the link early. They open at their line.
-function voiceLinkCandidates() {
-  const { sections, active } = scripts.now;
-  return [active, active + 1].flatMap((si) => (sections[si]?.links || [])
-    .flatMap((l, li) => (l.inText ? [] : [{ label: l.label, s: si, l: li, key: `${si}:${li}`, url: screenUrl(l.url) }])));
 }
 
 const VOICE_ERRORS = {
