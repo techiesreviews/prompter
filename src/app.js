@@ -1253,8 +1253,8 @@ const camframeSays = () => ({ platform: navigator.userAgentData?.platform || nav
 if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then((v) => { camframeArch = v.architecture || ""; }, () => {});
 
 // Not found: the bar button's tip is only a "Download CamFrame" link to the newest CamFrame for this computer
-// (TOOLS-555), centred right above the button; a click on the button itself stays the switch. The tip is a popover so the pointer can
-// move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
+// (TOOLS-555), centred right above the button; a click on the button itself stays the switch. The tip is a
+// popover so the pointer can move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
 // and goes once neither the pointer nor focus is on the button or the tip (a short wait lets the pointer cross the gap).
 // A touch screen has no hover: there the first tap while not found shows the tip, and a tap with it open is the switch.
 const camframeTip = $("#camframe-tip");

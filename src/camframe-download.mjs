@@ -1,8 +1,8 @@
 // The CamFrame download (TOOLS-555): when CamFrame is not found, the control bar's CamFrame button's tip says only
 // CAMFRAME_DOWNLOAD_LINK, a link to the newest CamFrame for this computer (a click on the button itself stays the
-// switch; Lex, 2026-12-07: "Just make it say download camframe"). The page may not call GitHub (its CSP), so the link goes to the site's own
-// CAMFRAME_DOWNLOAD_PATH, and the Worker answers with a redirect to the
-// file of the release GitHub marks Latest. Whatever cannot be told (the computer, GitHub's answer) opens
+// switch; Lex, 2026-12-07: "Just make it say download camframe"). The page may not call GitHub (its CSP), so
+// the link goes to the site's own CAMFRAME_DOWNLOAD_PATH, and the Worker answers with a redirect to the file of
+// the release GitHub marks Latest. Whatever cannot be told (the computer, GitHub's answer) opens
 // CamFrame's release page instead. Inlined into the page whole, so the Worker's GitHub call lives in the
 // Worker-only src/camframe-latest.mjs, never here.
 

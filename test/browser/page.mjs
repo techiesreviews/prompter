@@ -1503,7 +1503,8 @@ export async function run({ browser, base, mode, dist, out }) {
   cfWatch(tp, "CamFrame not found on a touch screen");
   await tp.goto(`${base}/#demo`);
   await tp.locator(".section").first().waitFor();
-  await tp.addStyleTag({ content: ".cam-tip { position-area: none !important; position-try-fallbacks: none !important; }" });
+  // As a browser without anchor positioning skips the whole @supports block: its placement and its margins.
+  await tp.addStyleTag({ content: ".cam-tip { position-area: none !important; position-try-fallbacks: none !important; margin: 0 !important; }" });
   await tp.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "warn", null, { timeout: 15_000 });
   const tapBar = tp.locator(".dock #camframe-btn"); // no mouse here: the bar is up while the page has not scrolled
   const tapState = () => tp.evaluate(() => [document.querySelector("#camframe-btn").dataset.state, localStorage.getItem("prompter-camframe"), document.querySelector("#camframe-tip").matches(":popover-open")]);
@@ -1513,6 +1514,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const [tapTip, tapBtn] = [await tp.locator("#camframe-tip").boundingBox(), await tapBar.boundingBox()];
   assert.ok(tapTip.y + tapTip.height <= tapBtn.y && tapTip.x >= 0 && tapTip.x + tapTip.width <= DESKTOP.viewport.width, `without anchor positioning the page places the tip above its button, inside the window (${JSON.stringify([tapTip, tapBtn])})`);
   assert.ok(tapTip.x <= tapBtn.x + tapBtn.width && tapTip.x + tapTip.width >= tapBtn.x, "over its button's column");
+  assert.ok(Math.abs(tapTip.x + tapTip.width / 2 - (tapBtn.x + tapBtn.width / 2)) <= 1, `without anchor positioning the tip is centred on its button too (${JSON.stringify([tapTip, tapBtn])})`);
   await tp.touchscreen.tap(DESKTOP.viewport.width / 2, 300);
   await tp.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
   // Safari and older Firefox send the tap's click as a plain MouseEvent, with no pointer type: the touch press before it
