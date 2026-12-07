@@ -1252,19 +1252,18 @@ let camframeArch = "";
 const camframeSays = () => ({ platform: navigator.userAgentData?.platform || navigator.platform || "", userAgent: navigator.userAgent, touch: navigator.maxTouchPoints || 0 });
 if (/^Mac/i.test(camframeSays().platform)) navigator.userAgentData?.getHighEntropyValues?.(["architecture"]).then((v) => { camframeArch = v.architecture || ""; }, () => {});
 
-// Not found: the bar button's tip is one short line whose "Download CamFrame" is a link to the newest CamFrame for
-// this computer (TOOLS-555); a click on the button itself stays the switch. The tip is a popover so the pointer can
-// move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
+// Not found: the bar button's tip is only a "Download CamFrame" link to the newest CamFrame for this computer
+// (TOOLS-555), centred right above the button; a click on the button itself stays the switch. The tip is a
+// popover so the pointer can move onto the link and Tab can reach it: it shows after the other tips' 300 ms on hover, at once on keyboard focus,
 // and goes once neither the pointer nor focus is on the button or the tip (a short wait lets the pointer cross the gap).
 // A touch screen has no hover: there the first tap while not found shows the tip, and a tap with it open is the switch.
 const camframeTip = $("#camframe-tip");
 const camframeTipLink = camframeTip.querySelector("a");
 camframeTipLink.prepend(CAMFRAME_DOWNLOAD_LINK); // before the screen-reader-only " (opens in a new tab)"
-camframeTipLink.after(CAMFRAME_DOWNLOAD_TIP.slice(CAMFRAME_DOWNLOAD_LINK.length));
 camframeTipLink.href = CAMFRAME_RELEASES;
-// The button's description: the tip's line without the link's new-tab words, as the button itself opens no tab.
+// The button's description: the tip's words without the link's new-tab words, as the button itself opens no tab.
 const camframeTipSays = $("#camframe-tip-says");
-camframeTipSays.textContent = CAMFRAME_DOWNLOAD_TIP;
+camframeTipSays.textContent = CAMFRAME_DOWNLOAD_LINK;
 camframeTip.shownBy = camframeBarBtn; // where place() puts it without anchor positioning
 let camframeTipTimer = 0;
 const CAMFRAME_TIP_SHOW_MS = 300; // the bar's other tips wait as long: transition-delay: 300ms on .dock-btn:hover::after in page.html
@@ -3490,7 +3489,7 @@ function onVoiceResult(e) {
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const { voice, line, word, link } = voiceStep(script.voiceLines, script.voice, results,
-    { links: voiceLinkCandidates(), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
+    { links: voiceLinks(scripts.now.sections, scripts.now.active, screenUrl), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
   script.voice = voice;
   const cur = main.querySelector(".cur");
   // While the reader scrolls, the line and its words are marked but the page is not moved: the place comes
@@ -3499,14 +3498,6 @@ function onVoiceResult(e) {
   if (!link) return;
   scripts.unsettle();
   showLink(link.s, link.l, false);
-}
-
-// Links inside a line are left out: their words are ordinary spoken words, so
-// hearing them earlier would open the link early. They open at their line.
-function voiceLinkCandidates() {
-  const { sections, active } = scripts.now;
-  return [active, active + 1].flatMap((si) => (sections[si]?.links || [])
-    .flatMap((l, li) => (l.inText ? [] : [{ label: l.label, s: si, l: li, key: `${si}:${li}`, url: screenUrl(l.url) }])));
 }
 
 const VOICE_ERRORS = {

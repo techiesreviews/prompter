@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./runtime.mjs";
-import { CAMFRAME_DOWNLOAD_PATH, CAMFRAME_DOWNLOAD_TIP, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl } from "../src/camframe-download.mjs";
+import { CAMFRAME_DOWNLOAD_LINK, CAMFRAME_DOWNLOAD_PATH, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl } from "../src/camframe-download.mjs";
 import { CAMFRAME_LATEST_API, camframeDownloadTarget, pickCamframeAsset } from "../src/camframe-latest.mjs";
 
 const { default: worker } = await import("../src/worker.mjs");
@@ -17,8 +17,8 @@ const asset = (tag, name) => ({ name, browser_download_url: `${DL}/${tag}/${name
 const ELECTRON = { tag_name: "v0.9.0", assets: ["CamFrame-0.9.0-macOS-arm64.dmg", "CamFrame-0.9.0-macOS-arm64.zip", "CamFrame-0.9.0-macOS-x64.dmg", "CamFrame-0.9.0-macOS-x64.zip", "CamFrame-Portable-0.9.0-Windows-x64.exe", "CamFrame-Setup-0.9.0-Windows-x64.exe", "scenes.png"].map((n) => asset("v0.9.0", n)) };
 const RUST = { tag_name: "rust-v0.1.0", assets: ["CamFrame-Rust-0.1.0-macOS-arm64-beta.dmg", "CamFrame-Rust-0.1.0-macOS-arm64-beta.zip", "CamFrame-Rust-0.1.0-macOS-x64-beta.dmg", "CamFrame-Rust-0.1.0-macOS-x64-beta.zip", "CamFrame-Rust-Portable-0.1.0-Windows-x64.exe", "CamFrame-Rust-Setup-0.1.0-Windows-x64.exe", "SHA256SUMS.txt"].map((n) => asset("rust-v0.1.0", n)) };
 
-test("the tip is the one short line Lex asked for", () => {
-  assert.equal(CAMFRAME_DOWNLOAD_TIP, "Download CamFrame to connect with the Prompter");
+test("the tip says only Download CamFrame (Lex, 2026-12-07: \"Just make it say download camframe\")", () => {
+  assert.equal(CAMFRAME_DOWNLOAD_LINK, "Download CamFrame");
   assert.equal(CAMFRAME_RELEASES, "https://github.com/techiesreviews/camframe/releases/latest");
   assert.equal(CAMFRAME_LATEST_API, "https://api.github.com/repos/techiesreviews/camframe/releases/latest");
 });
