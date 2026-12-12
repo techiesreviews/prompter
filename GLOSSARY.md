@@ -45,6 +45,10 @@ _Avoid_: bullet (in screens and messages to Lex)
 A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, half the text size and never under 18px (TOOLS-552). Still open for Lex: reminder or note (see the open questions at the end).
 _Avoid_: note (on screen, until Lex decides)
 
+**Your words**:
+A reminder that starts with `Your words:`, such as `[Your words: why I switched]`, where the reader talks freely. It fills the whole screen with the next line small under it, and Follow my voice and auto-scroll stop there. The first three words of the next line, Space, arrow down or a tap go on; with auto-scroll, or after the last line, only a key or a tap does. Text only shows it too (TOOLS-577).
+_Avoid_: own-words cue, talking point
+
 **Camera cue**:
 A reminder that starts with Face and moves the CamFrame camera, such as `[Face full]`, `[Face small, bottom right]` or `[Face: Scene name]`.
 _Avoid_: camera direction, face note
@@ -128,7 +132,7 @@ How wide the script column is, from 20 to 100 % of the window, with the steps **
 **Lines** (a row ends only at a comma, full stop or other closing mark) or **Paragraphs** (lines flow on as one block).
 
 **Show**:
-**Everything**, or **Text only**, where reminders, camera cues and links are hidden and only the words to say are drawn.
+**Everything**, or **Text only**, where reminders, camera cues and links are hidden and only the words to say are drawn, with the **Your words** reminders.
 
 **What happens next**:
 The quiet strip, only in Text only, listing what comes next, each row with a kind word: **Camera**, **Page** or **You** (something for the reader's own hands). One that failed says **Missed**, with an **Open** button.
