@@ -60,6 +60,11 @@ test("an unclosed spotlight quote warns on its line and leaves the camera cue wo
   assert.match(classify('[Spotlight: “Pricing]').spotProblem, /closing quote/i);
 });
 
+test("matching outer quotes keep a Face sentence inside words with nested quotes", () => {
+  const text = 'Spotlight: “The "Pro" plan. Face ID”';
+  assert.deepEqual(classify(`[${text}]`), { type: "note", text, spot: { words: 'The "Pro" plan. Face ID' } });
+});
+
 test("a typed closing quote can finish pasted spotlight words", () => {
   for (const words of ['“Pricing"', '"Pricing”']) {
     const note = classify(`[Spotlight: ${words}. Face full.]`);
