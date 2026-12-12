@@ -85,6 +85,10 @@ What the plain address shows: "Your teleprompter", with Continue, Open a script 
 **Continue**:
 The start screen button that reopens the last script on this device, with the day it was saved when known.
 
+**Test address**:
+https://preview-prompter.techies.tools, where a new version waits for Lex to try it. Its start screen ends with "Preview" and the version; the live site shows neither.
+_Avoid_: staging, beta
+
 **Script column**:
 The centred column of words.
 

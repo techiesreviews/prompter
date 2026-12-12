@@ -5,7 +5,9 @@
 // (the page falls back to system fonts without them), and the browser helper's zip (helper/prompter-helper.zip).
 // Usage: node scripts/build.mjs [outDir=dist] [--host <host> | --host=<host>]
 // --host names the address the page is served from (default the live prompter.techies.tools): the relay's
-// WebSocket is allowed there, and any other address (the preview) asks search engines to stay away.
+// WebSocket is allowed there, and any other address (the preview) asks search engines to stay away and says
+// Preview with the commit it was built from on its start screen ("+" when files had changes not yet committed).
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, posix, resolve } from "node:path";
@@ -102,10 +104,25 @@ export function pageScript(files = INLINED, source = read) {
 /** The live address; a build for any other host (the preview) is kept out of search engines. */
 export const LIVE_HOST = "prompter.techies.tools";
 
-export function build(dir = join(root, "dist"), { host = LIVE_HOST } = {}) {
+/** The commit in the working folder, with "+" when files differ from it; "" in a copy without Git. */
+function commitHere() {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  try {
+    return git("rev-parse", "HEAD") + (git("status", "--porcelain") && "+");
+  } catch {
+    return "";
+  }
+}
+
+export function build(dir = join(root, "dist"), { host = LIVE_HOST, version = "" } = {}) {
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/.test(host)) throw new Error(`not a host name: ${host}`);
+  if (!/^([0-9a-f]{40}\+?)?$/.test(version)) throw new Error(`not a commit: ${version}`);
   const cssMarker = "/*@UI-CSS@*/";
-  const page = read("src/page.html");
+  const labelMarker = "      <!--@PREVIEW@-->\n";
+  const source = read("src/page.html");
+  if (!source.includes(labelMarker)) throw new Error(`src/page.html is missing ${labelMarker.trim()}`);
+  const label = `Preview ${version.slice(0, 7)}${version.slice(40)}`.trim();
+  const page = source.replace(labelMarker, host === LIVE_HOST ? "" : `      <p data-version="${version}">${label}</p>\n`);
   if (!page.includes(cssMarker)) throw new Error(`src/page.html is missing ${cssMarker}`);
   const template = page.replace(cssMarker, () => UI_CSS.map((file) => read(file).trim()).join("\n"));
   const marker = "<script>/*@APP@*/</script>";
@@ -135,7 +152,7 @@ export function build(dir = join(root, "dist"), { host = LIVE_HOST } = {}) {
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
   Permissions-Policy: camera=(), microphone=(self), geolocation=()
-/fonts/*
+${host === LIVE_HOST ? "" : "  X-Robots-Tag: noindex\n"}/fonts/*
   Cache-Control: public, max-age=2592000
 `;
   mkdirSync(dir, { recursive: true });
@@ -160,6 +177,6 @@ if (import.meta.main) {
     else if (args[i].startsWith("-") || dirs.length) { console.error(`Usage: node scripts/build.mjs [outDir=dist] [--host <host>] (not: ${args.slice(i).join(" ")})`); process.exit(2); }
     else dirs.push(args[i]);
   }
-  const { dir, html } = build(resolve(root, dirs[0] || "dist"), { host });
+  const { dir, html } = build(resolve(root, dirs[0] || "dist"), { host, version: host === LIVE_HOST ? "" : commitHere() });
   console.log(`Wrote ${dir}/index.html (${html.length} bytes), _headers, robots.txt, fonts/, helper/prompter-helper.zip for ${host}`);
 }
