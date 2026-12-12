@@ -23,8 +23,9 @@ export const REACHES = {
   // Follow my voice after a scroll by hand (its speech stand-in comes from the page suite).
   // Snap to the line (src/snap.mjs) moves the page for a wheel, an arrow key, a touch and the scrollbar too.
   "hand-scroll": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|speech\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/(hand-scroll|page)\.mjs$)/, RUNNER),
-  // A [Your words: …] reminder over the whole screen (its speech stand-in comes from the page suite).
-  "own-words": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|open-script\.mjs|speech\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/(own-words|page)\.mjs$)/, RUNNER),
+  // A [Your words: …] reminder over the whole screen (its speech stand-in comes from the page suite), plus the
+  // scene rail over it (the stand-in OBS) and the Producer's cue over it (the tab's end of the relay).
+  "own-words": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|open-script\.mjs|speech\.mjs|obs\.mjs|suggestions\.mjs|wire\.mjs|relay-link\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/obs-standin\.mjs$|test\/browser\/(own-words|page)\.mjs$)/, RUNNER),
   "*": either(/^(src\/(?!.*\.md$)|test\/browser\/)/, RUNNER),
 };
 

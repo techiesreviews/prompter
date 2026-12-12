@@ -732,7 +732,10 @@ function drawAsk() {
 // dragged too high for that (over text still far off), so it never covers the line being read. On the start screen (a live show set aside) it waits in the top
 // corner, clear of the start card.
 function placePill() {
-  const line = parseFloat(getComputedStyle(root).getPropertyValue("--line"));
+  // A [Your words: …] reminder that moved up brings its own line with it.
+  const up = ownUp();
+  const line = up ? ownCue.offsetTop - parseFloat(getComputedStyle(ownCue).marginBlockStart) - 3 : parseFloat(getComputedStyle(root).getPropertyValue("--line"));
+  if (up) root.style.setProperty("--own-line", `${line}px`); else root.style.removeProperty("--own-line");
   const top = recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light or Saves to
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
@@ -2886,7 +2889,10 @@ function drawNext() {
 // On a narrow screen the card sits at the top, over text already read, unless the reading line (or the
 // cue pill just above it) is dragged up into it: then it goes above the control bar and the notes over it
 // (their height is --dock-h), and above the cue pill when that went low too.
-new ResizeObserver(() => root.style.setProperty("--dock-h", `${dockWrap.offsetHeight}px`)).observe(dockWrap);
+new ResizeObserver(() => {
+  root.style.setProperty("--dock-h", `${dockWrap.offsetHeight}px`);
+  placePill(); // a reminder over the whole screen moves with it
+}).observe(dockWrap);
 new ResizeObserver(() => placeNext()).observe(nextUp); // shown, or a row more or less: never a layout on every scroll frame
 new ResizeObserver(placePill).observe(recWrap); // the record light shown, gone or wider: the pill, the speech note and the card at the top keep clear of it
 // How far the Reconnecting note stands above the line, as the page's styles lift it.
@@ -3450,7 +3456,7 @@ function drawOwn() {
   root.toggleAttribute("data-own-words", up);
   for (const covered of [main, $(".reading-line"), $(".next-up")]) covered.inert = up || askShowing;
   for (const edge of document.querySelectorAll(".edge")) edge.inert = up;
-  if (!up) return; // its words stay for the fade out
+  if (!up) { placePill(); return; } // its words stay for the fade out
   const { next } = own.stops[own.up];
   const goOn = goOnWords(voiceLines, own.stops, own.up);
   ownCue.innerHTML = ownTexts().map((t) => `<p>${esc(t)}</p>`).join("");
@@ -3468,6 +3474,7 @@ function drawOwn() {
     rows.push(`<p>${html}${esc(text.slice(at))}</p>`);
   }
   ownNext.innerHTML = rows.join("");
+  placePill();
 }
 /** Stop `n` over the whole screen, for a reader in section `section`. */
 function showOwn(n, section, heard = 0) {
