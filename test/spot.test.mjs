@@ -60,6 +60,14 @@ test("an unclosed spotlight quote warns on its line and leaves the camera cue wo
   assert.match(classify('[Spotlight: “Pricing]').spotProblem, /closing quote/i);
 });
 
+test("a typed closing quote can finish pasted spotlight words", () => {
+  for (const words of ['“Pricing"', '"Pricing”']) {
+    const note = classify(`[Spotlight: ${words}. Face full.]`);
+    assert.deepEqual(note.spot, { words: "Pricing" });
+    assert.deepEqual(note.cue, { size: "full" });
+  }
+});
+
 test("a spotlight with no spoken line after it in its section is a warning: it never goes on", () => {
   const script = "### **1 · DEMO · 00:00**\n\nSome words.\n\n[Spotlight: the table]\n\n### **2 · MORE · 01:00**\n\nMore words.\n";
   for (const preset of ["lex", "default"]) {

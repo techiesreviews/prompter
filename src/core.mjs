@@ -349,7 +349,7 @@ const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
 // A page's words may hold stops ("Yahoo! Finance", "the U.S. plan"), so a spotlight goes on past one,
 // up to a Face sentence, another Spotlight one, or a full stop before a capital letter: the next note
 // starts there. While the words are in quotes and the quote is still open, none of these ends them.
-const quoteOpen = (spot) => /^spotlight\s*:\s*(“[^”]*|"[^"]*)$/i.test(spot);
+const quoteOpen = (spot) => /^spotlight\s*:\s*["“][^"”]*$/i.test(spot);
 const nextNote = (spot, t) => /^face\b/i.test(t) || (spot.endsWith(".") && /^\p{Lu}/u.test(t));
 const missingSpotQuote = "Add the missing closing quote after the spotlight words.";
 const spotParts = (note, respectQuotes = true) => {
