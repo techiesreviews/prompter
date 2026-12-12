@@ -7,10 +7,14 @@ file wins.
 
 - **Landing branch `dev`, release branch `main`** (`branches` in `scripts/agents/kit.json`). Every
   change lands on `dev` through `scripts/agents/kit pr`; `main` only takes `dev`, through
-  `scripts/agents/kit pr --release --base main`. The live site is built from `main`. The preview,
-  https://preview.prompter.techies.tools, is its own Worker (`techies-prompter-preview`, `env.preview`
-  in `wrangler.jsonc`); `npm run deploy:preview` puts the working folder's build there and never
-  touches the live Worker.
+  `scripts/agents/kit pr --release --base main`. The live site changes only by hand, after Lex's go
+  (see Release).
+- **The test address**, https://preview-prompter.techies.tools, is its own Worker
+  (`techies-prompter-preview`, `env.preview` in `wrangler.jsonc`) with its own data. A push to `dev` runs
+  the tests and then puts that commit there (`.github/workflows/checks.yml`); when the tests fail, the
+  version that was there stays. Its start screen says Preview and the commit. `npm run deploy:preview` puts
+  the working folder's build there by hand and never touches the live Worker. The old address,
+  https://preview.prompter.techies.tools, shows the same build.
 - **Checks:** `kit unit` (all of `test/*.test.mjs`, about 2 s; `--affected` for a quick pass) on
   every change. The tests build the page themselves.
 - **Own check commands** (`scripts/agents/project.d/`):
@@ -24,7 +28,8 @@ file wins.
     (wheel, keys, scrollbar, a clicker), and `record-light.mjs` the OBS link and record light
     against a stand-in OBS (`test/obs-standin.mjs`, with and without a made-up password; never a
     real OBS), and `best-mark.mjs` the best take's 0- mark against the stand-in OBS and a folder in
-    the browser's own private storage (a stand-in folder picker; never a real disk), and
+    the browser's own private storage (a stand-in folder picker; never a real disk),
+    `preview-label.mjs` the test address's version line on the start screen (about 2 s), and
     `helper.mjs` the browser helper (`helper/`) loaded into Chromium: tabs on the main screen and
     Missed when a switch fails (about 20 s, local server). Run the small
     suite while working and the whole set before landing. What a suite checks lives in its file,
@@ -39,43 +44,59 @@ file wins.
 
 ## Visible changes
 
-- **Feature list:** none. **Screenshots:** `kit specs` (the page suite at desktop 1366×900 and mobile
+- **Feature list:** `docs/agents/features.md`. **Screenshots:** `kit specs` (the page suite at desktop 1366×900 and mobile
   390×844; the range-field suite's close-ups smaller).
 - Colours: `test/contrast.test.mjs` checks every text colour of the page and of each shared
   component in `src/ui/`; a component's new colour fails until it is listed there (`UI_COLOURS`).
 
 ## After a merge
 
-- None by default. A test build for Lex goes to the preview (`npm run deploy:preview`, from the
-  branch or `dev`), then a check that it loads:
-  `curl -s https://preview.prompter.techies.tools/ | grep -c <a string the change added>`.
+- The push to `dev` updates the test address and checks that the new commit answers; look that the
+  `preview` job of its `checks` run passed. When it failed on missing Cloudflare secrets, nothing was
+  updated: once they are there, re-run the failed job (it puts the same commit there). By hand, from a
+  clean checkout of `origin/dev`: `npm run deploy:preview`, then
+  `node scripts/check-version.mjs https://preview-prompter.techies.tools "$(git rev-parse HEAD)"`.
 
 ## Microphone, voice and CamFrame tests
 
-- Run them on https://preview.prompter.techies.tools or on `http://localhost` (`npx --no-install
+- Run them on https://preview-prompter.techies.tools or on `http://localhost` (`npx --no-install
   --package wrangler wrangler dev`, or the server `kit specs` starts), never on a `file://` copy: a
   file page asks for the microphone again after every restart and has no relay, while localhost
-  and the preview are secure contexts whose permission sticks. CamFrame accepts the live site,
-  the preview and localhost (`originAllowed` in CamFrame's `src/prompter-link.js`).
+  and the preview are secure contexts whose permission sticks. CamFrame accepts only the live site
+  and localhost (`originAllowed` in CamFrame's `src/prompter-link.js`), so test its link on localhost.
 
 ## Release
 
-- **Lex lets the lead ship a finished feature without asking (2026-10-28):** after the checks and
-  the review pass, land it on `dev`, then from a clean checkout of the new `origin/dev` release it
-  to `main` (`scripts/agents/kit pr --release --base main` opens the pull request but does not merge it),
-  merge that pull request once CI passes, then from a clean checkout of the new `origin/main`:
-  `scripts/agents/kit release-check && node scripts/build.mjs && npx --no-install --package
-  wrangler wrangler deploy`, and send Lex the live link. It deploys only the `techies-prompter`
-  Worker on `prompter.techies.tools`; never touch other Workers (for example `lex-prompter`),
-  routes or domains.
-- First-hour check: `curl -s https://prompter.techies.tools/ | grep -c <a string the change added>`.
+Nothing goes live without Lex's go, in his own words, for that version (Lex, 2026-12-12). What goes live
+is the exact commit Lex tried on the test address.
+
+1. Before asking, read which commit the test address shows; that is the one Lex tries and says go to:
+   `curl -s https://preview-prompter.techies.tools/ | grep -o 'data-version="[^"]*"'`.
+   A `+` at the end means a build by hand with uncommitted changes: never release that one. When `dev` has
+   moved on since Lex tried it, the test address shows the newer commit, so ask Lex to try that one.
+2. After Lex's go, from a clean checkout of `origin/dev` at that commit:
+   `scripts/agents/kit pr --release --base main`. It opens the pull request; merge it once CI passes. Then
+   `git fetch origin && git diff --quiet <commit> origin/main` must succeed: `main` holds the same files.
+3. Write down the version that is live now, for the way back:
+   `npx --yes wrangler@4.173.1 deployments status --env ""`.
+4. Make a clean folder at the tried commit and put it live from there:
+   `git worktree add --detach .scratch/live <commit>`, then in `.scratch/live`:
+   `npx --yes wrangler@4.173.1 deploy --env "" --message "<commit>"`.
+   It changes only the `techies-prompter` Worker on `prompter.techies.tools`; never touch other Workers
+   (for example `lex-prompter`), routes or domains.
+5. Check, in the same folder, that the live page is the page just built:
+   `curl -s https://prompter.techies.tools/ | cmp - dist/index.html && echo live`. Send Lex the live link
+   and remove the folder (`git worktree remove .scratch/live`).
+
+**The way back**, when the new version is wrong: `npx --yes wrangler@4.173.1 rollback <version from step 3>
+--env "" --message "<why>"`, then open the site. It takes seconds and needs no build. With `--env preview`
+the same command takes the test address back. Cloudflare refuses to go back past a change to `migrations`
+in `wrangler.jsonc`; then fix forward instead.
 
 ## Reviews
 
-- Claude Opus stays the main reviewer (`kit review`, and `kit pr`'s review), then the kit's second look.
-  Since 2026-11-09 (Lex) GPT, through Codex, may take the second look or a review asked on purpose
-  (`kit review --second gpt`). The second look's models and their order are in `second-look.json` in
-  the kit's own folder (`scripts/agents/kit --home` prints it).
+- Claude Opus and Codex take turns: one builds, the other reviews, and they swap on the next job (Lex,
+  2026-12-12). The job's brief names both; the builder sets the reviewer with `ASE_REVIEW_MODEL`.
 
 ## Other
 

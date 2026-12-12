@@ -14,7 +14,7 @@
 
 /** The Prompter's sites: the live one, its preview, and this computer for tests. */
 export function prompterSite(origin) {
-  return origin === "https://prompter.techies.tools" || origin === "https://preview.prompter.techies.tools"
+  return origin === "https://prompter.techies.tools" || origin === "https://preview-prompter.techies.tools"
     || /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(String(origin));
 }
 

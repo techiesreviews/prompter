@@ -9,7 +9,7 @@
     {
       "matches": [
         "https://prompter.techies.tools/*",
-        "https://preview.prompter.techies.tools/*",
+        "https://preview-prompter.techies.tools/*",
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],

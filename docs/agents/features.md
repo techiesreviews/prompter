@@ -66,3 +66,13 @@ Each entry:
 - Phone: yes
 - Spec: `test/browser/page.mjs`
 - Steps: none yet (no kit shots command)
+
+## Start screen
+
+### F-start-01 The test version says Preview
+- Try: Open https://preview-prompter.techies.tools and look at the last line of the start screen; open the demo. Then open https://prompter.techies.tools.
+- Good: On the test address the start screen's small grey last line says Preview and seven characters of the version, in the same style as the lines above it. It is gone once a script is open, so it is never in the script, over the camera picture or in a recording. The live site shows no such line.
+- Files: `scripts/build.mjs`, `src/page.html`
+- Phone: yes
+- Spec: `test/browser/preview-label.mjs`
+- Steps: none yet (no kit shots command)

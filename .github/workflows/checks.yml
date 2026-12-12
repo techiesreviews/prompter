@@ -1,4 +1,6 @@
 # The unit tests on every push to dev or main and on every pull request (`kit unit` runs the same files locally).
+# A push to dev that passes them then updates https://preview-prompter.techies.tools. The live site is never
+# updated from here: see "Release" in docs/agents/kitchen-extras.md.
 name: checks
 on:
   push:
@@ -6,6 +8,10 @@ on:
   pull_request:
 permissions:
   contents: read
+# One dev run at a time, tests included, so an older commit never lands on the test address after a newer one.
+concurrency:
+  group: checks-${{ github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
+  cancel-in-progress: false
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -18,3 +24,34 @@ jobs:
       # LuaJIT runs the OBS add-on's tests (test/obs-addon.test.mjs); OBS runs its scripts in the same Lua.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends luajit
       - run: node --test test/*.test.mjs
+
+  preview:
+    needs: unit
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check that the Cloudflare secrets are there
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error title=Test version NOT updated::Add the repository secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, then re-run this job."
+            exit 1
+          fi
+      # The commit the tests above ran on, also when dev has moved on since.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Update the test version
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npm run deploy:preview
+      - name: Check that the new version answers
+        run: node scripts/check-version.mjs https://preview-prompter.techies.tools ${{ github.sha }}
