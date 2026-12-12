@@ -212,14 +212,26 @@ export async function run({ browser, base, out }) {
       assert.equal(await page.locator(pop).isVisible(), false, pop + " closed");
       await until(page, { up: true, y }, pop + " closes without skipping the question");
     }
-    await page.locator("#look-btn").click();
-    await page.locator(".line-handle").click({ position: { x: 250, y: 10 } });
-    assert.equal(await page.locator("#look-pop").isVisible(), false);
-    await until(page, { up: true, y }, "closing Look on the reading line also waits");
     await question.click();
     await until(page, { up: false, at: "Charlie forests hide small birds." }, "the next click goes on");
     await done(page);
     ok("closing Look, Open, Main screen or Follow my voice leaves the question in place");
+  }
+  {
+    const page = await waiting();
+    const handle = page.locator(".line-handle");
+    const pct = await handle.getAttribute("aria-valuenow");
+    await page.mouse.move(683, 890);
+    await page.locator("#look-btn").click();
+    await handle.click({ position: { x: 250, y: 10 } });
+    assert.equal(await page.locator("#look-pop").isVisible(), false);
+    assert.ok((await state(page)).up, "closing Look on the line keeps the question waiting");
+    assert.ok(!await handle.evaluate((el) => el === document.activeElement), "the line did not take keyboard focus");
+    await page.keyboard.press("ArrowDown");
+    await until(page, { up: false }, "ArrowDown goes on after closing Look");
+    assert.equal(await handle.getAttribute("aria-valuenow"), pct);
+    await done(page);
+    ok("closing Look on the line leaves ArrowDown to the question");
   }
   {
     const page = await waiting();
@@ -239,10 +251,14 @@ export async function run({ browser, base, out }) {
     const page = await waiting({ width: 390, height: 844, hasTouch: true });
     const handle = page.locator(".line-handle");
     const before = (await handle.boundingBox()).y;
+    await page.mouse.move(190, 840);
+    await page.locator("#look-btn").tap();
+    await page.locator("#look-pop:popover-open").waitFor();
     const touch = await page.context().newCDPSession(page);
     for (const [type, dy] of [["touchStart", 12], ["touchMove", -42], ["touchMove", -65], ["touchEnd", 0]]) {
-      await touch.send("Input.dispatchTouchEvent", { type, touchPoints: dy ? [{ x: 190, y: before + dy }] : [] });
+      await touch.send("Input.dispatchTouchEvent", { type, touchPoints: dy ? [{ x: 18, y: before + dy }] : [] });
     }
+    assert.equal(await page.locator("#look-pop").isVisible(), false);
     assert.ok((await handle.boundingBox()).y < before - 50, "the reading line moved");
     assert.ok((await state(page)).up, "dragging the line keeps the question waiting");
     await handle.tap();
@@ -465,8 +481,13 @@ Echo canyons repeat every shout.
       await question.tap();
       assert.equal(await phone.locator(".rec-rail:focus-within").count(), 0);
       assert.ok((await state(phone)).up, "closing the rail keeps the question waiting");
-      await question.tap();
-      await until(phone, { up: false }, "the next tap goes on");
+      await phone.locator(".rec-rail").tap();
+      await phone.locator(".rec-rail:focus-within").waitFor();
+      await phone.locator(".line-handle").tap();
+      assert.equal(await phone.locator(".rec-rail:focus-within").count(), 0);
+      assert.ok((await state(phone)).up, "closing the rail on the line also waits");
+      await phone.locator(".line-handle").tap();
+      await until(phone, { up: false }, "the next tap on the line goes on");
       await done(phone);
       ok("a tap outside the scene rail closes only the rail");
 

@@ -1031,7 +1031,7 @@ function snapSettleNow() {
   if (voiceScrolling || lineDrag || autoFrame || ownUp()) return;
   snap.settle();
 }
-let lineDrag = null; // { id, offset, from, start, slop, moved } while a pointer drags the handle
+let lineDrag = null; // { id, offset, from, start, slop, moved, dismissed } while a pointer drags the handle
 let dragFrame = 0;
 let dragY = 0;
 let lastTap = -Infinity; // two taps (or clicks) on the handle without a move reset the line
@@ -1074,10 +1074,12 @@ function moveLine(frac, save = false) {
 
 // Mouse, pen and touch drag it the same way; the page does not scroll under a finger (touch-action: none).
 handle.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || (ownUp() && dismissingPanel)) return;
+  if (e.button !== 0) return;
+  // Prevent focus moving to the slider. A focused rail still needs to close.
+  if (ownUp() && recRail.contains(document.activeElement)) document.activeElement.blur();
   e.preventDefault();
   handle.setPointerCapture(e.pointerId);
-  lineDrag = { id: e.pointerId, offset: e.clientY - reading.y, from: e.clientY, start: lineFrac, slop: e.pointerType === "mouse" ? CLICK_SLOP : TAP_SLOP, moved: false };
+  lineDrag = { id: e.pointerId, offset: e.clientY - reading.y, from: e.clientY, start: lineFrac, slop: e.pointerType === "mouse" ? CLICK_SLOP : TAP_SLOP, moved: false, dismissed: dismissingPanel };
   handle.dataset.dragging = "true";
 });
 // The line lies over the script: a link under it still opens with a click or tap.
@@ -1095,10 +1097,11 @@ function endLineDrag(e) {
   if (lineDrag?.id !== e.pointerId) return;
   cancelAnimationFrame(dragFrame);
   dragFrame = 0;
-  const { offset, start, moved } = lineDrag;
+  const { offset, start, moved, dismissed } = lineDrag;
   lineDrag = null;
   delete handle.dataset.dragging;
   if (e.type === "pointerup" && moved) { lastTap = -Infinity; moveLine((e.clientY - offset) / viewHeight(), true); return; }
+  if (e.type === "pointerup" && ownUp() && dismissed) return;
   const link = e.type === "pointerup" && linkUnder(e);
   if (link) { lastTap = -Infinity; moveLine(start, true); link.click(); return; }
   // A tap or click keeps the line where it was, unless it is the second one in
