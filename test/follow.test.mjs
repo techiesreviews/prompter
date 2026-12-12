@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { retakeHearing, retakeSentence, commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -659,8 +659,7 @@ test("words heard while the Producer's cue box shows are never followed, also th
   assert.deepEqual(voiceHoldSession(VOICE_FREE, 1500), VOICE_FREE, "nothing held: a new session holds nothing");
 });
 
-test("again only counts once, alone, after a pause before the first interim word", async () => {
-  const { retakeHearing } = await import("../src/follow.mjs");
+test("again only counts once, alone, after a pause before the first interim word", () => {
   const read = [said("start the camera")];
   const before = retakeHearing(null, read, 10);
   const event = (text, ms, final = true) => retakeHearing(before, [...read, said(text, final)], 10 + ms);
@@ -679,8 +678,7 @@ test("again only counts once, alone, after a pause before the first interim word
   assert.equal(retakeHearing(before, [...read, said("start"), said("again")], 3000).command, false, "split in one event");
 });
 
-test("a retake starts at the last sentence actually spoken within this paragraph", async () => {
-  const { retakeSentence } = await import("../src/follow.mjs");
+test("a retake starts at the last sentence actually spoken within this paragraph", () => {
   const text = ["It costs 3.50 today. Every time I start again,", "those words trip me up.", "What happens next?"];
   assert.deepEqual(retakeSentence(text, 0, 3), { line: 0, word: 0 });
   assert.deepEqual(retakeSentence(text, 1, 2), { line: 0, word: 5 });
@@ -695,4 +693,18 @@ test("the last matched word survives a long stumble, empty lines and a recogniti
   assert.equal(read.follow.line, 2);
   assert.deepEqual(voiceSession(read).follow.last, { line: 0, word: 1 });
   assert.equal(voiceAt(read, 0).follow.last, undefined);
+});
+
+test("confirmation of unchanged speech does not eat the quiet before again", () => {
+  const guess = retakeHearing(null, [said("blue mountains", false)], 200);
+  const final = retakeHearing(guess, [said("Blue mountains.")], 900);
+  assert.ok(retakeHearing(final, [said("Blue mountains."), said("again")], 1600).command);
+  const changed = retakeHearing(guess, [said("blue mountains meet")], 900);
+  assert.ok(!retakeHearing(changed, [said("blue mountains meet"), said("again")], 1600).command);
+});
+
+test("sentence breaks survive a line without words and non-Latin punctuation", () => {
+  for (const fullStop of [".", "؟", "।"]) {
+    assert.deepEqual(retakeSentence(["First" + fullStop, "🤔", "Start here."], 2, 1), { line: 2, word: 0 });
+  }
 });

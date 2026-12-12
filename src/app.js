@@ -3686,7 +3686,10 @@ function retake(results) {
   book.push({ script: videoKey([script.text]), project: projectHere(), section: script.sections[script.voiceSections[line]].title,
     line: Number(el.dataset.source), word: start.word + 1, text: el.textContent, time: new Date(now).toISOString(),
     take: recording ? obs.take : null, recordingMs: recording ? Math.max(0, now - obs.since) : null });
-  unsavedRetakes = store.set(STORED.retakes, JSON.stringify(book)) ? null : book;
+  const saved = store.set(STORED.retakes, JSON.stringify(book));
+  if (!saved && !unsavedRetakes) setStatus("Retakes can’t be saved on this device. Please download them before closing this tab.");
+  unsavedRetakes = saved ? null : book;
+  $('[data-action="retakes"]').title = saved ? "" : "Only in this tab. Download before closing.";
   showRetakes();
   // Forget both the bad take and the command, including any label they might have opened.
   script.voice = voiceFrom(script.voice, line, results);
@@ -3696,6 +3699,7 @@ function retake(results) {
   snapDisarm();
   voiceBrought = -1;
   markLine(line, true, start.word, false);
+  lastScrollY = window.scrollY; // our jump, so the control bar stays tucked
 }
 
 // Each speech result event goes to ownWordsStep (src/own-words.mjs), which decides where the voice is and
@@ -3712,7 +3716,9 @@ function onVoiceResult(e) {
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
-  if (!ownUp() && !handScrolling && !script.voice.waiting && script.voice.follow.moved) {
+  const { follow } = script.voice;
+  // A scripted “again” wins, even when the reader takes a breath right before it.
+  if (!ownUp() && !handScrolling && !script.voice.waiting && follow.moved && script.voiceLines[follow.line]?.[follow.word] !== "again") {
     if (retakeSpeech.pending) return;
     if (retakeSpeech.command) { retake(results); return; }
   }

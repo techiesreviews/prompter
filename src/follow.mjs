@@ -399,7 +399,10 @@ export function retakeHearing(previous, results, now) {
   const final = open < 0 ? results.length : open;
   const paused = previous?.open ? previous.paused : now - (previous?.at ?? -Infinity) >= VOICE_PAUSE_MS;
   const alone = paused && results.length === first + 1 && /^\s*again[.!?,…]*\s*$/i.test(results[first].transcript);
-  return { final, at: now, open: open >= 0, paused: paused && first === final && results.length === first + 1,
+  // A late confirmation of a guess says nothing new about when the reader spoke.
+  const words = results.slice(first).flatMap((r) => speechWords(r.transcript)).join(" ");
+  const at = previous?.open && previous.words === words ? previous.at : now;
+  return { final, at, words, open: open >= 0, paused: paused && first === final && results.length === first + 1,
     pending: alone && open >= 0, command: alone && open < 0 };
 }
 
@@ -418,11 +421,11 @@ export function retakeSentence(texts, line, heard) {
     for (const [word, span] of spans.entries()) {
       if (k === line && word >= heard) break;
       if (!span) continue;
-      if (/[.!?…][”’"'»)]*\s|[。！？]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
+      if (/[.!?…][“‘”’"'»›」』)）\]]*\s|[。！？؟।]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
       between = "";
       end = span[1];
     }
-    between = text.slice(end) + " ";
+    between += text.slice(end) + " ";
   }
   return start;
 }
