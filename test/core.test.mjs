@@ -421,6 +421,22 @@ test("the demo script follows the lex preset and starts with a PREP checklist", 
   ], "and camera cues for CamFrame");
 });
 
+test("the demo gives the speaker a reminder and a quoted spotlight to practise fixing", async () => {
+  const { DEMO_SCRIPT } = await import("../src/core.mjs");
+  const entries = parse(DEMO_SCRIPT).flatMap((s) => s.entries);
+  const reminder = entries.findIndex((e) => e.own);
+  assert.ok(reminder > 0, "the demo includes a Your words reminder");
+  assert.equal(entries[reminder + 1].type, "say", "a spoken line resumes the script");
+  const spot = entries.find((e) => e.spot);
+  assert.ok(spot, "the demo has a spotlight");
+  const lines = DEMO_SCRIPT.split("\n");
+  assert.equal(lines[spot.line - 1], `[Spotlight: "${spot.spot.words}"]`);
+  lines[spot.line - 1] = lines[spot.line - 1].replace('"]', ']');
+  const { problems } = check(lines.join("\n"), "lex");
+  assert.deepEqual(problems.map((p) => [p.code, p.line]), [["spotlight", spot.line]]);
+  assert.match(problems[0].message, /missing closing quote/);
+});
+
 test("cueChoices: the cue lines the list offers read back as the same cues, the layout Scenes first", async () => {
   const { cueChoices, faceCue } = await import("../src/core.mjs");
   const all = cueChoices(["Interview", "live small corner", "Odd. name", "Ready?", "A;B", "Go!", "Has [bracket]", "x".repeat(41), " padded", "Demo"], ["Live right large", "Live small corner"]);

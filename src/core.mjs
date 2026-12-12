@@ -150,7 +150,9 @@ Thanks for watching.
 /**
  * The demo the page opens from its start screen ("Try the demo"): how to be a
  * better speaker with a prompter. It follows the "lex" preset and teaches the
- * format by example, including camera cues for CamFrame (section 4 uses the two layout Scenes the page saves
+ * format by example, including a Your words reminder (section 1), a quoted
+ * spotlight on the Eye contact page (section 2) and camera cues for CamFrame
+ * (section 4 uses the two layout Scenes the page saves
  * in CamFrame, a corner and full; sections 2 and 5 use the corner for a page on the main screen),
  * a link that opens itself and one inside a sentence (section 5).
  */
@@ -186,7 +188,8 @@ QL: Why answer, not recite?
 [Read the question silently.]
 
 Answer in your own words.
-You sound like yourself.
+[Your words: Why use prompts?]
+You sound more like yourself.
 Short lines are reminders.
 Glance down, then look up.
 
@@ -203,6 +206,7 @@ QL: Where should your eyes be?
 
 [Turn on the CamFrame link.]
 [Face small, bottom right]
+[Spotlight: "Eye contact"]
 Put text under the camera.
 Choose a narrow column.
 Your eyes move less.

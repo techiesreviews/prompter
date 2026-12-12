@@ -387,7 +387,10 @@ function cueHtml(it, space) {
 const ZOOM_ICON = `<svg class="cue-icon" width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/></svg>`;
 function spotHtml(it, space, n) {
   const rest = it.cue ? "" : spotRest(it.text);
-  return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(it.spot.words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span></p>`;
+  const demo = scripts.now.text === DEMO_SCRIPT;
+  const words = demo ? `"${it.spot.words}"` : it.spot.words;
+  const practice = demo ? '<button class="btn" type="button" data-action="try-quote">Try a missing quote</button>' : "";
+  return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span>${practice}</p>`;
 }
 
 // The script reads in paragraphs, as blocksOf (core) groups its lines. In the Lines layout a row
@@ -3780,14 +3783,30 @@ pasteDialog.querySelector(".cue-select").addEventListener("change", () => {
 
 $("#paste-text").addEventListener("input", (event) => {
   $(".paste-error").hidden = true;
-  const warning = $(".paste-warning");
-  const text = event.target.value;
+  showQuoteWarning(event.target.value, $(".paste-warning"));
+});
+
+function showQuoteWarning(text, warning) {
   const entry = /spotlight/i.test(text) && parse(text).flatMap((s) => s.entries).find((e) => e.spotProblem === missingSpotQuote);
   const message = entry ? `Line ${entry.line}: ${entry.spotProblem}` : "";
   if (warning.textContent === message) return;
   warning.hidden = !message;
   warning.textContent = message;
-});
+}
+
+// Practise on a copy. Neither the open script nor a draft in Paste a script changes.
+const quoteDemo = $("#quote-demo");
+const quoteText = quoteDemo.querySelector("textarea");
+const checkDemoQuote = () => showQuoteWarning(quoteText.value, quoteDemo.querySelector('[role="status"]'));
+quoteText.addEventListener("input", checkDemoQuote);
+function tryQuote() {
+  setAuto(false);
+  const at = DEMO_SCRIPT.indexOf('"]', DEMO_SCRIPT.indexOf("[Spotlight:"));
+  quoteText.value = DEMO_SCRIPT.slice(0, at) + DEMO_SCRIPT.slice(at + 1);
+  quoteText.setSelectionRange(at, at);
+  checkDemoQuote();
+  showDialog(quoteDemo);
+}
 
 function openPaste() {
   $(".paste-error").hidden = true;
@@ -4069,6 +4088,7 @@ document.addEventListener("click", (e) => {
   if (button.closest(".pop") && !KEEP_OPEN.has(action)) hidePopovers(); // these confirm in place
   if (action === "open-file") fileInput.click();
   else if (action === "paste") openPaste();
+  else if (action === "try-quote") tryQuote();
   else if (action === "open-paste") submitPaste();
   else if (action === "insert-cue") insertCue();
   else if (action === "close-dialog") button.closest("dialog").close();
@@ -4125,7 +4145,7 @@ document.addEventListener("keydown", (e) => {
   // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
-  if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail")) return;
+  if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail, .spot button")) return;
   if (ownUp() && (k === " " || k === "ArrowDown")) { e.preventDefault(); if (!e.repeat) goOnOwn(); return; } // a held key goes on once
   if (ownUp() && ["ArrowUp", "Home", "End"].includes(k)) hideOwn(); // back to the script, which the key then moves
   if (k === " ") { e.preventDefault(); toggleAuto(); }

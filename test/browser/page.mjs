@@ -489,6 +489,25 @@ export async function run({ browser, base, mode, dist, out }) {
     return p;
   };
   const showsStart = (page) => page.locator(".empty:not([hidden])").waitFor();
+  const tryDemoQuote = async (page, size) => {
+    assert.match(await page.locator(".script .own").innerText({ timeout: 2000 }), /Your words:/);
+    const spot = page.locator(".script .spot");
+    assert.match(await spot.innerText(), /Spotlight: "Eye contact"/);
+    await closeUp(page, ".script .spot", `demo-spot-${size}`);
+    await spot.getByRole("button", { name: "Try a missing quote" }).click();
+    const dialog = page.locator("dialog[open]");
+    const line = DEMO_SCRIPT.split("\n").findIndex((s) => s.startsWith("[Spotlight:")) + 1;
+    const warning = dialog.getByRole("status");
+    assert.match(await warning.innerText(), new RegExp(`Line ${line}: .*missing closing quote`));
+    await shot(page, `demo-quote-${size}`);
+    await page.keyboard.insertText('"');
+    assert.equal(await dialog.locator("textarea").inputValue(), DEMO_SCRIPT, "the cursor was at the missing quote");
+    assert.ok(await warning.isHidden(), "typing the quote clears the warning");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    assert.equal(await page.evaluate(() => location.hash), "#demo");
+    await page.evaluate(() => window.scrollTo(0, 0));
+    ok(`Try the demo (${size}): Your words, quoted spotlight, warning on line ${line} and one keystroke to fix it`);
+  };
 
   // ---- Desktop: the start screen ----
   const desktop = await browser.newContext(DESKTOP);
@@ -597,6 +616,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
     ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Reading look", "Main screen: off", "CamFrame link: off"]);
   await shot(page, "demo-desktop");
+  await tryDemoQuote(page, "desktop");
   ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Look, main screen (no mic without the speech API), centred at the bottom");
 
   // Lines still to be read are white in every section (TOOLS-486), never faded with opacity.
@@ -4380,6 +4400,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
+  await tryDemoQuote(m, "mobile");
   // Just above a phone's width, all nine buttons (CamFrame too) still fit one row of 44px targets.
   await m.setViewportSize({ width: 641, height: 844 });
   await noOverflow(m, "641px demo");
