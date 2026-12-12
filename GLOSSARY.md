@@ -71,7 +71,7 @@ A named set of rules the checker applies: **lex** (five words a line, a main que
 The check of a script against its preset, which lists errors and warnings.
 
 **Demo**:
-The built-in example script behind "Try the demo".
+The built-in example script behind "Try the demo". In section 2, "Try a missing quote" opens a practice copy with one quote missing. Done returns to the unchanged demo.
 
 **Prompter link**:
 An address of the Prompter with a whole script packed inside it, so opening it opens that script and nothing is stored anywhere. Careful: CamFrame also has a setting called "Prompter link" (see the open questions).

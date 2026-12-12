@@ -389,7 +389,7 @@ function spotHtml(it, space, n) {
   const rest = it.cue ? "" : spotRest(it.text);
   const demo = scripts.now.text === DEMO_SCRIPT;
   const words = demo ? `"${it.spot.words}"` : it.spot.words;
-  const practice = demo ? '<button class="btn" type="button" data-action="try-quote">Try a missing quote</button>' : "";
+  const practice = demo ? ' <button class="btn" type="button" data-action="try-quote">Try a missing quote</button>' : "";
   return `<p class="note spot blk${it.cue ? "" : space}" data-spot="${n}">${ZOOM_ICON}<span class="cue-what">Spotlight:</span> <span>${esc(words)}</span>${rest ? `<span class="cue-rest"> · ${esc(rest)}</span>` : ""} <span class="spot-state"></span>${practice}</p>`;
 }
 
@@ -4088,7 +4088,10 @@ document.addEventListener("click", (e) => {
   if (button.closest(".pop") && !KEEP_OPEN.has(action)) hidePopovers(); // these confirm in place
   if (action === "open-file") fileInput.click();
   else if (action === "paste") openPaste();
-  else if (action === "try-quote") tryQuote();
+  else if (action === "try-quote") {
+    if (e.detail) button.blur(); // after Done, Space resumes scrolling unless the button was reached by keyboard
+    tryQuote();
+  }
   else if (action === "open-paste") submitPaste();
   else if (action === "insert-cue") insertCue();
   else if (action === "close-dialog") button.closest("dialog").close();

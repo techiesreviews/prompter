@@ -494,7 +494,9 @@ export async function run({ browser, base, mode, dist, out }) {
     const spot = page.locator(".script .spot");
     assert.match(await spot.innerText(), /Spotlight: "Eye contact"/);
     await closeUp(page, ".script .spot", `demo-spot-${size}`);
-    await spot.getByRole("button", { name: "Try a missing quote" }).click();
+    const practice = spot.getByRole("button", { name: "Try a missing quote" });
+    if (size === "mobile") assert.ok((await practice.boundingBox()).height >= 44, "the phone button is at least 44px tall");
+    await practice.click();
     const dialog = page.locator("dialog[open]");
     const line = DEMO_SCRIPT.split("\n").findIndex((s) => s.startsWith("[Spotlight:")) + 1;
     const warning = dialog.getByRole("status");
@@ -505,6 +507,14 @@ export async function run({ browser, base, mode, dist, out }) {
     assert.ok(await warning.isHidden(), "typing the quote clears the warning");
     await dialog.getByRole("button", { name: "Done" }).click();
     assert.equal(await page.evaluate(() => location.hash), "#demo");
+    await page.keyboard.press("Space");
+    assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "true", "after a click, Space starts auto-scroll");
+    await practice.focus();
+    await page.keyboard.press("Space");
+    assert.ok(await warning.isVisible(), "from the keyboard, Space opens a fresh exercise");
+    assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "false", "practice pauses auto-scroll");
+    await page.keyboard.press("Escape");
+    await practice.evaluate((button) => button.blur());
     await page.evaluate(() => window.scrollTo(0, 0));
     ok(`Try the demo (${size}): Your words, quoted spotlight, warning on line ${line} and one keystroke to fix it`);
   };
