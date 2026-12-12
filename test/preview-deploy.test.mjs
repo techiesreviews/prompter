@@ -18,7 +18,7 @@ test("only a push to dev updates the test address, and only after its tests pass
   assert.match(job, /\n {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/dev'\n/);
   assert.match(job, /ref: \$\{\{ github\.sha \}\}/, "the commit that was tested, not dev's newest");
   assert.doesNotMatch(workflow, /continue-on-error|always\(\)|pull_request_target/);
-  assert.match(workflow, /\nconcurrency:\n {2}group: .*github\.ref == 'refs\/heads\/dev' && 'dev' \|\| github\.run_id.*\n {2}cancel-in-progress: false\n/, "dev's runs go one at a time");
+  assert.match(workflow, /\nconcurrency:\n {2}group: .*github\.ref == 'refs\/heads\/dev' && 'dev' \|\| github\.run_id.*\n {2}cancel-in-progress: false\n {2}queue: max\n/, "dev's runs go one at a time, and a re-run never cancels a newer commit's waiting run");
 });
 
 test("a re-run of an older commit leaves the newer version on the test address", (t) => {

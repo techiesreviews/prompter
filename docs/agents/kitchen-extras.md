@@ -79,12 +79,12 @@ is the exact commit Lex tried on the test address.
    `scripts/agents/kit pr --release --base main`. It opens the pull request and, once its checks pass,
    merges it by itself (`--no-merge` stops before the merge).
    Then make a clean folder at `main`: `git fetch origin && git worktree add --detach .scratch/live
-   origin/main`. In that folder `git diff --quiet <commit> HEAD` must succeed (`main` holds the same files
-   as the tried commit), and so must `scripts/agents/kit release-check`. If either fails, stop.
+   origin/main`. In that folder `git diff --quiet <commit> HEAD` must succeed: `main` holds the same files
+   as the tried commit. If it fails, stop.
 3. Write down the version that is live now, for the way back:
    `npx --yes wrangler@4.173.1 deployments status --env ""`.
-4. Put it live from `.scratch/live`:
-   `npx --yes wrangler@4.173.1 deploy --env "" --message "<commit>"`.
+4. Put it live from `.scratch/live`, as one command, so a changed folder or a newer `main` stops it:
+   `scripts/agents/kit release-check && npx --yes wrangler@4.173.1 deploy --env "" --message "<commit>"`.
    It changes only the `techies-prompter` Worker on `prompter.techies.tools`; never touch other Workers
    (for example `lex-prompter`), routes or domains.
 5. Check, in the same folder, that the live page is the page just built:

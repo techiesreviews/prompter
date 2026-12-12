@@ -10,9 +10,11 @@ permissions:
   contents: read
 # One dev run at a time, tests included. With the preview job's check that its commit is still the newest on dev,
 # an older commit never lands on the test address after a newer one, also when somebody re-runs an old run.
+# queue: max keeps every waiting run; by default GitHub cancels the waiting one when another run joins.
 concurrency:
   group: checks-${{ github.ref == 'refs/heads/dev' && 'dev' || github.run_id }}
   cancel-in-progress: false
+  queue: max
 jobs:
   unit:
     runs-on: ubuntu-latest
