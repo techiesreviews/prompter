@@ -69,6 +69,14 @@ Each entry:
 
 ## Start screen
 
+### F-start-02 Try the demo
+- Try: Choose Try the demo. Read section 1, then choose Try a missing quote beside the spotlight in section 2. Type a double quote and choose Done.
+- Good: Section 1 gives you a Your words reminder. Section 2 shows "Eye contact" in quotes. The practice copy opens with a warning that names the line. Typing the quote at the cursor clears it. Done returns to the original demo and leaves any draft in Paste a script alone.
+- Files: `src/core.mjs`, `src/app.js`, `src/page.html`
+- Phone: yes
+- Spec: `test/browser/page.mjs`
+- Steps: none yet (no kit shots command)
+
 ### F-start-01 The test version says Preview
 - Try: Open https://preview-prompter.techies.tools and look at the last line of the start screen; open the demo. Then open https://prompter.techies.tools.
 - Good: On the test address the start screen's small grey last line says Preview and seven characters of the version, in the same style as the lines above it. It is gone once a script is open, so it is never in the script, over the camera picture or in a recording. The live site shows no such line.
