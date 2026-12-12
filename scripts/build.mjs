@@ -158,7 +158,8 @@ ${host === LIVE_HOST ? "" : "  X-Robots-Tag: noindex\n"}/fonts/*
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "index.html"), html);
   writeFileSync(join(dir, "_headers"), headers);
-  writeFileSync(join(dir, "robots.txt"), host === LIVE_HOST ? "User-agent: *\nAllow: /\nDisallow: /mcp\n" : "User-agent: *\nDisallow: /\n");
+  // A preview lets crawlers read every page, or they would never see its noindex header and could list the address.
+  writeFileSync(join(dir, "robots.txt"), `User-agent: *\nAllow: /\n${host === LIVE_HOST ? "Disallow: /mcp\n" : ""}`);
   mkdirSync(join(dir, "fonts"), { recursive: true });
   for (const file of FONTS) copyFileSync(join(root, "fonts", file), join(dir, "fonts", file));
   mkdirSync(join(dir, "helper"), { recursive: true });
