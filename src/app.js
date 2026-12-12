@@ -103,9 +103,6 @@ const recTag = $(".rec-tag");
 const recTime = $(".rec-time");
 const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
-const ownEl = $(".own-words"); // a [Your words: …] reminder over the whole screen (TOOLS-577)
-const ownCue = $(".own-cue");
-const ownNext = $(".own-next");
 const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
 const scenesList = $(".scenes-list");
 const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
@@ -502,14 +499,10 @@ function render({ redraw = false } = {}) {
       ? `<div class="links">${s.links.map((l, j) =>
           `<button class="link" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)}${j < 9 ? ` · key ${j + 1}` : ""}"${j < 9 ? ` aria-label="${esc(l.label)}, key ${j + 1}" aria-keyshortcuts="${j + 1}"` : ""}>${ARROW}<span>${esc(l.label)}</span>${j < 9 ? `<span class="key">${j + 1}</span>` : ""}</button>`).join("")}</div>`
       : "";
-    // The QL main question is read silently: always show it at the top.
-    const qls = s.items.filter((it) => it.type === "ql")
-      .map((it) => `<p class="ql"><small>Main question · answer it, don't read it</small>${esc(it.text)}</p>`).join("");
     // Items in order, with each own-line inline link's marker just before
     // items[at]. Links inside a line are drawn in that line's text.
     const marksAt = (n) => s.links.flatMap((l, j) => (l.inline && !l.inText && l.at === n ? [{ type: "mark", l, j }] : []));
-    const rest = s.items.flatMap((it, n) => [...marksAt(n), it]).concat(marksAt(s.items.length))
-      .filter((it) => it.type !== "ql");
+    const rest = s.items.flatMap((it, n) => [...marksAt(n), it]).concat(marksAt(s.items.length));
     // Drawn in page order, so the spoken lines (data-k) and cues are numbered top to bottom.
     const unit = (it, cls) => `<span class="${cls}" data-k="${(voiceSections.push(i), voiceLines.push(speechWords(it.text))) - 1}">${lineHtml(it, i)}</span>`;
     // The paragraph's last row leads into points under it (`lead`): only the lines on that row are bold.
@@ -531,11 +524,13 @@ function render({ redraw = false } = {}) {
       if (kind === "end") return `<div class="sw-end">${marks}</div>`;
       if (kind === "mark") return mark(it.l, i, it.j, space);
       if (kind === "note") {
+        // Old QL lines stay silent in their original place, without a box or a stop.
+        if (it.type === "ql") return `<p class="blk${space}">${marks}${esc(it.text)}</p>`;
         if (it.own) {
           const { stops } = scripts.now.ownWords;
           const last = stops.at(-1);
           if (last?.next === voiceLines.length) last.texts.push({ text: it.own, section: i }); else stops.push({ next: voiceLines.length, texts: [{ text: it.own, section: i }] });
-          return `<p class="own blk${space}" data-own="${stops.length - 1}">${marks}${esc(it.text)}</p>`;
+          return `<p class="own blk${space}" data-own="${stops.length - 1}">${marks}${esc(it.own)}</p>`;
         }
         const n = spotOf(it);
         const spot = n >= 0 ? spotHtml(it, space, n) : "";
@@ -547,7 +542,7 @@ function render({ redraw = false } = {}) {
       spotsEnd();
       return html;
     }).join("");
-    return `<section class="section" data-i="${i}"${top}><h2 class="title"><span>${esc(s.title)}</span><span class="time">${esc(s.time)}</span></h2>${links}${qls}${items}</section>`;
+    return `<section class="section" data-i="${i}"${top}><h2 class="title"><span>${esc(s.title)}</span><span class="time">${esc(s.time)}</span></h2>${links}${items}</section>`;
   }).join("");
   if (redraw) return;
   camframe.dropCue();
@@ -714,8 +709,7 @@ function drawAsk() {
   } else askSaid = "";
   // What the veil covers takes no focus or click while the box shows (Tab stays on the box, the control bar
   // and the record light; the scene rail is under the veil).
-  for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up"), recRail, ownEl]) covered.inert = box;
-  drawOwn(); // a reminder over the whole screen covers the script too
+  for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up"), recRail, ...edges]) covered.inert = box;
   if (box && !was) {
     hideHint(); // it sits above the dock and would cover the box's Skip and Use on a phone
     runAuto(); // the scrolling waits while the box shows; Play keeps showing whether auto-scroll is on
@@ -735,10 +729,7 @@ function drawAsk() {
 // dragged too high for that (over text still far off), so it never covers the line being read. On the start screen (a live show set aside) it waits in the top
 // corner, clear of the start card.
 function placePill() {
-  // A [Your words: …] reminder that moved up brings its own line with it.
-  const up = ownUp();
-  const line = up ? ownCue.offsetTop - parseFloat(getComputedStyle(ownCue).marginBlockStart) - 3 : parseFloat(getComputedStyle(root).getPropertyValue("--line"));
-  if (up) root.style.setProperty("--own-line", `${line}px`); else root.style.removeProperty("--own-line");
+  const line = reading.y;
   const top = recShown() && !recWrap.hidden ? recWrap.getBoundingClientRect().bottom + 8 : 8; // above the line, never under the record light or Saves to
   if (!askPill.hidden) {
     const right = main.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingInlineEnd);
@@ -1037,7 +1028,7 @@ function snapSettleNow() {
   if (snapTouching || handHeld) return; // still held: the settle comes when it is let go
   snapDisarm();
   // The voice's own move, the reading line being dragged and auto-scroll place the page themselves.
-  if (voiceScrolling || lineDrag || autoFrame) return;
+  if (voiceScrolling || lineDrag || autoFrame || ownUp()) return;
   snap.settle();
 }
 let lineDrag = null; // { id, offset, from, start, slop, moved } while a pointer drags the handle
@@ -1059,7 +1050,9 @@ function setLine(frac, keepText = false) {
   lineFrac = settingValue("line", frac);
   // Never under the record light: dragged above it (a phone held sideways), the line waits just below it.
   // (--rec-room, the room the light takes at the top with a notch's safe area; read from the style, as the light is not laid out on the start screen)
-  const y = Math.max(Math.round(viewHeight() * lineFrac), !recRoom() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
+  const limit = ownLineLimit();
+  root.toggleAttribute("data-long-question", limit <= viewHeight() * LINE.min);
+  const y = Math.max(Math.min(Math.round(viewHeight() * lineFrac), limit), !recRoom() ? 0 : Math.ceil(parseFloat(getComputedStyle(root).getPropertyValue("--rec-room")) || 0));
   const delta = reading.place(y);
   root.style.setProperty("--line", `${y}px`);
   placePill(); // dragged high, the pill goes low (and Text only's card on a phone goes above the control bar)
@@ -1110,6 +1103,7 @@ function endLineDrag(e) {
   if (link) { lastTap = -Infinity; moveLine(start, true); link.click(); return; }
   // A tap or click keeps the line where it was, unless it is the second one in
   // a row. A cancelled touch (the system took it over) puts it back too.
+  if (e.type === "pointerup" && ownUp()) { goOnOwn(); return; }
   const reset = e.type === "pointerup" && e.timeStamp - lastTap < 400;
   lastTap = reset || e.type !== "pointerup" ? -Infinity : e.timeStamp;
   moveLine(reset ? LINE.fallback : start, true);
@@ -2894,7 +2888,7 @@ function drawNext() {
 // (their height is --dock-h), and above the cue pill when that went low too.
 new ResizeObserver(() => {
   root.style.setProperty("--dock-h", `${dockWrap.offsetHeight}px`);
-  placePill(); // a reminder over the whole screen moves with it
+  if (ownUp()) setLine(lineFrac); else placePill();
 }).observe(dockWrap);
 new ResizeObserver(() => placeNext()).observe(nextUp); // shown, or a row more or less: never a layout on every scroll frame
 new ResizeObserver(placePill).observe(recWrap); // the record light shown, gone or wider: the pill, the speech note and the card at the top keep clear of it
@@ -2990,7 +2984,8 @@ function setTextOnly(on, keep = true) {
     root.toggleAttribute("data-next-up", stripOn()); // before the place is found again: the column's width may change
     const cur = curK === undefined ? null : main.querySelector(`[data-k="${curK}"]`);
     cur?.classList.add("cur");
-    if (cur) markSaid(cur, voiceWord); // the words heard in it, drawn again
+    if (ownUp()) drawOwn();
+    else if (cur) markSaid(cur, voiceWord); // the words heard in it, drawn again
     if (script.shownUrl || script.ownUrl) markShown(); // the main screen's page, or one in its own window
   };
   if (!keep || isEmpty()) { set(); drawNext(); return; }
@@ -3096,7 +3091,7 @@ let autoTipTimer = 0;
 // While Follow my voice is on, play is greyed out and its tip says why (no status pops up). While the
 // Producer's cue box shows, the tip says what Play's state means after the cue.
 function setAutoTip() {
-  const goOn = ownUp() && !askShowing; // Play takes the reader on from a reminder over the whole screen
+  const goOn = ownUp() && !askShowing; // Play takes the reader on from a question in the script
   autoBtn.setAttribute("aria-disabled", String(voiceOn && !goOn));
   autoBtn.setAttribute("aria-label", goOn ? "Go on" : "Auto-scroll");
   if (!voiceOn || goOn) { clearTimeout(autoTipTimer); autoBtn.removeAttribute("data-show-tip"); }
@@ -3233,18 +3228,18 @@ function rowBoxes(el) {
 // Line height, paragraph spacing and layout: the row at the reading line stays there.
 // Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
 // does the row of the next word to say go to the reading line instead.
-// `redraw`: change() draws the script again (Text only), so only a spoken line is kept, found again by its data-k.
+// Text only redraws the script. Find the paused question again, or the spoken line by its data-k.
 function keepPlace(change, { redraw = false } = {}) {
   // With no voice move in progress, keep what is under the reading line, as with Follow my voice off.
   const y = reading.y;
-  let cur = voiceOn && voiceScrolling ? main.querySelector(".cur") : null;
+  let cur = voiceOn && voiceScrolling && !ownUp() ? main.querySelector(".cur") : null;
   const lines = [...main.querySelectorAll(redraw ? "[data-k]" : "[data-k], p:not(.para, .bullet), .mark, .links")];
   // Several lines can share the row at the reading line: with Follow my voice on, keep the one
   // being read when it is on that row.
   const read = voiceOn ? main.querySelector(".cur") : null;
   const onRow = read && rowBoxes(read).some((r) => r.top <= y && r.top + r.height > y) ? read : null;
   // Below the last line (the page scrolls into the bottom padding): hold the last line's distance.
-  let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
+  let keep = main.querySelector(".own[aria-current]") || cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
   // others): inside it, a share of its height (rows grow too); above it (a heading, a link row or the
@@ -3269,7 +3264,7 @@ function keepPlace(change, { redraw = false } = {}) {
   const fromLetters = y - row.letters;
   change();
   if (redraw) {
-    keep = main.querySelector(`[data-k="${keep.dataset.k}"]`);
+    keep = main.querySelector(".own[aria-current]") || main.querySelector(`[data-k="${keep.dataset.k}"]`);
     if (cur) cur = keep;
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
@@ -3441,51 +3436,56 @@ function voiceMove(el, smooth = !reducedMotion.matches) {
   reading.bring(el, { smooth });
 }
 
-// A [Your words: …] reminder over the whole screen (src/own-words.mjs has the stops and when the voice is at one).
+// A [Your words: …] question in the script (src/own-words.mjs has the stops and when the voice is at one).
 function ownUp() { return scripts.now.ownWords.up >= 0; }
 /** The first reminder of stop `n` in the script, from section `section` on. */
 function ownStopEl(n, section = 0) {
   return [...main.querySelectorAll(`[data-own="${n}"]`)].find((el) => Number(el.closest(".section").dataset.i) >= section);
 }
-/** The words of the reminders that are up. */
-function ownTexts() {
-  const own = scripts.now.ownWords;
-  return own.stops[own.up].texts.filter(({ section }) => section >= own.section).map(({ text }) => text);
+// A low reading line moves up just enough for the landing line to clear the controls.
+// Both the script padding and the reading line use --line, so this needs no second scroll.
+function ownLineLimit() {
+  if (!ownUp()) return Infinity;
+  const { stops, up } = scripts.now.ownWords;
+  const cues = main.querySelectorAll(".own[aria-current]");
+  const first = cues[0];
+  if (!first) return Infinity;
+  const last = main.querySelector(`[data-k="${stops[up].next}"]`) || cues[cues.length - 1];
+  const height = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+  return Math.max(viewHeight() * LINE.min, Math.floor(viewHeight() - dockWrap.offsetHeight - height - 16));
 }
-/** The reminder that is up, with the next line small under it; the words that go on stand out, and dim as they are heard. */
-function drawOwn() {
-  const { ownWords: own, voiceLines } = scripts.now;
-  const up = own.up >= 0;
-  root.toggleAttribute("data-own-words", up);
-  for (const covered of [main, $(".reading-line"), $(".next-up")]) covered.inert = up || askShowing;
-  for (const edge of document.querySelectorAll(".edge")) edge.inert = up;
-  if (!up) { placePill(); return; } // its words stay for the fade out
-  const { next } = own.stops[own.up];
-  const goOn = goOnWords(voiceLines, own.stops, own.up);
-  ownCue.innerHTML = ownTexts().map((t) => `<p>${esc(t)}</p>`).join("");
-  const rows = [];
-  for (let k = next, n = 0; k <= (goOn.at(-1)?.k ?? next) && k < voiceLines.length; k++) {
-    const text = main.querySelector(`[data-k="${k}"]`).textContent;
-    const spans = wordSpans(text, voiceLines[k]);
-    let html = "", at = 0;
-    for (let w = 0; w < voiceLines[k].length && n < goOn.length; w++, n++) {
-      if (!spans[w]) continue;
-      const [from, to] = spans[w];
-      html += `${esc(text.slice(at, from))}<b${n < own.heard ? " data-heard" : ""}>${esc(text.slice(from, to))}</b>`;
-      at = to;
-    }
-    rows.push(`<p>${html}${esc(text.slice(at))}</p>`);
+
+// Short landing lines can share the three opening words. Mark the words in the script itself.
+function markOwnHeard() {
+  if (!saidMark) return;
+  const { ownWords: { up, stops, heard }, voiceLines } = scripts.now;
+  saidMark.clear();
+  if (!heard) return;
+  const words = goOnWords(voiceLines, stops, up).slice(0, heard);
+  for (const [i, { k }] of words.entries()) {
+    const range = wordRange(main.querySelector(`[data-k="${k}"]`), i - words.findIndex((w) => w.k === k));
+    if (range) saidMark.add(range);
   }
-  ownNext.innerHTML = rows.join("");
-  placePill();
 }
-/** Stop `n` over the whole screen, for a reader in section `section`. */
+
+function drawOwn() {
+  const { up, section } = scripts.now.ownWords;
+  root.toggleAttribute("data-own-words", up >= 0);
+  for (const el of main.querySelectorAll(".own[aria-current]")) el.removeAttribute("aria-current");
+  if (up >= 0) {
+    for (const el of main.querySelectorAll(`[data-own="${up}"]`)) {
+      if (Number(el.closest(".section").dataset.i) >= section) el.setAttribute("aria-current", "step");
+    }
+    markOwnHeard();
+  }
+  setLine(lineFrac);
+}
+
 function showOwn(n, section, heard = 0) {
   Object.assign(scripts.now.ownWords, { up: n, section, heard });
   drawOwn();
-  ownEl.scrollTop = 0;
   runAuto(); // auto-scroll waits
-  setStatus(`Your words: ${ownTexts().join(". ")}`);
+  setStatus([...main.querySelectorAll(".own[aria-current]")].map((el) => el.textContent).join(". "));
 }
 function hideOwn() {
   if (!ownUp()) return;
@@ -3500,7 +3500,7 @@ function goOnOwn() {
   if (voiceOn) script.voice = voiceGoOn(script.voice, script.ownWords, voiceHeard);
   leaveOwn(next);
 }
-/** On to spoken line `line`, its first `word` words heard. It is put on the reading line at once, as the reminder still covers it. */
+/** On to spoken line `line`, its first `word` words heard. It is put on the reading line at once. */
 function leaveOwn(line, word = 0) {
   const { ownWords: own, voiceLines } = scripts.now;
   endVoiceMove();
@@ -3633,7 +3633,10 @@ function onVoiceResult(e) {
   const cur = main.querySelector(".cur");
   if (up >= 0) {
     if (own.up !== up) { showOwn(up, section, goOnHeard); voiceMove(ownStopEl(up, section)); }
-    else if (own.heard !== goOnHeard) { own.heard = goOnHeard; drawOwn(); }
+    else if (own.heard !== goOnHeard) {
+      own.heard = goOnHeard;
+      markOwnHeard();
+    }
   } else if (ownUp()) leaveOwn(line, word);
   // While the reader scrolls, the line and its words are marked but the page is not moved: the place comes
   // from the scroll. While the voice's own move goes on, the row waits for it to end (voiceCatchUp).
@@ -3894,7 +3897,7 @@ noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); pl
 // scene rail scrolls itself only while there is more of it that way (dir: 1 down, -1 up, 0 either); with
 // nothing left to scroll there the turn is the script's, so snap to the line moves it as anywhere else.
 const scrollsItself = (el, dir) => {
-  const box = el?.closest?.(".ask-text, .pop, .rec-rail, .own-words");
+  const box = el?.closest?.(".ask-text, .pop, .rec-rail");
   if (!box || !box.matches(".rec-rail")) return Boolean(box);
   if (getComputedStyle(box).overflowY === "hidden" || box.scrollHeight <= box.clientHeight) return false;
   return dir > 0 ? box.scrollTop + box.clientHeight < box.scrollHeight - 1 : dir < 0 ? box.scrollTop > 0 : true;
@@ -3916,6 +3919,11 @@ window.addEventListener("wheel", (e) => {
   if (e.ctrlKey || e.shiftKey || isEmpty() || lineDrag || document.querySelector("dialog[open]")) return;
   if (scrollsItself(e.target, Math.sign(e.deltaY)) || e.target.closest?.("dialog, :popover-open")) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (ownUp()) {
+    // Leave room to scroll through a question longer than the screen.
+    if (!root.hasAttribute("data-long-question")) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   const lineH = snapLineH();
   const dy = e.deltaY * (e.deltaMode === 1 ? lineH : e.deltaMode === 2 ? window.innerHeight : 1);
@@ -3972,9 +3980,6 @@ window.addEventListener("scrollend", () => {
 });
 clockBtn.addEventListener("click", startClock);
 autoBtn.addEventListener("click", toggleAuto);
-ownEl.addEventListener("click", () => { if (ownUp()) goOnOwn(); }); // not while it fades out
-// A wheel or a drag on a reminder that fits the screen would scroll the script behind it.
-for (const type of ["wheel", "touchmove"]) ownEl.addEventListener(type, (e) => { if (e.cancelable && ownEl.scrollHeight <= ownEl.clientHeight) e.preventDefault(); }, { passive: false });
 // The button shows whether it is on; the first turn-on waits for the yes in its popover.
 voiceBtn.addEventListener("click", toggleVoice);
 $("#voice-yes").addEventListener("click", () => { prefs.save("voiceOk", true); voicePop.hidePopover(); startVoice(); });
@@ -4070,6 +4075,9 @@ filesPop.addEventListener("toggle", (e) => {
 });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
+stageEl.addEventListener("click", (e) => {
+  if (ownUp() && !askShowing && (e.target === stageEl || (main.contains(e.target) && !e.target.closest("a, button")))) goOnOwn();
+});
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
   if (!b) return;

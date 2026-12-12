@@ -193,16 +193,13 @@
   .time:empty { display: none; }
   .time { flex: none; max-inline-size: 100%; font-size: min(1em, 2rem); overflow-wrap: anywhere; margin-inline-start: auto; color: var(--muted); background: var(--chip); border-radius: 999px; padding: 0.2em 0.7em; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
   :where(.script) p { margin: 0; }
-  .ql {
-    color: var(--ql); margin: 0 0 0.5em; padding: 0.35em 0.6em 0.4em;
-    border: 2px solid var(--ql); border-radius: 0.3em; background: var(--panel);
-  }
-  .ql small { display: block; margin-block-end: 0.3em; font: 500 max(12px, 0.28em)/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
   /* Reminder, camera cue and spotlight lines: half the text size, never under 18px (TOOLS-552, Lex 2026-12-05:
      three quarters was "way too big. The minimum size should be 18 pixels"). */
   .note { color: var(--muted); font-size: max(18px, 0.5em); font-weight: 500; }
-  /* A [Your words: …] reminder: the reader speaks there, so it is as big as the spoken lines. */
-  .own { color: var(--ql); }
+  /* The question and its landing line stay in the same column at every text size. */
+  .own { color: var(--ql); font-size: 1.3em; line-height: 1.18; letter-spacing: -0.025em; text-wrap: balance; }
+  :root[data-own-words] .stage { cursor: pointer; }
+  :root[data-own-words]:not([data-long-question]) .script { touch-action: pinch-zoom; }
   /* A camera cue line reads as an instruction, link on or off, dimmed like a
      reminder: a camera mark and "Camera: face small" in bold, its other words plain. */
   .cue-icon { margin-inline-end: 0.35em; vertical-align: -0.12em; }
@@ -223,6 +220,7 @@
   .blk + .blk { margin-block-start: var(--row-gap); }
   .blk.brk { margin-block-start: var(--para-space); }
   .blk.half, .bullet + .bullet { margin-block-start: calc(var(--para-space) / 2); }
+  .own + .blk { margin-block-start: max(1.5em, var(--para-space)); }
   .lead { font-weight: 700; }
   /* A point hangs right of an orange dot; no box, border or ring. */
   .bullet { position: relative; padding-inline-start: 0.85em; }
@@ -325,7 +323,7 @@
   /* Reconnecting to speech: a short note at the right, just above the
      reading line (over text already read), that never takes clicks. */
   .toast {
-    position: fixed; z-index: 7; /* above the Producer's cue pill */ inset-block-start: var(--own-line, var(--line)); inset-inline-end: 16px;
+    position: fixed; z-index: 7; /* above the Producer's cue pill */ inset-block-start: var(--line); inset-inline-end: 16px;
     transform: translateY(calc(-100% - 10px)); max-inline-size: min(380px, calc(100vw - 32px));
     display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px;
     font: 500 14px/1.35 var(--font-body); color: var(--text); background: var(--panel);
@@ -341,37 +339,6 @@
   @media (prefers-reduced-motion: reduce) {
     .toast { transition: opacity 300ms linear, visibility 0s linear 300ms; }
     .toast[data-show] { transition: opacity 150ms linear, visibility 0s; }
-  }
-
-  /* A [Your words: …] reminder over the whole screen while the reader talks freely (TOOLS-577, the look
-     Lex chose): its words big from the reading line down, the next line small under them with the words that
-     go on in white. Its own line, in the same yellow, sits where the reading line is; with a low reading line
-     both move up until the next line clears the control bar. A long one scrolls by itself. */
-  .own-words {
-    display: none; position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; cursor: pointer;
-    flex-direction: column; padding-block-end: max(calc(140px + env(safe-area-inset-bottom, 0px)), calc(var(--dock-h, 88px) + 60px)); /* room for a low cue pill */
-    font: 600 var(--size)/1.4 var(--font-body); letter-spacing: -0.01em; overflow-wrap: break-word; background: var(--bg);
-  }
-  :root[data-own-words] .own-words { display: flex; }
-  .own-words::before { content: ""; flex: 0 1 calc(var(--line) + 3px); min-block-size: var(--rec-room); border-block-end: 3px solid var(--ql); }
-  .own-words > div { flex: none; inline-size: calc(100% - 8vw); max-inline-size: var(--col); margin-inline: auto; }
-  .own-words p { margin: 0; }
-  .own-words > .own-cue { margin-block-start: calc(0.6 * var(--size)); }
-  .own-cue { font-size: clamp(40px, 7vw, 84px); line-height: 1.15; letter-spacing: -0.025em; color: var(--ql); text-wrap: balance; }
-  .own-cue p::first-letter { text-transform: uppercase; }
-  .own-cue p + p { margin-block-start: 0.5em; }
-  .own-words > .own-next { margin-block-start: 1em; }
-  .own-next { color: var(--dim); }
-  .own-next b { font-weight: inherit; color: var(--text-now); }
-  .own-next b[data-heard] { color: var(--said); }
-  @media (prefers-reduced-motion: no-preference) {
-    .own-words { opacity: 0; transition: opacity var(--t-out) var(--ease-out), display var(--t-out) allow-discrete; }
-    :root[data-own-words] .own-words { opacity: 1; transition: opacity var(--t-in) var(--ease-enter), display var(--t-in) allow-discrete; }
-    :root[data-own-words] .own-words > div { transition: translate 260ms var(--ease-enter); }
-    @starting-style {
-      :root[data-own-words] .own-words { opacity: 0; }
-      :root[data-own-words] .own-words > div { translate: 0 16px; }
-    }
   }
 
   /* The Producer's cues (TOOLS-464, the v3 look Lex chose): a small pill in the
@@ -390,7 +357,7 @@
   :is(.ask-pill, .ask-box)[data-kind="audience"] { --kind: var(--next); }
   :is(.ask-pill, .ask-box)[data-kind="steer"] { --kind: var(--accent); }
   .ask-pill {
-    position: fixed; z-index: 6; inset-block-start: var(--own-line, var(--line)); inset-inline-end: 16px; translate: 0 -50%;
+    position: fixed; z-index: 6; inset-block-start: var(--line); inset-inline-end: 16px; translate: 0 -50%;
     display: inline-flex; align-items: center; gap: 0.45em; padding: 8px 15px; min-block-size: 40px;
     font: 700 17px/1.2 var(--font-body); color: var(--bg); background: var(--kind);
     border: 0; border-radius: 999px; box-shadow: var(--ask-lift); cursor: pointer; white-space: nowrap;
@@ -471,7 +438,7 @@
     display: flex; align-items: center; gap: 4px; padding: 6px;
     background: var(--panel); border-radius: 18px; box-shadow: var(--shadow);
   }
-  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge, .own-words) { display: none; }
+  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge) { display: none; }
   /* Scrolling down tucks the bar away; scrolling up or the bottom edge brings it back. */
   .dock[data-tucked="true"] { opacity: 0; }
   /* On touch screens a hidden bar must not take taps; a mouse reveals it on approach. */
@@ -1053,8 +1020,6 @@
   <div class="edge" id="edge-l" role="slider" tabindex="0" aria-label="Text width, left edge" aria-valuemin="20" aria-valuemax="100"></div>
   <div class="edge" id="edge-r" role="slider" tabindex="0" aria-label="Text width, right edge" aria-valuemin="20" aria-valuemax="100"></div>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
-  <!-- A [Your words: …] reminder over the whole screen (app.js drawOwn). Space does what a tap does. -->
-  <div class="own-words"><div class="own-cue"></div><div class="own-next"></div></div>
   <!-- With OBS off only its dot shows (data-off), with where takes save under it, as that opens CamFrame's switch
        (TOOLS-541): the record light and the star come with OBS. -->
   <div class="rec" id="rec" role="group" aria-label="Record light" data-off>
@@ -1275,7 +1240,7 @@
   <p class="muted cue-layouts" hidden></p>
   <p class="muted cue-off" hidden></p>
   <label for="paste-text" class="muted">Script text (Markdown, like the demo)</label>
-  <textarea id="paste-text" class="paste" placeholder="### **INTRO · 00:00**&#10;&#10;QL: Why should they stay?&#10;&#10;Hi, I'm Sam. Welcome."></textarea>
+  <textarea id="paste-text" class="paste" placeholder="### **INTRO · 00:00**&#10;&#10;I kept missing this line.&#10;[Your words: What was going wrong?]&#10;Those words didn’t sound natural."></textarea>
   <p class="error-text paste-warning" role="status" hidden></p>
   <p class="error-text paste-error" role="alert" hidden></p>
   <p class="dialog-actions"><button class="btn primary" type="button" data-action="open-paste">Open in the prompter</button> <button class="btn" type="button" data-action="close-dialog">Cancel</button></p>

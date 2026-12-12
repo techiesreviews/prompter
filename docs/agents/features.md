@@ -49,9 +49,9 @@ Each entry:
 
 ## Reading
 
-### F-read-01 A "Your words" reminder fills the screen
-- Try: Open a script with `[Your words: why I switched]` between two spoken lines. Turn Follow my voice on, read up to it, talk freely, then say the first three words of the next line. Do it again and go on with Space, arrow down or a tap. Try it with auto-scroll on, with two such reminders in a row, with one as the last line, and with Text only.
-- Good: The reminder fills the whole screen in large words, with the next line small under it. The script waits there, whatever is said, and goes on at the next line once its first three words are heard; heard words dim. With auto-scroll, or after the last line, only a key or a tap goes on. Reading by hand with both off, the reminder stays in the script as a large line and never takes over the screen.
+### F-read-01 The yellow question stays in the script
+- Try: Open a script with `[Your words: Why did I switch?]` between two spoken lines. Turn Follow my voice on, read up to it, talk freely, then say the first three words of the next line. Do it again and go on with Space, arrow down or a tap. Try it with auto-scroll on, with two such reminders in a row, with one as the last line, and with Text only.
+- Good: The question stays in the script in larger yellow type, with space before the next line and no label. Older QL lines show as plain text in place. The script waits there, whatever is said, and goes on at the next line once its first three words are heard; heard words dim. With auto-scroll, or after the last line, only a key or a tap goes on. Reading by hand with both off, the reminder stays in the script as a large line and never takes over the screen.
 - Files: `src/own-words.mjs`, `src/follow.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
@@ -71,7 +71,7 @@ Each entry:
 
 ### F-start-02 Try the demo
 - Try: Choose Try the demo. Read section 1, then choose Try a missing quote beside the spotlight in section 2. Type a double quote and choose Done.
-- Good: Section 1 gives you a Your words reminder. Section 2 shows "Eye contact" in quotes. The practice copy opens with a warning that names the line. Typing the quote at the cursor clears it. Done returns to the original demo and leaves any draft in Paste a script alone.
+- Good: Each numbered section leads into a yellow question, then gives you a line to come back to. The next transition leads into the following section. Section 2 shows "Eye contact" in quotes. The practice copy opens with a warning that names the line. Typing the quote at the cursor clears it. Done returns to the original demo and leaves any draft in Paste a script alone.
 - Files: `src/core.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/page.mjs`

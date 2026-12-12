@@ -6,9 +6,11 @@ import { utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEMO_SCRIPT, EXAMPLE_SCRIPT, makeLink, parse } from "../../src/core.mjs";
+import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 
+// Exercise a saved script with the old silent question in the link and voice checks.
+const EXAMPLE_SCRIPT = GUIDE.replace(/\[Your words: .*?\]/, "QL: Why one question per section?");
 const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 // Inside the real Look popover (page CSS around it), a press on the text size's name lands on its
@@ -490,7 +492,9 @@ export async function run({ browser, base, mode, dist, out }) {
   };
   const showsStart = (page) => page.locator(".empty:not([hidden])").waitFor();
   const tryDemoQuote = async (page, size) => {
-    assert.match(await page.locator(".script .own").innerText({ timeout: 2000 }), /Your words:/);
+    const questions = await page.locator(".script .own").allTextContents();
+    assert.ok(questions.length && questions.every((q) => q.endsWith("?") && !/Your words:/i.test(q)));
+    assert.doesNotMatch(await page.locator(".script").innerText(), /main question|answer it, don.t read it/i);
     const spot = page.locator(".script .spot");
     assert.match(await spot.innerText(), /Spotlight: "Eye contact"/);
     await closeUp(page, ".script .spot", `demo-spot-${size}`);
@@ -606,7 +610,7 @@ export async function run({ browser, base, mode, dist, out }) {
     const cs = getComputedStyle(col);
     const r = col.getBoundingClientRect();
     return {
-      align: [getComputedStyle(say).textAlign, getComputedStyle(sec.querySelector(".ql")).textAlign],
+      align: [getComputedStyle(say).textAlign, getComputedStyle(col.querySelector(".own")).textAlign],
       sayLeft: Math.abs(Math.round(say.getBoundingClientRect().left - (r.left + parseFloat(cs.paddingLeft)))),
       titleLeft: Math.round(title.left - (r.left + parseFloat(cs.paddingLeft))),
       timeRight: Math.abs(Math.round(r.right - parseFloat(cs.paddingRight) - time.right)),
@@ -614,7 +618,7 @@ export async function run({ browser, base, mode, dist, out }) {
       colCentre: Math.round(r.left + r.width / 2),
     };
   });
-  assert.deepEqual(layout.align, ["start", "start"], "spoken lines and the QL box start on the left");
+  assert.deepEqual(layout.align, ["start", "start"], "spoken lines and questions start on the left");
   assert.equal(layout.sayLeft, 0, "lines start at the column's left edge");
   assert.ok(layout.titleLeft > 0 && layout.titleLeft < 30, `title on the left (after its dot): ${layout.titleLeft}`);
   assert.equal(layout.timeRight, 0, "section time on the right");
@@ -1261,10 +1265,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.goto(link);
   await page.locator(".section").first().waitFor();
   assert.equal(await page.locator(".section").count(), 5);
-  assert.equal(await page.locator(".ql").count(), 4);
+  assert.equal(await page.locator(".ql, .own-words").count(), 0);
   assert.equal(await page.locator(".link").count(), 4);
-  const introFirst = await page.locator(".section").nth(1).locator("p").first().getAttribute("class");
-  assert.equal(introFirst, "ql");
+  assert.doesNotMatch(await page.locator(".script").innerText(), /main question/i);
   assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -1277,7 +1280,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.waitForTimeout(150);
   assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
   await shot(page, "ql-section-desktop");
-  ok("link opens the example: 5 sections, QL first, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
+  ok("link opens the example: 5 sections, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
 
   // Play is the orange primary button; it toggles auto-scroll like Space.
   await (await dock(page, ".auto")).click();
