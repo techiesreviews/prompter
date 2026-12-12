@@ -157,6 +157,9 @@ _Avoid_: helper instructions, install text
 The reader's voice moves the script along, using the browser's speech recognition; it is off until the person turns it on.
 _Avoid_: voice control, speech mode, auto-follow
 
+**Retake**:
+With Follow my voice on, pause for a second and say “again” by itself. The reading line returns to the start of the sentence you just spoke. Open → Download retakes saves the marks for this script as a JSON file. Each mark gives the line, the first word to repeat, and the time. While OBS is connected and recording, it also gives the elapsed milliseconds and the take name if known.
+
 **Line being read**:
 With Follow my voice on, the line the reader is saying now, drawn pure white.
 
