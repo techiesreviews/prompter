@@ -10,13 +10,12 @@ export const MAX_DECODED_BYTES = 1_000_000;
 
 export const FORMAT = [
   { syntax: "### **TITLE · mm:ss**", meaning: "Starts a section. The time is optional and is when the section should start." },
-  { syntax: "- Label: https://full-url", meaning: "A link, on its own line. Right under the title (before or after the QL), the first link opens on the main screen when the section starts; the others are on number keys. Or put a link where you talk about it: it opens automatically when you reach that line, and the prompter shows a small marker there. Every link of a section is also listed, small, at the top of the section; number keys 1–9 open them any time." },
-  { syntax: "[words](https://full-url)", meaning: "A link inside a spoken line, a bullet or a Next:/Now: line. The prompter shows only the words, like the rest of the line with a faint underline, and opens the link on the main screen when that line reaches the reading line. Only the words count towards the line's length. Not in QL lines, [reminders] or titles." },
-  { syntax: "QL: question", meaning: "The one main question of the section. Read it silently and answer it in your own words; it is not read aloud. Shown at the top of the section." },
+  { syntax: "- Label: https://full-url", meaning: "A link, on its own line. Right under the title, the first link opens on the main screen when the section starts; the others are on number keys. Or put a link where you talk about it: it opens automatically when you reach that line, and the prompter shows a small marker there. Every link of a section is also listed, small, at the top of the section; number keys 1–9 open them any time." },
+  { syntax: "[words](https://full-url)", meaning: "A link inside a spoken line, a bullet or a Next:/Now: line. The prompter shows only the words, like the rest of the line with a faint underline, and opens the link on the main screen when that line reaches the reading line. Only the words count towards the line's length. Not in [reminders] or titles." },
   { syntax: "Plain line", meaning: "A spoken line. Spoken lines next to each other form one paragraph; a blank line starts the next. End a line with a comma or a full stop: the prompter starts a new row only there." },
   { syntax: "Next: … / Now: …", meaning: "A transition: where you are going, then what you do now." },
   { syntax: "[text]", meaning: "A private reminder, shown small." },
-  { syntax: "[Your words: what to talk about]", meaning: "A reminder to say something in your own words. Follow my voice and auto-scroll stop there and it fills the whole screen, with the next line small under it. The script goes on when the first three words of the next line are said (with Follow my voice), or on Space, arrow down or a tap. So start the next line with at least three words that are not likely to come up in the free talk. Give it a line of its own; text after the bracket on the same line is the next spoken line. It counts towards the line's words, so keep it short, like [Your words: why I switched]." },
+  { syntax: "[Your words: Why did I switch?]", meaning: "Use one to three short lines to lead from the previous point into a question. The question stays in the script in larger yellow type. Follow my voice and auto-scroll pause while you answer freely. Write a landing line that sums up your point, then bridge to the next section. With Follow my voice, say the first three words of the landing line to continue. Pick words you are unlikely to use in your answer. Space, arrow down, Play or a tap also work. Only the question counts towards the word limit. Text after the closing bracket on the same line starts the next spoken line." },
   { syntax: "[Face full] · [Face small, bottom right] · [Face: Scene name]", meaning: "A camera cue inside a reminder, as its own sentence starting with Face. With the CamFrame link on, the prompter tells CamFrame (the camera window on this computer) when the cue reaches the reading line: Face full fills the screen, Face small goes back to the small view (optionally at top left, top right, bottom left, bottom right, left, right or center), Face: Name applies that saved CamFrame Scene. It counts towards the line's words, so keep it short, like [Share screen. Face small.]." },
   { syntax: "[Spotlight: words]", meaning: "A spotlight inside a reminder, as its own sentence starting with Spotlight:. With the helper connected, the page on the main screen zooms in on those words (as they are written on that page, at most 80 characters) and dims the rest when the next spoken line reaches the reading line, and goes back when that part is over. Its words run to the end of the reminder, to a Face sentence, or to a full stop before a capital letter, where the next note starts, so put words holding such a stop in quotes, like [Spotlight: “the St. Louis plan”]. Put a spoken line after it in the same section or it never goes on. The page is the one on the main screen at that line (the section's link, or the one before it). It counts towards the line's words, so keep it short, like [Spotlight: the pricing table]." },
   { syntax: "- text", meaning: "A bullet point." },
@@ -27,18 +26,16 @@ export const PRESETS = {
   lex: {
     name: "lex",
     label: "Lex",
-    summary: "Lex's own style: very short lines, one main question per section, strict order.",
+    summary: "Lex's own style: very short lines, strict order.",
     maxWords: 5,
     severity: "error",
-    requireQL: true,
-    qlFirst: true,
     strictTitles: true,
     pairedTransitions: true,
     prepThenIntro: true,
     rules: [
       "Order: prep first, then intro, then the show.",
       "Section titles: small (five words or fewer), numbered, ALL CAPS, with start time. PREP needs no number or time; INTRO needs no number.",
-      "Each section: links either first (the first link under the title opens when the section starts; the others are on number keys) or on the line where you talk about them (they open when you reach that line): on a line of their own, or inside the spoken line as [words](https://full-url). Then one QL main question, then lines of five words or fewer (URLs do not count; for a link inside a line only its words count). This includes the intro, transitions and reminders. PREP needs no QL.",
+      "Each section: links either first (the first link under the title opens when the section starts; the others are on number keys) or on the line where you talk about them (they open when you reach that line): on a line of their own, or inside the spoken line as [words](https://full-url). Write lines of five words or fewer (URLs do not count; for a link inside a line only its words count). This includes the intro, transitions and reminders.",
       "Transitions are two short lines: `Next: …` then `Now: …`.",
       "Livestreams: one main topic in depth for most of the stream; the last 5–10 minutes for other things you worked on. The title and thumbnail promise the main topic.",
     ],
@@ -49,8 +46,6 @@ export const PRESETS = {
     summary: "Same format with softer limits. Problems are warnings, not errors.",
     maxWords: 10,
     severity: "warning",
-    requireQL: false,
-    qlFirst: false,
     strictTitles: false,
     pairedTransitions: false,
     prepThenIntro: false,
@@ -58,7 +53,6 @@ export const PRESETS = {
       "Every section has a title. A start time is optional.",
       "Put a link first under the title (the first link under the title opens when the section starts; the others are on number keys), or on the line where you talk about it to open it when you reach that line: on a line of its own, or inside the spoken line as [words](https://full-url).",
       "Keep lines short: a warning above ten words (URLs do not count; for a link inside a line only its words count).",
-      "A QL main question is optional; use at most one per section.",
     ],
   },
 };
@@ -90,8 +84,6 @@ export const EXAMPLE_SCRIPT = `### **PREP**
 
 ### **INTRO · 00:00**
 
-QL: Why should they stay?
-
 Writing scripts takes too long.
 Reading them looks stiff.
 Today: a calmer way.
@@ -107,10 +99,8 @@ Now: one question each.
 
 - Example: https://example.com
 
-QL: Why one question per section?
-
-[Answer in your own words]
-
+I lost my place yesterday.
+[Your words: What brought me back?]
 One question keeps you focused.
 You answer, not recite.
 Short lines guide your eyes.
@@ -124,8 +114,6 @@ Now: links on screen.
 
 - Docs: https://developer.mozilla.org/
 
-QL: How do links help viewers?
-
 The docs open first.
 Then the video plays.
 - Video: https://www.youtube.com/watch?v=aqz-KE-bpKQ
@@ -138,8 +126,6 @@ Now: the takeaway.
 
 ### **3 · WRAP UP · 12:00**
 
-QL: What should they try first?
-
 - Write one question
 - Five words per line
 - Links where you talk
@@ -150,7 +136,7 @@ Thanks for watching.
 /**
  * The demo the page opens from its start screen ("Try the demo"): how to be a
  * better speaker with a prompter. It follows the "lex" preset and teaches the
- * format by example, including a Your words reminder (section 1), a quoted
+ * format by example, including a question in each numbered section, a quoted
  * spotlight on the Eye contact page (section 2) and camera cues for CamFrame
  * (section 4 uses the two layout Scenes the page saves
  * in CamFrame, a corner and full; sections 2 and 5 use the corner for a page on the main screen),
@@ -168,33 +154,25 @@ export const DEMO_SCRIPT = `### **PREP**
 
 ### **INTRO · 00:00**
 
-QL: Why use a prompter?
+I keep missing this line.
+Every time I start again,
+those words trip me up.
 
-Reading a script sounds stiff.
-Memorising takes too long.
-A prompter gives you anchors.
-Not words to recite.
-Today: speak, don't read.
-
-Next: one question each.
-Now: why questions work.
+Next: I'll change how it's written.
+Now: Let's try a shorter version.
 
 ---
 
 ### **1 · ANSWER, DON'T RECITE · 00:45**
 
-QL: Why answer, not recite?
+I cut the whole paragraph.
+I kept just one question.
+[Your words: What was going wrong?]
+Those words didn't sound natural.
+I can say it differently.
 
-[Read the question silently.]
-
-Answer in your own words.
-[Your words: Why use prompts?]
-You sound more like yourself.
-Short lines are reminders.
-Glance down, then look up.
-
-Next: eyes and camera.
-Now: keep eye contact.
+Next: Watch where my eyes go.
+Now: I'll move the text closer.
 
 ---
 
@@ -202,35 +180,29 @@ Now: keep eye contact.
 
 - Eye contact: https://en.wikipedia.org/wiki/Eye_contact
 
-QL: Where should your eyes be?
-
 [Turn on the CamFrame link.]
 [Face small, bottom right]
 [Spotlight: "Eye contact"]
-Put text under the camera.
-Choose a narrow column.
-Your eyes move less.
-Read at the dashed line.
-Look up between lines.
+Watch me read this line.
+My eyes go straight down.
+[Your words: Where should the text go?]
+Right underneath the camera works.
 [Face full]
 
-Next: pace and pauses.
-Now: slow down a bit.
+Next: My eyes can stay here.
+Now: Let's slow the scroll down.
 
 ---
 
 ### **3 · PACE AND PAUSES · 03:30**
 
-QL: How fast should you go?
+Words keep rolling past me.
+Sometimes I need to think.
+[Your words: What happens when I pause?]
+I use Follow my voice.
 
-Slower than feels natural.
-Pause at every full stop.
-Breathe between sections.
-Let the scroll follow you.
-Try Follow my voice.
-
-Next: your camera on cue.
-Now: camera lines explained.
+Next: That takes care of scrolling.
+Now: What about switching camera views?
 
 ---
 
@@ -238,52 +210,46 @@ Now: camera lines explained.
 
 - Webcam: https://en.wikipedia.org/wiki/Webcam
 
-QL: How does the camera follow?
-
-Camera lines switch your view.
+We're looking at this page.
+I'm covering half the text.
+[Your words: Where can I move?]
+Watch what happens to me.
 [Face: Live right large]
-Camera right, page left.
+I'm beside the page now.
 [Face: Live small corner]
-Small camera, bottom corner.
+Going smaller leaves more room.
 [Face small, top left]
-Same size, top left.
+Here's the top left corner.
 [Face full]
-The camera fills the screen.
+And now I'm back again.
 
-Next: show your screen.
-Now: links open themselves.
+Next: The camera follows the script.
+Now: Let's open a page too.
 
 ---
 
 ### **5 · SHOW, DON'T TELL · 06:00**
 
-QL: When should viewers see it?
-
 [Face small, bottom right]
-Your camera makes room.
-Put links where you speak.
-Like this one, right now:
+I can move over here.
+You still need the page.
+[Your words: When should it open?]
+Here's the link I meant.
 - Teleprompter: https://en.wikipedia.org/wiki/Teleprompter
 It opens on your screen.
-Exactly when you reach it.
-Or [mid-sentence, like this](https://en.wikipedia.org/wiki/Hyperlink).
+Try [this link](https://en.wikipedia.org/wiki/Hyperlink) mid-sentence too.
 [Face full]
-Back to your full face.
 
-Next: practise once.
-Now: rehearse before recording.
+Next: Let's put it all together.
+Now: I'll do one practice run.
 
 ---
 
 ### **6 · PRACTISE AND RECORD · 07:30**
 
-QL: What makes it feel natural?
-
-Do one dry run.
-Mark where you stumble.
-Shorten those lines.
-Smile at the lens.
-Then press record.
+Remember that line I missed?
+[Your words: Can I say it naturally?]
+That's the version I'll record.
 `;
 
 /** Plain-text format guide for one preset, used by the MCP and docs. */
@@ -674,7 +640,7 @@ export function blocksOf(items, hide = false) {
   for (const it of items) {
     if (it.type === "gap") { gap = true; continue; }
     const kind = spokenKind(it) || (it.type === "mark" ? "mark" : "note");
-    if (hide && !it.own && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
+    if (hide && !it.own && it.type !== "ql" && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
     const prev = blocks.at(-1);
     if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
     let space = "";
@@ -788,20 +754,10 @@ export function check(md, presetName) {
     }
     if (s.links.length > 9) add("warning", "too-many-links", s, i, s.links[9].line, `${where} has ${s.links.length} links; only the first 9 have number keys.`);
 
-    // The one main question.
-    const qls = s.entries.filter((e) => e.type === "ql");
-    const needsQL = preset.requireQL && !isPrep(s.title);
-    if (needsQL && !qls.length) add(hard, "missing-ql", s, i, s.line, `${where}: add one main question, like "QL: What should they learn here?"`);
-    if (qls.length > 1) add(hard, "extra-ql", s, i, qls[1].line, `${where} has ${qls.length} QL lines; keep one main question.`);
-    if (preset.qlFirst && qls.length) {
-      const firstNonLink = s.entries.find((e) => e.type !== "link");
-      if (firstNonLink && firstNonLink.type !== "ql") add(hard, "ql-not-first", s, i, qls[0].line, `${where}: put the QL right after the links, before the spoken lines.`);
-    }
-
     // Short lines.
     for (const e of s.entries) {
       if (e.type === "link" || e.type === "ql") continue;
-      const n = countWords(e.text);
+      const n = countWords(e.own || e.text);
       if (n > preset.maxWords) {
         add(hard, "line-too-long", s, i, e.line, `${where}: "${e.text}" has ${n} words; keep it to ${preset.maxWords} or fewer.`);
       }

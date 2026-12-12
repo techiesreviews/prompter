@@ -292,7 +292,7 @@ test("checker counts a link's words, not its address, and checks the address", (
   }
 });
 
-test("lex preset flags long lines, missing QL, titles and transitions", () => {
+test("lex preset flags long lines, titles and transitions", () => {
   const md = `### **PREP**
 
 - Water
@@ -314,7 +314,7 @@ Now: alone.
   const r = check(md, "lex");
   const c = codes(r);
   assert.ok(c.includes("line-too-long"));
-  assert.ok(c.includes("missing-ql"));
+  assert.ok(!c.includes("missing-ql"));
   assert.ok(!c.includes("link-not-first"), "a link mid-section is an inline link");
   assert.ok(c.includes("title-caps"));
   assert.ok(c.includes("title-number"));
@@ -326,7 +326,7 @@ Now: alone.
   assert.equal(long.severity, "error");
 });
 
-test("lex preset wants QL first, one QL, times in order and prep then intro", () => {
+test("lex checks times and order but accepts old questions anywhere", () => {
   const md = `### **1 · START · 05:00**
 
 Say this first.
@@ -339,7 +339,8 @@ QL: Fine?
 Ok.
 `;
   const c = codes(check(md, "lex"));
-  for (const code of ["ql-not-first", "extra-ql", "time-order", "order-prep"]) assert.ok(c.includes(code), code);
+  assert.ok(!c.some((code) => code.includes("ql")));
+  for (const code of ["time-order", "order-prep"]) assert.ok(c.includes(code), code);
 });
 
 test("lex preset needs a time except on PREP, and short titles", () => {
@@ -382,7 +383,10 @@ test("unknown preset falls back to default; script length is capped", () => {
 test("format guide carries the format, the preset rules and the example", () => {
   const lex = formatGuide("lex");
   assert.match(lex, /### \*\*TITLE · mm:ss\*\*/);
-  assert.match(lex, /QL: question/);
+  for (const guide of [lex, formatGuide("default")]) {
+    assert.doesNotMatch(guide, /\bQL\b|main question|fills the whole screen/i);
+    assert.match(guide, /one to three.*yellow.*bridge/i);
+  }
   assert.match(lex, /Preset: lex/);
   assert.match(lex, /prep first, then intro/);
   assert.match(lex, /five words or fewer/);
@@ -407,7 +411,18 @@ test("the demo script follows the lex preset and starts with a PREP checklist", 
   const bullets = prep.items.filter((it) => it.type === "bullet").map((it) => it.text);
   assert.deepEqual(bullets, ["Water within reach", "Phone on silent", "Camera at eye level", "Text right under the lens", "Read it once aloud"]);
   const types = new Set(parse(DEMO_SCRIPT).flatMap((s) => s.entries.map((e) => e.type)));
-  for (const t of ["link", "ql", "say", "next", "now", "note", "bullet"]) assert.ok(types.has(t), `demo shows ${t}`);
+  for (const t of ["link", "say", "next", "now", "note", "bullet"]) assert.ok(types.has(t), `demo shows ${t}`);
+  assert.ok(!types.has("ql"));
+  const sections = parse(DEMO_SCRIPT).slice(2);
+  for (const section of sections) {
+    const lines = section.entries.filter((e) => e.own || spokenKind(e));
+    const i = lines.findIndex((e) => e.own);
+    assert.ok(i >= 1 && i <= 3, section.title);
+    assert.match(lines[i].own, /\?$/);
+    assert.equal(lines[i + 1].type, "say");
+    if (section !== sections.at(-1)) assert.deepEqual(lines.slice(-2).map((e) => e.type), ["next", "now"]);
+    for (const line of lines.filter(spokenKind)) assert.equal(countWords(line.text), 5, line.text);
+  }
   const links = parse(DEMO_SCRIPT).flatMap((s) => s.links);
   assert.equal(links.filter((l) => l.inline && !l.inText).length, 1, "the demo shows one inline link on its own line");
   assert.equal(links.filter((l) => l.inText).length, 1, "and one inside a sentence");
@@ -574,7 +589,9 @@ test("[Your words: …] is a reminder with its own words; other brackets stay as
     assert.deepEqual(classify(line), { type: "note", text: line.slice(1, -1) }, `${line} is a plain reminder`);
     assert.deepEqual(splitOwnWords(line), [line], line);
   }
-  assert.match(formatGuide(), /\[Your words: what to talk about\]/, "get_format tells about it");
+  assert.match(formatGuide(), /\[Your words: .*?\?\]/, "get_format tells about it");
+  const script = "### **PREP**\n[Prepare]\n### **INTRO · 00:00**\n[Your words: Where should my eyes go?]\nQL: An old question can be longer than five words.";
+  assert.deepEqual(check(script, "lex").problems, []);
 });
 
 test("[Your words: …] with more on its line: the reminder, then the rest as its own line", () => {
