@@ -1099,6 +1099,7 @@ function endLineDrag(e) {
   lineDrag = null;
   delete handle.dataset.dragging;
   if (e.type === "pointerup" && moved) { lastTap = -Infinity; moveLine((e.clientY - offset) / viewHeight(), true); return; }
+  if (e.type === "pointerup" && ownUp() && dismissingPop) return;
   const link = e.type === "pointerup" && linkUnder(e);
   if (link) { lastTap = -Infinity; moveLine(start, true); link.click(); return; }
   // A tap or click keeps the line where it was, unless it is the second one in
@@ -4101,7 +4102,15 @@ filesPop.addEventListener("toggle", (e) => {
 });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
+// A press outside a popover closes it before the script gets the click. Remember
+// that press for both ways to leave a question: the reading line and the script.
+let dismissingPop = false;
+stageEl.addEventListener("pointerdown", () => {
+  dismissingPop = Boolean(document.querySelector(".pop:popover-open"));
+}, { capture: true });
+
 stageEl.addEventListener("click", (e) => {
+  if (dismissingPop || window.getSelection()?.isCollapsed === false) return;
   if (ownUp() && !askShowing && (e.target === stageEl || (main.contains(e.target) && !e.target.closest("a, button")))) goOnOwn();
 });
 main.addEventListener("click", (e) => {
@@ -4183,6 +4192,7 @@ document.addEventListener("keydown", (e) => {
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
   if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail, .spot button")) return;
+  if (ownUp() && k === "ArrowDown" && scrollsItself(e.target, 1)) return;
   if (ownUp() && (k === " " || k === "ArrowDown")) { e.preventDefault(); if (!e.repeat) goOnOwn(); return; } // a held key goes on once
   if (ownUp() && ["ArrowUp", "Home", "End"].includes(k)) hideOwn(); // back to the script, which the key then moves
   if (k === " ") { e.preventDefault(); toggleAuto(); }

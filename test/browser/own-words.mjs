@@ -188,6 +188,80 @@ export async function run({ browser, base, out }) {
     await done(page);
   }
 
+  // Light dismissal, selection and moving the line are not requests to leave a question.
+  const waiting = async (options) => {
+    const page = await start(options);
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "waiting for a tap");
+    await atRest(page);
+    return page;
+  };
+  {
+    const page = await waiting();
+    const question = page.locator(".own[aria-current]");
+    const { y } = await state(page);
+    await page.mouse.move(683, 890);
+    for (const [button, pop] of [["#look-btn", "#look-pop"], [".open-btn", "#open-menu"], ["#screen-btn", "#screen-pop"], ["#voice-btn", "#voice-pop"]]) {
+      if (button === "#voice-btn") {
+        await page.locator(button).click(); // switch off, then ask for the first-use notice
+        await page.evaluate(() => localStorage.removeItem("prompter-voice-ok"));
+      }
+      await page.locator(button).click();
+      await page.locator(pop + ":popover-open").waitFor();
+      await question.click({ position: { x: 60, y: 38 } });
+      assert.equal(await page.locator(pop).isVisible(), false, pop + " closed");
+      await until(page, { up: true, y }, pop + " closes without skipping the question");
+    }
+    await page.locator("#look-btn").click();
+    await page.locator(".line-handle").click({ position: { x: 250, y: 10 } });
+    assert.equal(await page.locator("#look-pop").isVisible(), false);
+    await until(page, { up: true, y }, "closing Look on the reading line also waits");
+    await question.click();
+    await until(page, { up: false, at: "Charlie forests hide small birds." }, "the next click goes on");
+    await done(page);
+    ok("closing Look, Open, Main screen or Follow my voice leaves the question in place");
+  }
+  {
+    const page = await waiting();
+    const { x, y } = await page.locator(".own[aria-current]").boundingBox();
+    await page.mouse.move(x + 50, y + 38);
+    await page.mouse.down();
+    await page.mouse.move(x + 440, y + 38, { steps: 8 });
+    assert.match(await page.evaluate(() => getSelection().toString()), /swit/i);
+    await page.mouse.up();
+    assert.ok((await state(page)).up, "selecting words keeps the question waiting");
+    await page.mouse.click(x + 570, y + 38);
+    await until(page, { up: false }, "a fresh click goes on");
+    await done(page);
+    ok("selecting text leaves the question waiting");
+  }
+  {
+    const page = await waiting({ width: 390, height: 844, hasTouch: true });
+    const handle = page.locator(".line-handle");
+    const before = (await handle.boundingBox()).y;
+    const touch = await page.context().newCDPSession(page);
+    for (const [type, dy] of [["touchStart", 12], ["touchMove", -42], ["touchMove", -65], ["touchEnd", 0]]) {
+      await touch.send("Input.dispatchTouchEvent", { type, touchPoints: dy ? [{ x: 190, y: before + dy }] : [] });
+    }
+    assert.ok((await handle.boundingBox()).y < before - 50, "the reading line moved");
+    assert.ok((await state(page)).up, "dragging the line keeps the question waiting");
+    await handle.tap();
+    await until(page, { up: false, at: "Charlie forests hide small birds." }, "a tap on the line goes on");
+    await done(page);
+    ok("a drag moves the reading line, a tap on it goes on");
+  }
+  {
+    const page = await waiting({ height: 380 });
+    await page.mouse.move(683, 375);
+    await page.locator("#look-btn").click();
+    await page.locator("#look-pop [data-width-step=narrow]").press("ArrowDown");
+    assert.ok((await state(page)).up, "ArrowDown in Look does not skip the question");
+    await page.waitForFunction(() => document.querySelector("#look-pop").scrollTop > 0);
+    await done(page);
+    ok("ArrowDown scrolls Look while a question waits");
+  }
+
+
   // Keys and buttons with Follow my voice on.
   {
     const page = await start();
@@ -356,6 +430,16 @@ Echo canyons repeat every shout.
   {
     const obs = await startObsStandin({ port: 4455 });
     try {
+      const extra = Array.from({ length: 40 }, (_, i) => `\n### Scene ${i + 3}\nMore words to read here.\n`).join("");
+      const long = await waiting({ script: SCRIPT + extra, keep: { "prompter-obs": "on" } });
+      await long.mouse.move(4, 450);
+      await long.waitForFunction(() => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+      await long.locator(".rail-all").press("ArrowDown");
+      assert.ok((await state(long)).up, "ArrowDown in the rail does not skip the question");
+      await long.waitForFunction(() => document.querySelector(".rec-rail").scrollTop > 0);
+      await done(long);
+      ok("ArrowDown scrolls the scene rail while a question waits");
+
       const page = await start({ keep: { "prompter-obs": "on" } });
       const rail = async () => {
         await page.mouse.move(4, 450);
