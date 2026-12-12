@@ -1116,6 +1116,7 @@ handle.addEventListener("keydown", (e) => {
   e.preventDefault();
   const pct = Number(handle.getAttribute("aria-valuenow")); // from where the line is drawn (the record light may hold it lower)
   if (LINE_STEPS[e.key] < 0 && pct > Math.round(lineFrac * 100)) return; // held under the light: it cannot go higher, and the place it was put stays
+  if (LINE_STEPS[e.key] > 0 && pct < Math.round(lineFrac * 100)) return; // the question needs the room below
   moveLine(e.key === "Home" ? LINE.min : e.key === "End" ? LINE.max : (pct + LINE_STEPS[e.key]) / 100, true);
 });
 
@@ -3131,6 +3132,7 @@ function setSize(px) {
   px = prefs.save("size", px);
   root.style.setProperty("--size", px + "px");
   showSize(px);
+  if (ownUp()) refitOwn();
 }
 const curSize = () => parseInt(getComputedStyle(root).getPropertyValue("--size"), 10);
 
@@ -3230,16 +3232,22 @@ function rowBoxes(el) {
 // does the row of the next word to say go to the reading line instead.
 // Text only redraws the script. Find the paused question again, or the spoken line by its data-k.
 function keepPlace(change, { redraw = false } = {}) {
+  if (ownUp()) {
+    change();
+    refitOwn();
+    followLine();
+    return;
+  }
   // With no voice move in progress, keep what is under the reading line, as with Follow my voice off.
   const y = reading.y;
-  let cur = voiceOn && voiceScrolling && !ownUp() ? main.querySelector(".cur") : null;
-  const lines = [...main.querySelectorAll(redraw ? "[data-k]" : "[data-k], p:not(.para, .bullet), .mark, .links")];
+  let cur = voiceOn && voiceScrolling ? main.querySelector(".cur") : null;
+  const lines = [...main.querySelectorAll(redraw ? "[data-k]" : "[data-k], p:not(.para, .bullet), .mark, .links, .title")];
   // Several lines can share the row at the reading line: with Follow my voice on, keep the one
   // being read when it is on that row.
   const read = voiceOn ? main.querySelector(".cur") : null;
   const onRow = read && rowBoxes(read).some((r) => r.top <= y && r.top + r.height > y) ? read : null;
   // Below the last line (the page scrolls into the bottom padding): hold the last line's distance.
-  let keep = main.querySelector(".own[aria-current]") || cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
+  let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
   // others): inside it, a share of its height (rows grow too); above it (a heading, a link row or the
@@ -3264,7 +3272,7 @@ function keepPlace(change, { redraw = false } = {}) {
   const fromLetters = y - row.letters;
   change();
   if (redraw) {
-    keep = main.querySelector(".own[aria-current]") || main.querySelector(`[data-k="${keep.dataset.k}"]`);
+    keep = main.querySelector(`[data-k="${keep.dataset.k}"]`);
     if (cur) cur = keep;
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
@@ -3446,13 +3454,21 @@ function ownStopEl(n, section = 0) {
 // Both the script padding and the reading line use --line, so this needs no second scroll.
 function ownLineLimit() {
   if (!ownUp()) return Infinity;
-  const { stops, up } = scripts.now.ownWords;
+  const { ownWords: { stops, up }, voiceLines } = scripts.now;
   const cues = main.querySelectorAll(".own[aria-current]");
   const first = cues[0];
   if (!first) return Infinity;
-  const last = main.querySelector(`[data-k="${stops[up].next}"]`) || cues[cues.length - 1];
+  const lastLine = goOnWords(voiceLines, stops, up).at(-1)?.k ?? stops[up].next;
+  const last = main.querySelector(`[data-k="${lastLine}"]`) || cues[cues.length - 1];
   const height = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
   return Math.max(viewHeight() * LINE.min, Math.floor(viewHeight() - dockWrap.offsetHeight - height - 16));
+}
+
+// A change of width or type size can rewrap every line above the pause.
+function refitOwn() {
+  setLine(lineFrac);
+  const question = main.querySelector(".own[aria-current]");
+  if (question) reading.bring(question);
 }
 
 // Short landing lines can share the three opening words. Mark the words in the script itself.
@@ -3887,7 +3903,7 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { setLine(lineFrac); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
+window.addEventListener("resize", () => { refitOwn(); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
 noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); placePill(); }); // a touch screen shows Saves to at the top, and may give it room
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll

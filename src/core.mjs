@@ -646,8 +646,10 @@ export function blocksOf(items, hide = false) {
     let space = "";
     if (prev && kind === "points" && prev.kind === "para") { space = " half"; prev.lead = true; }
     else if (prev && (gap || prev.kind === "points" || (kind !== "para" && prev.kind === "para"))) space = " brk";
-    blocks.push({ kind, items: [it], space, hidden });
-    hidden = [];
+    // A legacy question is silent. Its pending Text only cues still belong to the next spoken line.
+    const silent = it.type === "ql";
+    blocks.push({ kind, items: [it], space, hidden: silent ? [] : hidden });
+    if (!silent) hidden = [];
     gap = false;
   }
   if (hidden.length) blocks.push({ kind: "end", items: [], space: "", hidden });

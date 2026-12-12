@@ -3011,7 +3011,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const demoMark = D.locator(".section .mark");
   assert.equal(await demoMark.count(), 1, "the demo shows one inline link");
   assert.equal(await demoMark.textContent(), "↗Teleprompter");
-  assert.deepEqual(await D.locator(".section .inlink").allTextContents(), ["mid-sentence, like this"], "and one link inside a sentence");
+  assert.deepEqual(await D.locator(".section .inlink").allTextContents(), ["this link"], "and one link inside a sentence");
   await passMark(D, ".section .mark", 2);
   await D.waitForFunction(() => window.__screen.visits.at(-1) === "https://en.wikipedia.org/wiki/Teleprompter", null, { timeout: 2000 });
   await shot(D, "inline-link-demo-desktop");
