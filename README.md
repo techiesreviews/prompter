@@ -15,7 +15,7 @@ A free teleprompter for talking to camera, plus an MCP server so your AI assista
 - OBS and the CamFrame link sit together in the popover by the record light (press its dot).
 - CamFrame link (optional, off until you turn it on by the record light): camera cue lines like `[Face full]` or `[Face small, bottom right]` switch your camera view in [CamFrame](https://github.com/techiesreviews/camframe) when you reach them. See [Camera cues](#camera-cues-camframe-link).
 - Your own AI agent can open the script it wrote straight in your prompter (Wait for MCP, in the Open menu and on the start screen), as in the script editor.
-- A checker (through the MCP server) that points out long lines, a missing main question, a link without its full address and similar problems.
+- A checker (through the MCP server) that points out long lines, a link without its full address and similar problems.
 - Works offline: the page is one self-contained HTML file.
 
 Keys: Space play/pause · ← → previous/next section · [ ] scroll speed · − + text size · 1–9 open a section's links · F full screen. With the reading line focused (Tab key), ↑ ↓ move it a little, Page Up/Down a lot, Home/End to the top or bottom.
@@ -64,10 +64,8 @@ Tools: `get_format`, `check_script`, `make_prompter_link`; with a Wait for MCP t
 
 - Example: https://example.com
 
-QL: Why one question per section?
-
-[Answer in your own words]
-
+I lost my place yesterday.
+[Your words: What brought me back?]
 One question keeps you focused.
 
 Here is the example page.
@@ -79,11 +77,12 @@ Now: links on screen.
 ```
 
 - `### **TITLE · mm:ss**` starts a section (time optional). `---` is ignored.
-- `- Label: https://full-url` is a link. Right under the title (before or after the QL), the first link opens when the section starts; the others are on number keys. Put it where you talk about it, and it opens automatically when you reach that line (the prompter shows a small ↗ marker there). Number keys 1–9 open a section's links any time; a small row at the top of the section lists them.
-- `[words](https://full-url)` puts a link inside a spoken line, a bullet or a `Next:`/`Now:` line. The prompter shows only the words, like the rest of the line with a faint dotted underline, and opens the link when that line reaches the reading line. Only the words count towards the line's length. Not in `QL:` lines, `[reminders]` or titles.
+- `- Label: https://full-url` is a link. Right under the title, the first link opens when the section starts; the others are on number keys. Put it where you talk about it, and it opens automatically when you reach that line (the prompter shows a small ↗ marker there). Number keys 1–9 open a section's links any time; a small row at the top of the section lists them.
+- `[words](https://full-url)` puts a link inside a spoken line, a bullet or a `Next:`/`Now:` line. The prompter shows only the words, like the rest of the line with a faint dotted underline, and opens the link when that line reaches the reading line. Only the words count towards the line's length. Use plain text in reminders and titles.
 - Links stay quiet while you read: the one on the main screen gets a thin orange border, and hovering a link turns it orange. The address shows only in the link's tooltip. With Follow my voice, saying a link's label opens it, so a short one-word label (like "Docs") can open when you only mention the word in passing; give links distinctive labels.
-- `QL: question` is the one main question: read it silently and answer it; it is not read aloud. Shown at the top of the section.
-- Plain lines are spoken. `Next: …` / `Now: …` are transitions. `[text]` is a private reminder. `[Your words: why I switched]` is a reminder to talk freely: it fills the screen, Follow my voice and auto-scroll stop there, and the script goes on when you say the first three words of the next line or press Space, arrow down or tap. `- text` is a bullet.
+- Plain lines are spoken. `Next: …` / `Now: …` are transitions. `[text]` is a private reminder. `- text` is a bullet.
+- Lead from the previous point into `[Your words: What brought me back?]` in one to three short lines. Only the question appears, in larger yellow type. Follow my voice and auto-scroll pause while you answer freely. Write a landing line to come back to, then bridge to the next section. To continue, say the first three words of that line with Follow my voice, press Space, arrow down or Play, or tap the script.
+- Older scripts still open. A `QL:` line appears as plain text and does not pause the script.
 
 ## Camera cues (CamFrame link)
 
