@@ -1074,7 +1074,7 @@ function moveLine(frac, save = false) {
 
 // Mouse, pen and touch drag it the same way; the page does not scroll under a finger (touch-action: none).
 handle.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0) return;
+  if (e.button !== 0 || (ownUp() && dismissingPanel)) return;
   e.preventDefault();
   handle.setPointerCapture(e.pointerId);
   lineDrag = { id: e.pointerId, offset: e.clientY - reading.y, from: e.clientY, start: lineFrac, slop: e.pointerType === "mouse" ? CLICK_SLOP : TAP_SLOP, moved: false };
@@ -1099,7 +1099,6 @@ function endLineDrag(e) {
   lineDrag = null;
   delete handle.dataset.dragging;
   if (e.type === "pointerup" && moved) { lastTap = -Infinity; moveLine((e.clientY - offset) / viewHeight(), true); return; }
-  if (e.type === "pointerup" && ownUp() && dismissingPop) return;
   const link = e.type === "pointerup" && linkUnder(e);
   if (link) { lastTap = -Infinity; moveLine(start, true); link.click(); return; }
   // A tap or click keeps the line where it was, unless it is the second one in
@@ -4102,16 +4101,16 @@ filesPop.addEventListener("toggle", (e) => {
 });
 // A backstop: where a step sits may have changed while the look popover was shut.
 $("#look-pop").addEventListener("toggle", (e) => { if (e.newState === "open") showWidth(); });
-// A press outside a popover closes it before the script gets the click. Remember
-// that press for both ways to leave a question: the reading line and the script.
-let dismissingPop = false;
-stageEl.addEventListener("pointerdown", () => {
-  dismissingPop = Boolean(document.querySelector(".pop:popover-open"));
+// An outside press can close a popover or blur the scene rail before the click.
+// Remember it for both ways to leave a question: the reading line and the script.
+let dismissingPanel = false;
+stageEl.addEventListener("pointerdown", (e) => {
+  dismissingPanel = Boolean(document.querySelector(":popover-open")) ||
+    (recRail.contains(document.activeElement) && !recRail.contains(e.target));
 }, { capture: true });
-
 stageEl.addEventListener("click", (e) => {
-  if (dismissingPop || window.getSelection()?.isCollapsed === false) return;
-  if (ownUp() && !askShowing && (e.target === stageEl || (main.contains(e.target) && !e.target.closest("a, button")))) goOnOwn();
+  if (!ownUp() || askShowing || dismissingPanel || window.getSelection()?.isCollapsed === false) return;
+  if (e.target === stageEl || (main.contains(e.target) && !e.target.closest("a, button"))) goOnOwn();
 });
 main.addEventListener("click", (e) => {
   const b = e.target.closest(".link, .mark, .inlink");
@@ -4192,7 +4191,7 @@ document.addEventListener("keydown", (e) => {
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
   if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail, .spot button")) return;
-  if (ownUp() && k === "ArrowDown" && scrollsItself(e.target, 1)) return;
+  if (ownUp() && ["ArrowDown", "ArrowUp", "Home", "End"].includes(k) && scrollsItself(e.target, k === "ArrowDown" || k === "End" ? 1 : -1)) return;
   if (ownUp() && (k === " " || k === "ArrowDown")) { e.preventDefault(); if (!e.repeat) goOnOwn(); return; } // a held key goes on once
   if (ownUp() && ["ArrowUp", "Home", "End"].includes(k)) hideOwn(); // back to the script, which the key then moves
   if (k === " ") { e.preventDefault(); toggleAuto(); }

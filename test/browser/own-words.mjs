@@ -250,17 +250,37 @@ export async function run({ browser, base, out }) {
     await done(page);
     ok("a drag moves the reading line, a tap on it goes on");
   }
+  const scrollPanel = async (page, panel, button) => {
+    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
+    await page.locator(button).focus();
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+      // The rail gives the script the key at the end of its scroll range. Start with room either way.
+      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
+      await page.keyboard.press(key);
+      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
+      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
+    }
+  };
   {
     const page = await waiting({ height: 380 });
     await page.mouse.move(683, 375);
     await page.locator("#look-btn").click();
-    await page.locator("#look-pop [data-width-step=narrow]").press("ArrowDown");
-    assert.ok((await state(page)).up, "ArrowDown in Look does not skip the question");
-    await page.waitForFunction(() => document.querySelector("#look-pop").scrollTop > 0);
+    await scrollPanel(page, "#look-pop", "#look-pop [data-width-step=narrow]");
     await done(page);
-    ok("ArrowDown scrolls Look while a question waits");
+    ok("arrow keys, Home and End scroll Look while a question waits");
   }
-
+  {
+    const page = await waiting({ hasTouch: true, keep: { "prompter-camframe": "on" } });
+    await page.mouse.move(683, 890);
+    await page.locator('#camframe-btn[data-state="warn"]').tap();
+    await page.locator("#camframe-tip:popover-open").waitFor();
+    await page.locator(".own[aria-current]").tap();
+    assert.equal(await page.locator("#camframe-tip").isVisible(), false);
+    assert.ok((await state(page)).up, "closing the CamFrame tip keeps the question waiting");
+    await done(page);
+    ok("a touch outside the CamFrame tip closes only the tip");
+  }
 
   // Keys and buttons with Follow my voice on.
   {
@@ -434,11 +454,21 @@ Echo canyons repeat every shout.
       const long = await waiting({ script: SCRIPT + extra, keep: { "prompter-obs": "on" } });
       await long.mouse.move(4, 450);
       await long.waitForFunction(() => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
-      await long.locator(".rail-all").press("ArrowDown");
-      assert.ok((await state(long)).up, "ArrowDown in the rail does not skip the question");
-      await long.waitForFunction(() => document.querySelector(".rec-rail").scrollTop > 0);
+      await scrollPanel(long, ".rec-rail", ".rail-all");
       await done(long);
-      ok("ArrowDown scrolls the scene rail while a question waits");
+      ok("arrow keys, Home and End scroll the scene rail while a question waits");
+
+      const phone = await waiting({ width: 390, height: 844, hasTouch: true, keep: { "prompter-obs": "on" } });
+      await phone.locator(".rec-rail").tap();
+      await phone.locator(".rec-rail:focus-within").waitFor();
+      const question = phone.locator(".own[aria-current]");
+      await question.tap();
+      assert.equal(await phone.locator(".rec-rail:focus-within").count(), 0);
+      assert.ok((await state(phone)).up, "closing the rail keeps the question waiting");
+      await question.tap();
+      await until(phone, { up: false }, "the next tap goes on");
+      await done(phone);
+      ok("a tap outside the scene rail closes only the rail");
 
       const page = await start({ keep: { "prompter-obs": "on" } });
       const rail = async () => {
