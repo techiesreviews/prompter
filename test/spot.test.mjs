@@ -45,6 +45,21 @@ test("a spotlight's words keep their stops: they run past them to a Face sentenc
   assert.deepEqual(spotCue("Spotlight: the table. 30 seconds here."), { spot: { words: "the table. 30 seconds here" } });
 });
 
+test("an unclosed spotlight quote warns on its line and leaves the camera cue working", () => {
+  for (const note of ['[Spotlight: "Pricing. Face full.]', '[Your words: Try it. Spotlight: “Pricing. Face full.]']) {
+    const script = `### DEMO\n${note}\nHere is the pricing table.`;
+    const warnings = check(script, "default").problems.filter((p) => p.code === "spotlight");
+    assert.equal(warnings.length, 1, note);
+    assert.deepEqual([warnings[0].severity, warnings[0].line], ["warning", 2]);
+    assert.match(warnings[0].message, /closing quote/i);
+    const items = parse(script)[0].items;
+    assert.deepEqual(items.find((it) => it.cue)?.cue, { size: "full" });
+    assert.ok(!items.some((it) => it.spot));
+    if (note.startsWith("[Your words:")) assert.equal(items[0].own, "Try it.");
+  }
+  assert.match(classify('[Spotlight: “Pricing]').spotProblem, /closing quote/i);
+});
+
 test("a spotlight with no spoken line after it in its section is a warning: it never goes on", () => {
   const script = "### **1 · DEMO · 00:00**\n\nSome words.\n\n[Spotlight: the table]\n\n### **2 · MORE · 01:00**\n\nMore words.\n";
   for (const preset of ["lex", "default"]) {

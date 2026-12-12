@@ -1185,6 +1185,13 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".paste-dialog[open]").waitFor();
   await page.locator('[data-action="open-paste"]').click();
   await page.locator(".paste-error:not([hidden])").waitFor();
+  const brokenSpot = '### DEMO\n[Spotlight: "Pricing. Face full.]\nHere is the pricing table.';
+  await page.locator("#paste-text").fill(brokenSpot);
+  const warning = page.locator(".paste-dialog").getByText(/Line 2.*closing quote/i);
+  assert.ok(await warning.isVisible(), "a missing spotlight quote warns beside the script");
+  assert.ok(!await page.locator(".paste-error").isVisible(), "the previous empty-script error clears on edit");
+  await page.locator("#paste-text").fill(brokenSpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "closing the quote clears the warning");
   await page.locator("#paste-text").fill("### **HELLO · 00:00**\n\nQL: Is this pasted?\n\nYes, pasted.");
   await page.locator('[data-action="open-paste"]').click();
   await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
