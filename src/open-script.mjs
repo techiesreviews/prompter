@@ -2,9 +2,10 @@
 // opens (or the start screen shows), so nothing from the script before is still there: its sections, the
 // section and link at the reading line, the link waiting to go on the main screen, the voice's place and
 // the links it opened, the camera cues, the Text only switches. The page reads and writes that object; it keeps no loose copy.
-// scripts/build.mjs inlines this file into the page after src/follow.mjs and drops the import line below,
-// so keep it free of any other import and use only `export function`/`export const` forms.
+// scripts/build.mjs inlines this file into the page after src/own-words.mjs and drops the import lines
+// below, so keep it free of any other import and use only `export function`/`export const` forms.
 import { voiceStart } from "./follow.mjs";
+import { ownWordsState } from "./own-words.mjs";
 
 /**
  * Everything that belongs to one open script, fresh. `text` is its Markdown, `saved` its save day
@@ -24,6 +25,7 @@ import { voiceStart } from "./follow.mjs";
  *   spoken line, by data-k, so a jump into another section takes a longer run) and `voice` (Follow my voice's state, see
  *   voiceStart and voiceStep: where the voice is, the speech results already followed, the link the voice
  *   last opened by its label and the speech result it was heard in);
+ * - `ownWords` (the [Your words: …] reminders and the one on the whole screen now, see ownWordsState);
  * - `cues` (the camera cues by data-cue) and `cueAbove` (those above the reading line; null until the
  *   first look, which sends nothing);
  * - `switches` (Text only: what the hidden lines do, in reading order, see switchesOf), `passed` (how many of
@@ -56,6 +58,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "" 
     voiceLines: [],
     voiceSections: [],
     voice: voiceStart(-1),
+    ownWords: ownWordsState(),
     cues: [],
     cueAbove: null,
     switches: [],

@@ -255,7 +255,7 @@ const LINKS = [
 
 test("voice step: each final result is followed once; interim words are tried and dropped", () => {
   const v0 = voiceStart(0);
-  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, from: 0, waiting: false });
+  assert.deepEqual(v0, { follow: followStart(0), final: 0, linkKey: "", linkAt: -1, from: 0, skip: 0, waiting: false });
   const first = voiceStep(lines, v0, [said("writing scripts takes too long"), said("reading them", false)]);
   assert.equal(first.voice.final, 1, "only the final result counts as followed");
   assert.deepEqual(first.voice.follow, followWords(lines, v0.follow, speechWords("writing scripts takes too long")), "the interim words are not kept");
@@ -369,14 +369,14 @@ test("voice step: in a new session the remembered label reopens its link when an
 
 test("voice session: a new session counts its results from 0 and keeps the place and the link", () => {
   const v = { follow: { line: 4, word: 1, heard: [], moved: true }, final: 6, linkKey: "0:1", linkAt: 5 };
-  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, from: 0, waiting: false });
+  assert.deepEqual(voiceSession(v), { ...v, final: 0, linkAt: -1, from: 0, skip: 0, waiting: false });
   assert.equal(v.final, 6, "not changed in place");
 });
 
 test("voice at the reading line: a new line starts there, the same line keeps the place in it", () => {
   const v = { follow: { line: 4, word: 2, heard: [{ w: "sam", used: true }], moved: true }, final: 2, linkKey: "0:0", linkAt: 1 };
   assert.equal(voiceAt(v, 4), v, "still on the followed line: unchanged");
-  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), from: 2, waiting: false }, "the results finished before the move never count again");
+  assert.deepEqual(voiceAt(v, 6), { ...v, follow: followStart(6), from: 2, skip: 0, waiting: false }, "the results finished before the move never count again");
   assert.deepEqual(voiceAt(v, -1).follow, followStart(0), "before the first line counts as the first");
   assert.equal(voiceAt({ ...v, follow: followStart(0) }, -1).follow.line, 0);
   // Several lines on the row at the reading line (TOOLS-486): the followed one among them stays.
@@ -568,10 +568,10 @@ test("voice at the reading line: a new speech session after a hand scroll starts
 
 test("app.js only feeds results in and draws: the follow decisions live here", () => {
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
-  for (const name of ["followWords", "heardLink", "followStart"]) {
+  for (const name of ["followWords", "heardLink", "followStart", "voiceStep"]) {
     assert.ok(!new RegExp(`\\b${name}\\(`).test(app), `app.js calls ${name} itself`);
   }
-  assert.match(app, /\bvoiceStep\(/);
+  assert.match(app, /\bownWordsStep\(/);
 });
 
 test("words heard while the Producer's cue box shows are never followed, also the rest of a phrase begun then", () => {

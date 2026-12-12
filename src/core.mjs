@@ -16,6 +16,7 @@ export const FORMAT = [
   { syntax: "Plain line", meaning: "A spoken line. Spoken lines next to each other form one paragraph; a blank line starts the next. End a line with a comma or a full stop: the prompter starts a new row only there." },
   { syntax: "Next: … / Now: …", meaning: "A transition: where you are going, then what you do now." },
   { syntax: "[text]", meaning: "A private reminder, shown small." },
+  { syntax: "[Your words: what to talk about]", meaning: "A reminder to say something in your own words. Follow my voice and auto-scroll stop there and it fills the whole screen, with the next line small under it. The script goes on when the first three words of the next line are said (with Follow my voice), or on Space, arrow down or a tap. So start the next line with at least three words that are not likely to come up in the free talk. Give it a line of its own; text after the bracket on the same line is the next spoken line. It counts towards the line's words, so keep it short, like [Your words: why I switched]." },
   { syntax: "[Face full] · [Face small, bottom right] · [Face: Scene name]", meaning: "A camera cue inside a reminder, as its own sentence starting with Face. With the CamFrame link on, the prompter tells CamFrame (the camera window on this computer) when the cue reaches the reading line: Face full fills the screen, Face small goes back to the small view (optionally at top left, top right, bottom left, bottom right, left, right or center), Face: Name applies that saved CamFrame Scene. It counts towards the line's words, so keep it short, like [Share screen. Face small.]." },
   { syntax: "[Spotlight: words]", meaning: "A spotlight inside a reminder, as its own sentence starting with Spotlight:. With the helper connected, the page on the main screen zooms in on those words (as they are written on that page, at most 80 characters) and dims the rest when the next spoken line reaches the reading line, and goes back when that part is over. Its words run to the end of the reminder, to a Face sentence, or to a full stop before a capital letter, where the next note starts, so put words holding such a stop in quotes, like [Spotlight: “the St. Louis plan”]. Put a spoken line after it in the same section or it never goes on. The page is the one on the main screen at that line (the section's link, or the one before it). It counts towards the line's words, so keep it short, like [Spotlight: the pricing table]." },
   { syntax: "- text", meaning: "A bullet point." },
@@ -473,7 +474,25 @@ export function textLinks(line) {
   return { text: plain + text.slice(at), spans };
 }
 
-/** Classify one trimmed line of a section body. */
+/**
+ * One trimmed line as the lines it stands for: a [Your words: …] reminder with more after it on the same
+ * line (spoken words, another [reminder]) is that reminder, then the rest; so is a camera cue or spotlight
+ * at its end, as its own sentence. Any other line is itself.
+ */
+export function splitOwnWords(line) {
+  const m = /^(\[your words:[^[\]]*[^\s[\]][^[\]]*\])(?!\()\s*(.*)$/i.exec(line);
+  if (!m) return [line];
+  const parts = m[2] ? [m[2]] : [];
+  for (const cue of m[1].matchAll(/[.!?]\s+(?=face\b|spotlight:)/gi)) {
+    const at = cue.index + cue[0].length;
+    const rest = `[${m[1].slice(at)}`;
+    const note = classify(rest);
+    if (note.cue || note.spot) return [`${m[1].slice(0, cue.index + 1)}]`, rest, ...parts];
+  }
+  return [m[1], ...parts];
+}
+
+/** Classify one trimmed line of a section body. A [Your words: …] reminder has its words in `own`. */
 export function classify(line) {
   if (!line) return { type: "gap" };
   if (line === "---" || /^(OPEN|Links to open):?$/i.test(line)) return { type: "skip" };
@@ -483,6 +502,8 @@ export function classify(line) {
   // A [reminder] line; one that starts with a [words](https://…) link is spoken.
   if (/^\[.*\]$/.test(line) && !/^\[[^[\]]*\]\(https?:\/\//i.test(line)) {
     const note = { type: "note", text: line.slice(1, -1) };
+    const own = /^your words:\s*(\S.*)$/i.exec(note.text);
+    if (own) return { ...note, own: own[1].trim() };
     const face = faceCue(spotRest(note.text));
     const spot = spotCue(note.text);
     return { ...note, ...face, ...(spot?.spot ? { spot: spot.spot } : spot ? { spotProblem: spot.problem } : {}) };
@@ -574,6 +595,11 @@ export function parse(md) {
       return;
     }
     if (!cur) return;
+    for (const part of splitOwnWords(line)) add(part, lineNo);
+  });
+  return out;
+
+  function add(line, lineNo) {
     const entry = { ...classify(line), line: lineNo };
     if (entry.type === "skip") return;
     if (entry.type === "gap") {
@@ -590,8 +616,7 @@ export function parse(md) {
       }
       cur.items.push(entry);
     }
-  });
-  return out;
+  }
 }
 
 // A row of the Lines layout ends after a comma, a full stop or the like, in any script (Latin,
@@ -627,7 +652,8 @@ export function spokenKind(it) {
  * block itself. `space` is the room before it: " brk" a new paragraph (after a blank line or
  * points, or a reminder, cue or link line after spoken words), " half" points under the sentence
  * leading into them (its `lead`), "" a quarter of the text size, as a reminder, cue or link line
- * heads what follows it. With `hide` (Text only) reminders, cues and link lines are not blocks:
+ * heads what follows it. With `hide` (Text only) reminders, cues and link lines are not blocks
+ * (a [Your words: …] reminder still is, as the reader has to speak there):
  * each ends the paragraph before it and goes in the next block's `hidden` (an "end" block holds
  * those after the last one).
  */
@@ -638,7 +664,7 @@ export function blocksOf(items, hide = false) {
   for (const it of items) {
     if (it.type === "gap") { gap = true; continue; }
     const kind = spokenKind(it) || (it.type === "mark" ? "mark" : "note");
-    if (hide && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
+    if (hide && !it.own && (kind === "mark" || kind === "note")) { hidden.push(it); gap = true; continue; }
     const prev = blocks.at(-1);
     if (prev?.kind === kind && !gap && (kind === "para" || kind === "points")) { prev.items.push(it); continue; }
     let space = "";

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocksOf, check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, spokenKind, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
+import { blocksOf, check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, splitOwnWords, spokenKind, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
 
 // The parser from the original single-file prompter, kept to prove compatibility.
 function legacyParse(md) {
@@ -549,4 +549,34 @@ test("TOOLS-499: a file name that names no video is no video's name", () => {
   assert.equal(videoName("untitled"), "");
   assert.equal(videoName("  Black Friday  "), "Black Friday");
   assert.equal(videoName(""), "");
+});
+
+test("[Your words: …] is a reminder with its own words; other brackets stay as they were", () => {
+  assert.deepEqual(classify("[Your words: why I switched]"), { type: "note", text: "Your words: why I switched", own: "why I switched" });
+  assert.equal(classify("[your WORDS:why I switched]").own, "why I switched", "any case, with or without a space");
+  for (const line of ["[Your words:]", "[Your words]", "[In your words: x]", "[Smile]"]) {
+    assert.deepEqual(classify(line), { type: "note", text: line.slice(1, -1) }, `${line} is a plain reminder`);
+    assert.deepEqual(splitOwnWords(line), [line], line);
+  }
+  assert.match(formatGuide(), /\[Your words: what to talk about\]/, "get_format tells about it");
+});
+
+test("[Your words: …] with more on its line: the reminder, then the rest as its own line", () => {
+  assert.deepEqual(splitOwnWords("[Your words: a story] Then we go on."), ["[Your words: a story]", "Then we go on."]);
+  assert.deepEqual(splitOwnWords("[Your words: a story] [Smile]"), ["[Your words: a story]", "[Smile]"]);
+  assert.deepEqual(splitOwnWords("[Your words: a story. Face small.]"), ["[Your words: a story.]", "[Face small.]"], "a camera cue keeps working");
+  assert.deepEqual(splitOwnWords("[Your words: a story. Face the truth.]"), ["[Your words: a story. Face the truth.]"], "no cue: one reminder");
+  assert.deepEqual(splitOwnWords("[Your words: a story](https://example.com)"), ["[Your words: a story](https://example.com)"], "a link in a line is spoken");
+  assert.deepEqual(splitOwnWords("[Smile] Then we go on."), ["[Smile] Then we go on."], "other brackets are not split");
+  const [section] = parse("## One\n[Your words: a story. Face small.] Then we go on.");
+  assert.deepEqual(section.items.map(({ type, text, own, line }) => [type, text, own, line]), [
+    ["note", "Your words: a story.", "a story.", 2],
+    ["note", "Face small.", undefined, 2],
+    ["say", "Then we go on.", undefined, 2],
+  ]);
+});
+
+test("blocksOf with Text only keeps a [Your words: …] reminder", () => {
+  const items = ["Before.", "[Smile]", "[Your words: a story]", "After."].map(classify);
+  assert.deepEqual(blocksOf(items, true).map((b) => [b.kind, b.items[0].text, b.hidden.length]), [["para", "Before.", 0], ["note", "Your words: a story", 1], ["para", "After.", 0]]);
 });
