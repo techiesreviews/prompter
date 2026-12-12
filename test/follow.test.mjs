@@ -658,3 +658,33 @@ test("words heard while the Producer's cue box shows are never followed, also th
   assert.equal(voiceHeld(cut, [said("too long reading them")], 1500 + VOICE_PAUSE_MS, false), cut, "after a pause the next session is followed");
   assert.deepEqual(voiceHoldSession(VOICE_FREE, 1500), VOICE_FREE, "nothing held: a new session holds nothing");
 });
+
+test("again only counts once, alone, after a pause before the first interim word", async () => {
+  const { retakeHearing } = await import("../src/follow.mjs");
+  const read = [said("start the camera")];
+  const before = retakeHearing(null, read, 10);
+  const event = (text, ms, final = true) => retakeHearing(before, [...read, said(text, final)], 10 + ms);
+  assert.equal(event("try again", 1500).command, false);
+  assert.equal(event("again tomorrow", 1500).command, false);
+  assert.equal(event("again", 100).command, false);
+  const slow = event("a", 100, false);
+  assert.equal(retakeHearing(slow, [...read, said("again")], 2400).command, false, "late final is not a pause");
+  const start = event("again", 1100, false);
+  assert.ok(start.pending && !start.command);
+  assert.equal(retakeHearing(start, [...read, said("again tomorrow")], 1200).command, false);
+  const done = [...read, said("Again!")];
+  const hit = retakeHearing(start, done, 1200);
+  assert.ok(hit.command);
+  assert.equal(retakeHearing(hit, done, 3000).command, false, "duplicate final");
+  assert.equal(retakeHearing(before, [...read, said("start"), said("again")], 3000).command, false, "split in one event");
+});
+
+test("a retake starts at the last sentence actually spoken within this paragraph", async () => {
+  const { retakeSentence } = await import("../src/follow.mjs");
+  const text = ["It costs 3.50 today. Every time I start again,", "those words trip me up.", "What happens next?"];
+  assert.deepEqual(retakeSentence(text, 0, 3), { line: 0, word: 0 });
+  assert.deepEqual(retakeSentence(text, 1, 2), { line: 0, word: 5 });
+  assert.deepEqual(retakeSentence(text, 1, 5), { line: 0, word: 5 });
+  assert.deepEqual(retakeSentence(text, 2, 1), { line: 2, word: 0 });
+  assert.deepEqual(retakeSentence(["Now: I know. “Who said that?”"], 0, 4), { line: 0, word: 2 });
+});

@@ -380,3 +380,42 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "", se
   linkAt = at;
   return next(said);
 }
+
+/**
+ * Is "again" a separate utterance? A result can start as a guess, change many times and
+ * finish late. Measure quiet before its first guess, never between guesses. A batch that
+ * also brings other words is ordinary speech. Hold a possible command until it is final.
+ */
+export function retakeHearing(previous, results, now) {
+  const first = previous?.final ?? 0;
+  const open = results.findIndex((r) => !r.isFinal);
+  const final = open < 0 ? results.length : open;
+  const paused = previous?.open ? previous.paused : now - (previous?.at ?? -Infinity) >= VOICE_PAUSE_MS;
+  const alone = paused && results.length === first + 1 && /^\s*again[.!?,…]*\s*$/i.test(results[first].transcript);
+  return { final, at: now, open: open >= 0, paused: paused && first === final && results.length === first + 1,
+    pending: alone && open >= 0, command: alone && open < 0 };
+}
+
+/**
+ * The first word of the sentence containing the last spoken word. A sentence may run
+ * across several lines in one paragraph, or begin halfway through a line. Test only
+ * punctuation between words, so decimal points and the end of the last word don't count.
+ */
+export function retakeSentence(texts, line, heard) {
+  let start = { line: 0, word: 0 };
+  let between = "";
+  for (let k = 0; k <= line; k++) {
+    const text = texts[k];
+    const spans = wordSpans(text, speechWords(text));
+    let end = 0;
+    for (const [word, span] of spans.entries()) {
+      if (k === line && word >= heard) break;
+      if (!span) continue;
+      if (/[.!?…][”’"'»)]*\s|[。！？]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
+      between = "";
+      end = span[1];
+    }
+    between = text.slice(end) + " ";
+  }
+  return start;
+}
