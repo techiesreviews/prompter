@@ -17,6 +17,7 @@ test("each hidden line becomes its switches, with a kind word", () => {
     { kind: "you", text: "Share screen." },
   ], "a cue's other words are for the reader's own hands");
   assert.deepEqual(switchesOf(classify("[Smile and wave]"), 0), [{ kind: "you", text: "Smile and wave" }], "a reminder");
+  assert.deepEqual(switchesOf(classify("[Your words: a story]"), 0), [], "it shows on the page, so not in the strip too");
   assert.deepEqual(switchesOf(classify("[Face huge]"), 0), [{ kind: "you", text: "Face huge" }], "a Face line that is no cue stays a reminder");
   const [section] = parse("### **INTRO**\n\nHello there.\n- Patchstack: https://patchstack.com\n");
   assert.deepEqual(switchesOf(section.links[0], 0, 0), [{ kind: "page", text: "Patchstack", s: 0, l: 0, key: "0:0" }], "a page, keyed as the main screen's link is");

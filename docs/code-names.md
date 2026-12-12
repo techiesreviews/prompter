@@ -13,6 +13,7 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | transition | `next` and `now` |
 | point | `bullet` |
 | reminder | `note` (the word is still open for Lex) |
+| your words | `own`, `own-words`, `data-own-words` |
 | camera cue | `faceCue`, `FACE_SPOTS` |
 | spotlight | `spotCue`, `spotRest`, `activeSpot`, `techiesSpot` |
 | link | `link` (all three); `inline` (both kinds among the spoken lines); `inText` and `spans` (only a link in a line) |

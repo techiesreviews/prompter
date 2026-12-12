@@ -22,7 +22,8 @@ export const SWITCH_KINDS = { camera: "Camera", page: "Page", you: "You" };
  */
 export function switchesOf(item, s, l = -1) {
   if (item.type === "link") return [{ kind: "page", text: item.label, s, l, key: `${s}:${l}` }];
-  if (item.type !== "note") return [];
+  // A [Your words: …] reminder is never hidden, so it is not in the strip.
+  if (item.type !== "note" || item.own) return [];
   // A spotlight happens by itself on the main screen, so only the reminder's other words are for the reader.
   const text = item.spot ? spotRest(item.text) : item.text;
   if (!item.cue) return text ? [{ kind: "you", text }] : [];

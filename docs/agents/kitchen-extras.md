@@ -19,7 +19,8 @@ file wins.
     `test/browser/` is one suite: `page.mjs` is the whole page (about 30 s, local `wrangler dev`),
     `range-field.mjs` the shared slider on its own (about 2 s, no server), and `reading-wrap.mjs`
     long unbroken script text and section titles (a few seconds, local server), `paragraphs.mjs`
-    the Lines and Paragraphs layouts, `hand-scroll.mjs` Follow my voice after a scroll by hand
+    the Lines and Paragraphs layouts, `own-words.mjs` the `[Your words: …]` reminder,
+    `hand-scroll.mjs` Follow my voice after a scroll by hand
     (wheel, keys, scrollbar, a clicker), and `record-light.mjs` the OBS link and record light
     against a stand-in OBS (`test/obs-standin.mjs`, with and without a made-up password; never a
     real OBS), and `best-mark.mjs` the best take's 0- mark against the stand-in OBS and a folder in

@@ -201,6 +201,8 @@
   /* Reminder, camera cue and spotlight lines: half the text size, never under 18px (TOOLS-552, Lex 2026-12-05:
      three quarters was "way too big. The minimum size should be 18 pixels"). */
   .note { color: var(--muted); font-size: max(18px, 0.5em); font-weight: 500; }
+  /* A [Your words: …] reminder: the reader speaks there, so it is as big as the spoken lines. */
+  .own { color: var(--ql); }
   /* A camera cue line reads as an instruction, link on or off, dimmed like a
      reminder: a camera mark and "Camera: face small" in bold, its other words plain. */
   .cue-icon { margin-inline-end: 0.35em; vertical-align: -0.12em; }
@@ -341,6 +343,35 @@
     .toast[data-show] { transition: opacity 150ms linear, visibility 0s; }
   }
 
+  /* A [Your words: …] reminder over the whole screen while the reader talks freely (TOOLS-577, the look
+     Lex chose): its words big from the reading line down, the next line small under them with the words that
+     go on in white. The reading line stays on top in the same yellow. A long one scrolls by itself. */
+  .own-words {
+    display: none; position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; cursor: pointer;
+    padding: calc(var(--line) + 0.6 * var(--size)) 4vw max(120px, calc(var(--dock-h, 88px) + 32px));
+    font: 600 var(--size)/1.4 var(--font-body); letter-spacing: -0.01em; overflow-wrap: break-word; background: var(--bg);
+  }
+  :root[data-own-words] .own-words { display: block; }
+  :root[data-own-words] .reading-line { z-index: 6; border-block-start: 3px solid var(--ql); }
+  :root[data-own-words] .line-handle { pointer-events: none; } /* a tap there goes on too */
+  .own-words > div { max-inline-size: var(--col); margin-inline: auto; }
+  .own-words p { margin: 0; }
+  .own-cue { font-size: clamp(40px, 7vw, 84px); line-height: 1.15; letter-spacing: -0.025em; color: var(--ql); text-wrap: balance; }
+  .own-cue p::first-letter { text-transform: uppercase; }
+  .own-cue p + p { margin-block-start: 0.5em; }
+  .own-next { margin-block-start: 1em; color: var(--dim); }
+  .own-next b { font-weight: inherit; color: var(--text-now); }
+  .own-next b[data-heard] { color: var(--said); }
+  @media (prefers-reduced-motion: no-preference) {
+    .own-words { opacity: 0; transition: opacity var(--t-out) var(--ease-out), display var(--t-out) allow-discrete; }
+    :root[data-own-words] .own-words { opacity: 1; transition: opacity var(--t-in) var(--ease-enter), display var(--t-in) allow-discrete; }
+    :root[data-own-words] .own-words > div { transition: translate 260ms var(--ease-enter); }
+    @starting-style {
+      :root[data-own-words] .own-words { opacity: 0; }
+      :root[data-own-words] .own-words > div { translate: 0 16px; }
+    }
+  }
+
   /* The Producer's cues (TOOLS-464, the v3 look Lex chose): a small pill in the
      kind's colour at the end of the reading line, with no border, says one is
      waiting ("+2" when more are). A tap or Enter opens it in a box centred over
@@ -438,7 +469,7 @@
     display: flex; align-items: center; gap: 4px; padding: 6px;
     background: var(--panel); border-radius: 18px; box-shadow: var(--shadow);
   }
-  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge) { display: none; }
+  :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge, .own-words) { display: none; }
   /* Scrolling down tucks the bar away; scrolling up or the bottom edge brings it back. */
   .dock[data-tucked="true"] { opacity: 0; }
   /* On touch screens a hidden bar must not take taps; a mouse reveals it on approach. */
@@ -647,6 +678,11 @@
   /* Greyed out (play while voice follows), but its tooltip (the reason) stays fully readable. */
   .dock-btn[aria-disabled="true"], .dock-btn.auto[aria-disabled="true"]:hover { background: var(--chip); color: var(--muted); }
   .dock-btn[aria-disabled="true"] > svg { opacity: 0.5; }
+  /* A [Your words: …] reminder is up: Play goes on. */
+  :root[data-own-words] .dock-btn.auto[aria-disabled="false"] { background: var(--ql); color: var(--bg); }
+  @media (hover: hover) and (pointer: fine) { :root[data-own-words] .dock-btn.auto[aria-disabled="false"]:hover { background: color-mix(in oklch, var(--ql) 88%, oklch(100% 0 none)); } }
+  :root[data-own-words] .dock-btn.auto .play { display: block; }
+  :root[data-own-words] .dock-btn.auto .pause { display: none; }
   /* A long reason wraps on a phone instead of running off the screen. */
   @media (max-width: 760px) { .dock-btn[data-show-tip]::after { white-space: normal; inline-size: max-content; max-inline-size: min(260px, calc(100vw - 32px)); } }
   .dock-btn[data-show-tip]::after { opacity: 1; visibility: visible; }
@@ -1014,6 +1050,8 @@
   <div class="edge" id="edge-l" role="slider" tabindex="0" aria-label="Text width, left edge" aria-valuemin="20" aria-valuemax="100"></div>
   <div class="edge" id="edge-r" role="slider" tabindex="0" aria-label="Text width, right edge" aria-valuemin="20" aria-valuemax="100"></div>
   <aside class="next-up" aria-labelledby="next-up-label" hidden><h2 class="next-up-label" id="next-up-label">What happens next</h2><ol class="next-list" tabindex="-1" aria-labelledby="next-up-label"></ol></aside>
+  <!-- A [Your words: …] reminder over the whole screen (app.js drawOwn). Space does what a tap does. -->
+  <div class="own-words"><div class="own-cue"></div><div class="own-next"></div></div>
   <!-- With OBS off only its dot shows (data-off), with where takes save under it, as that opens CamFrame's switch
        (TOOLS-541): the record light and the star come with OBS. -->
   <div class="rec" id="rec" role="group" aria-label="Record light" data-off>

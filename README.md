@@ -83,7 +83,7 @@ Now: links on screen.
 - `[words](https://full-url)` puts a link inside a spoken line, a bullet or a `Next:`/`Now:` line. The prompter shows only the words, like the rest of the line with a faint dotted underline, and opens the link when that line reaches the reading line. Only the words count towards the line's length. Not in `QL:` lines, `[reminders]` or titles.
 - Links stay quiet while you read: the one on the main screen gets a thin orange border, and hovering a link turns it orange. The address shows only in the link's tooltip. With Follow my voice, saying a link's label opens it, so a short one-word label (like "Docs") can open when you only mention the word in passing; give links distinctive labels.
 - `QL: question` is the one main question: read it silently and answer it; it is not read aloud. Shown at the top of the section.
-- Plain lines are spoken. `Next: …` / `Now: …` are transitions. `[text]` is a private reminder. `- text` is a bullet.
+- Plain lines are spoken. `Next: …` / `Now: …` are transitions. `[text]` is a private reminder. `[Your words: why I switched]` is a reminder to talk freely: it fills the screen, Follow my voice and auto-scroll stop there, and the script goes on when you say the first three words of the next line or press Space, arrow down or tap. `- text` is a bullet.
 
 ## Camera cues (CamFrame link)
 

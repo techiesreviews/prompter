@@ -36,6 +36,9 @@ function dirty(s) {
   s.voiceLines.push(["hello", "world"]);
   s.voiceSections.push(0);
   s.voice = { follow: { ...s.voice.follow, line: 4, word: 2, moved: true }, final: 3, linkKey: "0:0", linkAt: 7 };
+  s.ownWords.stops.push({ next: 1, texts: ["x"] });
+  s.ownWords.up = 0;
+  s.ownWords.ended = true;
   s.cues.push({ size: "small" });
   s.cueAbove = new Set([0]);
   s.pushOwed = true;
@@ -61,6 +64,7 @@ function assertClean(s) {
   assert.deepEqual(s.voiceLines, []);
   assert.deepEqual(s.voiceSections, [], "no section numbers for the spoken lines yet");
   assert.deepEqual(s.voice, voiceStart(-1), "the voice starts from the top, with no result followed and no link opened by voice");
+  assert.deepEqual(s.ownWords, { stops: [], up: -1, heard: 0, ended: false }, "no reminder to talk freely, and none on the screen");
   assert.deepEqual(s.cues, []);
   assert.equal(s.cueAbove, null, "the first look after opening sends no cue");
   assert.equal(s.pushOwed, false, "no history entry owed");
@@ -193,7 +197,7 @@ test("app.js keeps no per-script state loose", () => {
   // Each of these lives in the open script's state; a loose copy in app.js is one a reset can forget.
   const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
   const loose = ["scriptText", "scriptSaved", "sections", "active", "shownUrl", "ownShown", "ownUrl", "settleTimer", "anchor", "anchorKey",
-    "voiceLinkKey", "voiceLinkAt", "voiceLines", "voiceSections", "voiceState", "voice", "voiceFinal", "cues", "cueAbove"]
+    "voiceLinkKey", "voiceLinkAt", "voiceLines", "voiceSections", "voiceState", "voice", "voiceFinal", "ownWords", "cues", "cueAbove"]
     .filter((name) => new RegExp(`^(let|var|const)\\s(.*[,\\s])?${name}\\s*(=|;|,|$)`, "m").test(app));
   assert.deepEqual(loose, []);
 });
