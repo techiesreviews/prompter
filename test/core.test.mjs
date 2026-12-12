@@ -613,3 +613,9 @@ test("blocksOf with Text only keeps a [Your words: …] reminder", () => {
   const items = ["Before.", "[Smile]", "[Your words: a story]", "After."].map(classify);
   assert.deepEqual(blocksOf(items, true).map((b) => [b.kind, b.items[0].text, b.hidden.length]), [["para", "Before.", 0], ["note", "Your words: a story", 1], ["para", "After.", 0]]);
 });
+
+test("Text only carries hidden cues past an old silent question to the next spoken line", () => {
+  const items = ["[Face small]", "QL: Why?", "Here is the answer."].map(classify);
+  const blocks = blocksOf(items, true);
+  assert.deepEqual(blocks.map((b) => [b.items[0].type, b.hidden.length]), [["ql", 0], ["say", 1]]);
+});

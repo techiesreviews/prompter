@@ -392,6 +392,55 @@ Echo canyons repeat every shout.
     await done(page);
   }
 
+  // Text above a question can rewrap while the prompter waits. Keep the question and all
+  // three opening words clear of the controls, even across a short landing line.
+  for (const [width, height] of [[390, 844], [1366, 900]]) {
+    for (const line of ["0.34", "0.75"]) {
+      const script = SCRIPT.replace("Charlie forests hide small birds.", "Right.\nThat works well.");
+      const page = await start({ width, height, script, keep: { "prompter-line": line } });
+      await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+      await until(page, { up: true }, "at the question");
+      const checkPlace = async () => {
+        const [distance, room] = await page.evaluate(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          return [Math.abs(box(".own[aria-current]").top - box(".reading-line").top), box(".dock").top - box('[data-k="3"]').bottom];
+        });
+        assert.ok(distance < 5 && room > 0, `question ${distance}px from line, room ${room}px, ${width} at ${line}`);
+      };
+      for (let i = 0; i < 3; i++) await page.keyboard.press("=");
+      await checkPlace();
+      await page.setViewportSize({ width: width === 390 ? 800 : 700, height: 720 });
+      await atRest(page);
+      await checkPlace();
+      await page.locator(".line-handle").press("ArrowDown");
+      await page.keyboard.press("Space");
+      if (line === "0.75") assert.equal(await page.locator(".line-handle").getAttribute("aria-valuenow"), "75");
+      await done(page);
+    }
+  }
+  ok("the waiting question keeps its place through text and window size changes, even with a short landing line");
+
+  // A swipe on a short question stays put. Enlarge it past the screen and it can scroll.
+  {
+    const page = await start({ width: 390, height: 844, hasTouch: true });
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "at the question");
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async () => {
+      const before = await page.evaluate(() => scrollY);
+      for (const [type, y] of [["touchStart", 640], ["touchMove", 540], ["touchMove", 440], ["touchEnd", 0]]) {
+        await touch.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 180, y }] : [] });
+      }
+      await atRest(page);
+      return (await page.evaluate(() => scrollY)) - before;
+    };
+    assert.equal(await swipe(), 0, "a short question waits");
+    for (let i = 0; i < 20; i++) await page.keyboard.press("=");
+    assert.ok(await swipe() > 0, "the enlarged question scrolls");
+    await done(page);
+  }
+  ok("a swipe only scrolls a question that needs the room");
+
   // The text width: both texts keep one left edge and room at both sides, however wide the column is.
   for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
     for (const width of ["narrow", "full", "100"]) {
