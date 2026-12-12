@@ -1115,8 +1115,10 @@ handle.addEventListener("keydown", (e) => {
   if (!LINE_KEYS.includes(e.key) || e.metaKey || e.ctrlKey || e.altKey) return;
   e.preventDefault();
   const pct = Number(handle.getAttribute("aria-valuenow")); // from where the line is drawn (the record light may hold it lower)
-  if (LINE_STEPS[e.key] < 0 && pct > Math.round(lineFrac * 100)) return; // held under the light: it cannot go higher, and the place it was put stays
-  if (LINE_STEPS[e.key] > 0 && pct < Math.round(lineFrac * 100)) return; // the question needs the room below
+  // Compare whole pixels. Rounding them again to percentages can make an unconstrained line look held.
+  const requested = Math.round(viewHeight() * lineFrac);
+  if (LINE_STEPS[e.key] < 0 && (reading.y > requested || pct <= LINE.min * 100)) return;
+  if (LINE_STEPS[e.key] > 0 && reading.y < requested) return;
   moveLine(e.key === "Home" ? LINE.min : e.key === "End" ? LINE.max : (pct + LINE_STEPS[e.key]) / 100, true);
 });
 
@@ -3250,8 +3252,7 @@ function keepPlace(change, { redraw = false } = {}) {
   let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
-  // others): inside it, a share of its height (rows grow too); above it (a heading, a link row or the
-  // room between paragraphs), the same distance in pixels to its letters.
+  // others): inside it, a share of its height (rows grow too); above it (in the room between paragraphs), the same distance in pixels to its letters.
   const top = () => keep.getBoundingClientRect().top;
   const rowsOf = () => rowBoxes(keep);
   const none = () => ({ top: top(), height: 0, letters: top(), spill: 0 });
@@ -3465,8 +3466,9 @@ function ownLineLimit() {
 }
 
 // A change of width or type size can rewrap every line above the pause.
-function refitOwn() {
+function refitOwn({ keepLong = false } = {}) {
   setLine(lineFrac);
+  if (!ownUp() || (keepLong && root.hasAttribute("data-long-question"))) return;
   const question = main.querySelector(".own[aria-current]");
   if (question) reading.bring(question);
 }
@@ -3903,7 +3905,15 @@ document.addEventListener("mousemove", (e) => {
 }, { passive: true });
 document.documentElement.addEventListener("mouseleave", () => { mouseNearBottom = false; });
 dockEl.addEventListener("focusin", () => { if (dockEl.querySelector(":focus-visible")) tuckDock(false); });
-window.addEventListener("resize", () => { refitOwn(); updateActive(); showWidth(); }); // a step sits elsewhere on the slider
+// A phone can report a resize just because its address bar moved during a swipe.
+// Rewrap after a width change, but let a long question keep scrolling when only height changes.
+let lastWidth = root.clientWidth;
+window.addEventListener("resize", () => {
+  refitOwn({ keepLong: lastWidth === root.clientWidth && root.hasAttribute("data-long-question") });
+  lastWidth = root.clientWidth;
+  updateActive();
+  showWidth();
+});
 noHover.addEventListener("change", () => { setLine(lineFrac); updateActive(); placePill(); }); // a touch screen shows Saves to at the top, and may give it room
 // Scrolling by hand while following the voice: continue from where the reader looks (TOOLS-466).
 // A wheel, touch, scroll key or scrollbar press ends the voice's move at once, and so does any scroll

@@ -284,6 +284,12 @@ export async function run({ browser, base, out }) {
     await page.mouse.wheel(0, 500);
     await atRest(page);
     assert.ok((await state(page)).up && (await state(page)).y > before.y, "a long question can scroll in place");
+    const place = (await state(page)).y;
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    assert.equal((await state(page)).y, place, "a resize from the address bar leaves a long question where it was");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await atRest(page);
+    assert.equal((await state(page)).y, place, "extra room below does not restart the question");
     await page.keyboard.press("Space");
     await until(page, { up: false, at: "Bravo mountains stand alone." }, "go on after a long question");
     ok("a reminder as the first line, and one longer than the screen");
@@ -392,6 +398,14 @@ Echo canyons repeat every shout.
     await done(page);
   }
 
+  {
+    const page = await start({ height: 701, voice: false, keep: { "prompter-line": "0.5056" } });
+    const handle = page.locator(".line-handle");
+    await handle.press("ArrowDown");
+    assert.equal(await handle.getAttribute("aria-valuenow"), "51", "a rounded position still moves down");
+    await done(page);
+  }
+
   // Text above a question can rewrap while the prompter waits. Keep the question and all
   // three opening words clear of the controls, even across a short landing line.
   for (const [width, height] of [[390, 844], [1366, 900]]) {
@@ -412,6 +426,13 @@ Echo canyons repeat every shout.
       await page.setViewportSize({ width: width === 390 ? 800 : 700, height: 720 });
       await atRest(page);
       await checkPlace();
+      for (const [selector, value] of [[".width", 95], [".line-height", 140], [".para-space", 150], ['input[name="layout"][value="paragraphs"]', null]]) {
+        await page.locator("#look-pop " + selector).evaluate((el, v) => {
+          if (v === null) el.click();
+          else { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
+        }, value);
+        await checkPlace();
+      }
       await page.locator(".line-handle").press("ArrowDown");
       await page.keyboard.press("Space");
       if (line === "0.75") assert.equal(await page.locator(".line-handle").getAttribute("aria-valuenow"), "75");
