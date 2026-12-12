@@ -53,8 +53,9 @@ file wins.
 
 - The push to `dev` updates the test address and checks that the new commit answers; look that the
   `preview` job of its `checks` run passed. When it failed on missing Cloudflare secrets, nothing was
-  updated: once they are there, re-run the failed job (it puts the same commit there). By hand, from a
-  clean checkout of `origin/dev`: `npm run deploy:preview`, then
+  updated: once they are there, re-run the failed job of the newest `dev` run (a run of an older commit
+  leaves the test address alone and says so). By hand, from a clean checkout of `origin/dev`:
+  `npm run deploy:preview`, then
   `node scripts/check-version.mjs https://preview-prompter.techies.tools "$(git rev-parse HEAD)"`.
 
 ## Microphone, voice and CamFrame tests
@@ -75,12 +76,14 @@ is the exact commit Lex tried on the test address.
    A `+` at the end means a build by hand with uncommitted changes: never release that one. When `dev` has
    moved on since Lex tried it, the test address shows the newer commit, so ask Lex to try that one.
 2. After Lex's go, from a clean checkout of `origin/dev` at that commit:
-   `scripts/agents/kit pr --release --base main`. It opens the pull request; merge it once CI passes. Then
-   `git fetch origin && git diff --quiet <commit> origin/main` must succeed: `main` holds the same files.
+   `scripts/agents/kit pr --release --base main`. It opens the pull request and, once its checks pass,
+   merges it by itself (`--no-merge` stops before the merge).
+   Then make a clean folder at `main`: `git fetch origin && git worktree add --detach .scratch/live
+   origin/main`. In that folder `git diff --quiet <commit> HEAD` must succeed (`main` holds the same files
+   as the tried commit), and so must `scripts/agents/kit release-check`. If either fails, stop.
 3. Write down the version that is live now, for the way back:
    `npx --yes wrangler@4.173.1 deployments status --env ""`.
-4. Make a clean folder at the tried commit and put it live from there:
-   `git worktree add --detach .scratch/live <commit>`, then in `.scratch/live`:
+4. Put it live from `.scratch/live`:
    `npx --yes wrangler@4.173.1 deploy --env "" --message "<commit>"`.
    It changes only the `techies-prompter` Worker on `prompter.techies.tools`; never touch other Workers
    (for example `lex-prompter`), routes or domains.

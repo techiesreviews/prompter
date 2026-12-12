@@ -71,7 +71,7 @@ test("the live build lets search engines in; a preview build allows its own rela
   const preview = build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST });
   assert.match(preview.headers, /connect-src 'self' wss:\/\/preview-prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/);
   assert.match(preview.headers, /^\/\*\n(  .*\n)*  X-Robots-Tag: noindex\n/, "on every page");
-  assert.equal(readFileSync(join(preview.dir, "robots.txt"), "utf8"), "User-agent: *\nDisallow: /\n");
+  assert.equal(readFileSync(join(preview.dir, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\n", "a crawler must reach the page to see its noindex");
   assert.equal(build(resolve(import.meta.dirname, "../.scratch/test-dist-live"), { host: LIVE_HOST }).headers, headers);
   for (const host of ["", "evil.example; script-src *", "x\n  Y: z", "localhost"]) assert.throws(() => build(resolve(import.meta.dirname, "../.scratch/test-dist-bad"), { host }), /not a host name/);
 });
@@ -97,7 +97,8 @@ test("the build's command line: --host and --host=, and a bad flag stops it inst
   for (const args of [[out, "--host", PREVIEW_HOST], [`--host=${PREVIEW_HOST}`, out]]) {
     rmSync(out, { recursive: true, force: true });
     assert.equal(runBuild(...args).status, 0, args.join(" "));
-    assert.equal(readFileSync(join(out, "robots.txt"), "utf8"), "User-agent: *\nDisallow: /\n", args.join(" "));
+    assert.equal(readFileSync(join(out, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\n", args.join(" "));
+    assert.match(readFileSync(join(out, "_headers"), "utf8"), /X-Robots-Tag: noindex/, args.join(" "));
     const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", cwd: import.meta.dirname }).stdout.trim();
     assert.match(readFileSync(join(out, "index.html"), "utf8"), new RegExp(`data-version="${commit}\\+?"`), "the version is the commit it was built from");
   }
