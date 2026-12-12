@@ -351,15 +351,18 @@ const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
 // starts there. While the words are in quotes and the quote is still open, none of these ends them.
 const quoteOpen = (spot) => /^spotlight\s*:\s*(“[^”]*|"[^"]*)$/i.test(spot);
 const nextNote = (spot, t) => /^face\b/i.test(t) || (spot.endsWith(".") && /^\p{Lu}/u.test(t));
-const spotParts = (note) => {
+const missingSpotQuote = "Add the missing closing quote after the spotlight words.";
+const spotParts = (note, respectQuotes = true) => {
   const spots = [];
   const rest = [];
   let open = false;
   for (const t of sentencesOf(note)) {
     if (isSpot(t)) { spots.push(t); open = true; }
-    else if (open && (quoteOpen(spots.at(-1)) || !nextNote(spots.at(-1), t))) spots[spots.length - 1] += ` ${t}`;
+    else if (open && ((respectQuotes && quoteOpen(spots.at(-1))) || !nextNote(spots.at(-1), t))) spots[spots.length - 1] += ` ${t}`;
     else { rest.push(t); open = false; }
   }
+  // Only a closed quote can protect a sentence like "Face ID" from being read as a cue.
+  if (respectQuotes && spots.some(quoteOpen)) return spotParts(note, false);
   return { spots, rest };
 };
 
@@ -374,6 +377,7 @@ export function spotCue(note) {
   if (said.length > 1) return { problem: `"${said.join(". ")}": one spotlight per line.` };
   const m = said[0].match(/^spotlight\s*:\s*(.*)$/i);
   if (!m) return { problem: `"${said[0]}" is not a spotlight: write "Spotlight:" and the words to mark, like "Spotlight: the pricing table".` };
+  if (quoteOpen(said[0])) return { problem: missingSpotQuote };
   const words = m[1].replace(/^["'“”‘’]+|["'“”‘’]+$/g, "").trim();
   if (!words) return { problem: `"${said[0]}": name the words to mark after "Spotlight:", like "Spotlight: the pricing table".` };
   if (words.length > 80) return { problem: `"${said[0]}": a spotlight's words have at most 80 characters.` };
@@ -487,7 +491,7 @@ export function splitOwnWords(line) {
     const at = cue.index + cue[0].length;
     const rest = `[${m[1].slice(at)}`;
     const note = classify(rest);
-    if (note.cue || note.spot) return [`${m[1].slice(0, cue.index + 1)}]`, rest, ...parts];
+    if (note.cue || note.spot || note.spotProblem === missingSpotQuote) return [`${m[1].slice(0, cue.index + 1)}]`, rest, ...parts];
   }
   return [m[1], ...parts];
 }
