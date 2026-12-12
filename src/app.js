@@ -3778,6 +3778,15 @@ pasteDialog.querySelector(".cue-select").addEventListener("change", () => {
   if (note.dataset.cue) { note.hidden = true; delete note.dataset.cue; }
 });
 
+$("#paste-text").addEventListener("input", (event) => {
+  $(".paste-error").hidden = true;
+  const warning = $(".paste-warning");
+  const text = event.target.value;
+  const entry = /spotlight/i.test(text) && parse(text).flatMap((s) => s.entries).find((e) => e.spotProblem === missingSpotQuote);
+  warning.hidden = !entry;
+  warning.textContent = entry ? `Line ${entry.line}: ${entry.spotProblem}` : "";
+});
+
 function openPaste() {
   $(".paste-error").hidden = true;
   pasteStatus.textContent = ""; // the last insert's words are not news again

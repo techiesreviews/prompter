@@ -56,3 +56,13 @@ Each entry:
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
 - Steps: none yet (no kit shots command)
+
+## Editing
+
+### F-edit-01 Missing closing quote in a spotlight
+- Try: In Paste a script, enter `### DEMO` and then `[Spotlight: "Pricing. Face full.]` on the next line. Add a closing quote after Pricing.
+- Good: A warning below the script names line 2 and asks for the closing quote. It disappears when you add the quote. You can still open the script and use the camera cue either way.
+- Files: `src/core.mjs`, `src/app.js`, `src/page.html`
+- Phone: yes
+- Spec: `test/browser/page.mjs`
+- Steps: none yet (no kit shots command)
