@@ -3592,7 +3592,13 @@ function newRecognition(local) {
 }
 const voiceKeeper = Recognition && speechKeeper({
   make: newRecognition,
-  onSession() { retakeSpeech = null; scripts.now.voice = voiceSession(scripts.now.voice); voiceHeard = []; voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
+  onSession() {
+    // The results start at zero again. A reconnect doesn't itself mean the reader paused.
+    retakeSpeech = retakeSpeech && { final: 0, at: retakeSpeech.at };
+    scripts.now.voice = voiceSession(scripts.now.voice);
+    voiceHeard = [];
+    voiceHold = voiceHoldSession(voiceHold, performance.now());
+  },
   onResult: onVoiceResult,
   onReconnecting(on) { if (on) showToast(RECONNECTING); else hideToast(); },
   onLocalFailed() { voiceLocal = false; }, // its language pack went away: ask again next time
@@ -3602,6 +3608,7 @@ const voiceKeeper = Recognition && speechKeeper({
 function startVoice() {
   showAlert("");
   voiceOn = true;
+  retakeSpeech = null;
   voiceKeeper.start({ local: voiceLocal });
   // On this device where the browser can (no network, so steadier); asked during the
   // click, as installing its language pack needs one. Until then, and otherwise, the
@@ -3666,13 +3673,11 @@ function retake(results) {
   const { follow } = script.voice;
   // Finishing the last word already points at the next line. An immediate second
   // retake has no words yet, so it stays at the same start.
-  let k = follow.line;
-  if (!follow.word && follow.heard.some((h) => h.used) && k > 0) k--;
-  const current = main.querySelector(`[data-k="${k}"]`);
+  const last = follow.last || follow;
+  const current = main.querySelector(`[data-k="${last.line}"]`);
   if (!current) return;
   const lines = [...current.closest("p").querySelectorAll("[data-k]")];
-  const count = k === follow.line ? follow.word : script.voiceLines[k].length;
-  const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), count);
+  const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), last.word + 1);
   const el = lines[start.line];
   const line = Number(el.dataset.k);
   const now = Date.now();

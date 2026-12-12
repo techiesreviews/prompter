@@ -127,19 +127,26 @@ export function followWords(lines, state, words, { ahead = 6, keep = 8, sectionO
   const line = Math.min(Math.max(0, state.line), lines.length - 1);
   let at = Math.min(flat.length, starts[line] + Math.max(0, state.word));
   const heard = state.heard.slice();
+  // The next word can already be in another sentence or section. Keep the actual
+  // match for a retake, even after it falls out of the short speech history.
+  let last = state.last;
   let moved = state.moved;
   for (const w of words) {
     const word = { w, used: false };
     heard.push(word);
     if (heard.length > keep) heard.shift();
     const j = nextWord(flat, starts, at, heard, ahead, moved ? sectionOf : null);
-    if (j >= 0) { at = j + 1; moved = word.used = true; }
+    if (j >= 0) {
+      last = { line: flat[j].k, word: j - starts[flat[j].k] };
+      at = j + 1;
+      moved = word.used = true;
+    }
   }
   if (at >= flat.length) {
-    const last = flat.at(-1).k;
-    return { line: last, word: lines[last].length, heard, moved };
+    const end = flat.at(-1).k;
+    return { line: end, word: lines[end].length, heard, moved, last };
   }
-  return { line: flat[at].k, word: at - starts[flat[at].k], heard, moved };
+  return { line: flat[at].k, word: at - starts[flat[at].k], heard, moved, last };
 }
 
 /** The script word the newest heard word is, or -1 when it does not move the cursor. */

@@ -688,3 +688,11 @@ test("a retake starts at the last sentence actually spoken within this paragraph
   assert.deepEqual(retakeSentence(text, 2, 1), { line: 2, word: 0 });
   assert.deepEqual(retakeSentence(["Now: I know. “Who said that?”"], 0, 4), { line: 0, word: 2 });
 });
+
+test("the last matched word survives a long stumble, empty lines and a recognition restart", () => {
+  const spoken = [["read", "that"], [], ["something", "new"]];
+  const read = voiceStep(spoken, voiceStart(0), [said("read that"), said("um ".repeat(10))]).voice;
+  assert.equal(read.follow.line, 2);
+  assert.deepEqual(voiceSession(read).follow.last, { line: 0, word: 1 });
+  assert.equal(voiceAt(read, 0).follow.last, undefined);
+});

@@ -108,6 +108,35 @@ export async function run({ browser, base, out }) {
     assert.fail(`${what}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(now)}`);
   };
   const done = (page) => page.context().close();
+  // R starts a take in the stand-in OBS. Two calls for the same sentence must
+  // both point at its first word, even if the speaker hasn't resumed yet.
+  {
+    const obs = await startObsStandin({ port: 4455 });
+    try {
+      const page = await start({ keep: { "prompter-obs": "on" },
+        script: "### **INTRO · 00:00**\n\nHere is the first sentence. Blue mountains meet the sky." });
+      await page.locator('.rec-light[data-state="idle"]').waitFor();
+      await page.keyboard.press("r");
+      await page.locator('.rec-light[data-state="recording"]').waitFor();
+      await say(page, "here is the first sentence blue mountains meet");
+      for (let n = 0; n < 2; n++) {
+        await page.waitForTimeout(1100); // fixed wait on purpose: silence before each command
+        await say(page, "again");
+        assert.equal((await state(page)).heard, "Here is the first sentence", "only the first sentence stays dim");
+      }
+      await page.keyboard.press("r");
+      await page.locator('.rec-light[data-state="idle"]').waitFor();
+      const marks = await page.evaluate(() => JSON.parse(localStorage.getItem("prompter-retakes")));
+      assert.equal(marks.length, 2);
+      assert.ok(marks[0].take && marks[0].take === marks[1].take);
+      assert.ok(marks[0].recordingMs >= 1000 && marks[1].recordingMs > marks[0].recordingMs);
+      assert.deepEqual(marks.map((m) => m.word), [6, 6]);
+      await say(page, "blue mountains meet");
+      assert.equal((await state(page)).heard, "Here is the first sentence. Blue mountains meet");
+      await done(page);
+      ok("two retakes at word six in one recording have the take name and elapsed milliseconds after Stop");
+    } finally { await obs.stop(); }
+  }
   // Follow my voice advances a whole line as soon as it hears its last word. "Again" belongs to the
   // sentence just read, even then. The pause here is part of the spoken command.
   for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
