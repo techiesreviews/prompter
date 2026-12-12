@@ -384,7 +384,7 @@ Echo canyons repeat every shout.
       await push([{ kind: "point", text: "Say where the files end up." }]);
       await page.locator(".ask-pill").waitFor();
       await page.waitForTimeout(400);
-      const over = await page.evaluate(() => {
+      const covered = () => page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         const pill = box(".ask-pill");
         const note = document.querySelector(".toast");
@@ -394,7 +394,18 @@ Echo canyons repeat every shout.
         return hits;
       });
       await shot(page, `cue-pill-${name}-${line === "0.4" ? "mid" : "low"}`);
-      assert.deepEqual(over, [], `nothing covers its words (${name}, line at ${line})`);
+      assert.deepEqual(await covered(), [], `nothing covers its words (${name}, line at ${line})`);
+      if (name === "phone" && line === "0.75") { // the control bar grows (a note over it): the reminder moves up, and the pill with it
+        const cueTop = () => page.evaluate(() => document.querySelector(".own-cue").getBoundingClientRect().top);
+        const before = await cueTop();
+        await page.evaluate(() => { const row = document.createElement("div"); row.id = "taller"; row.style.blockSize = "90px"; document.querySelector(".dock-wrap").prepend(row); });
+        await page.waitForTimeout(500);
+        assert.ok(await cueTop() < before - 40, "a taller control bar pushes the reminder up");
+        assert.deepEqual(await covered(), [], "and the pill and the note move with it");
+        await page.evaluate(() => document.querySelector("#taller").remove());
+        await page.waitForTimeout(500);
+        assert.deepEqual([await cueTop(), await covered()], [before, []], "and back");
+      }
       const inert = () => page.evaluate(() => ["main", ".reading-line", ".own-words"].map((s) => document.querySelector(s).inert));
       const { y } = await state(page);
       await page.locator(".ask-pill").click();
