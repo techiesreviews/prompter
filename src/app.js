@@ -531,7 +531,7 @@ function render({ redraw = false } = {}) {
         if (it.own) {
           const { stops } = scripts.now.ownWords;
           const last = stops.at(-1);
-          if (last?.next === voiceLines.length) last.texts.push(it.own); else stops.push({ next: voiceLines.length, texts: [it.own] });
+          if (last?.next === voiceLines.length) last.texts.push({ text: it.own, section: i }); else stops.push({ next: voiceLines.length, texts: [{ text: it.own, section: i }] });
           return `<p class="own blk${space}" data-own="${stops.length - 1}">${marks}${esc(it.text)}</p>`;
         }
         const n = spotOf(it);
@@ -1973,7 +1973,7 @@ function goScene(i, take = 0) {
   // Staying on the scene (its rail name or Scenes page row while it is at the reading line) keeps a take going; another scene or take stops it.
   if (i !== scripts.now.active || take) stopTake();
   if (take) picked[folderHere(sceneOf(scripts.now.sections[i].title))] = take;
-  if (i !== scripts.now.active) { reading.bring(section); followLine(); }
+  if (i !== scripts.now.active) bringSection(section);
   drawRecord();
 }
 const railPress = (button) => goScene(Number(button.dataset.i), Number(button.dataset.take || 0));
@@ -3061,10 +3061,11 @@ function tick(ts) {
   if (lastFrame && !snap.gliding) {
     const script = scripts.now;
     const step = (speed * (ts - lastFrame)) / 1000;
-    const n = stopAhead(script.ownWords, reading.look().line, script.voiceLines);
-    const room = n < 0 ? Infinity : Math.max(0, reading.topFor(ownStopEl(n)) - window.scrollY);
+    const at = reading.look();
+    const n = stopAhead(script.ownWords, at.line, script.voiceLines, at.section);
+    const room = n < 0 ? Infinity : Math.max(0, reading.topFor(ownStopEl(n, at.section)) - window.scrollY);
     window.scrollBy(0, Math.min(step, room));
-    if (step >= room) { showOwn(n); return; } // it rolls on once the reader goes on
+    if (step >= room) { showOwn(n, at.section); return; } // it rolls on once the reader goes on
   }
   lastFrame = ts;
   autoFrame = requestAnimationFrame(tick);
@@ -3318,10 +3319,13 @@ function goSection(delta) {
   const els = main.querySelectorAll(".section");
   const target = els[Math.min(els.length - 1, Math.max(0, scripts.now.active + delta))];
   if (!target) return;
+  bringSection(target);
+}
+function bringSection(section) {
   hideOwn();
   snap.stop(); // the jump wins over a glide by hand
   snapDisarm();
-  reading.bring(target);
+  reading.bring(section);
   followLine(); // at once, so quick repeated presses keep moving
 }
 
@@ -3430,18 +3434,26 @@ function voiceMove(el, smooth = !reducedMotion.matches) {
 
 // A [Your words: …] reminder over the whole screen (src/own-words.mjs has the stops and when the voice is at one).
 function ownUp() { return scripts.now.ownWords.up >= 0; }
-/** The first reminder of stop `n` in the script. */
-function ownStopEl(n) { return main.querySelector(`[data-own="${n}"]`); }
+/** The first reminder of stop `n` in the script, from section `section` on. */
+function ownStopEl(n, section = 0) {
+  return [...main.querySelectorAll(`[data-own="${n}"]`)].find((el) => Number(el.closest(".section").dataset.i) >= section);
+}
+/** The words of the reminders that are up. */
+function ownTexts() {
+  const own = scripts.now.ownWords;
+  return own.stops[own.up].texts.filter(({ section }) => section >= own.section).map(({ text }) => text);
+}
 /** The reminder that is up, with the next line small under it; the words that go on stand out, and dim as they are heard. */
 function drawOwn() {
   const { ownWords: own, voiceLines } = scripts.now;
   const up = own.up >= 0;
   root.toggleAttribute("data-own-words", up);
-  for (const covered of [main, $(".next-up")]) covered.inert = up || askShowing;
+  for (const covered of [main, $(".reading-line"), $(".next-up")]) covered.inert = up || askShowing;
+  for (const edge of document.querySelectorAll(".edge")) edge.inert = up;
   if (!up) return; // its words stay for the fade out
-  const { texts, next } = own.stops[own.up];
+  const { next } = own.stops[own.up];
   const goOn = goOnWords(voiceLines, own.stops, own.up);
-  ownCue.innerHTML = texts.map((t) => `<p>${esc(t)}</p>`).join("");
+  ownCue.innerHTML = ownTexts().map((t) => `<p>${esc(t)}</p>`).join("");
   const rows = [];
   for (let k = next, n = 0; k <= (goOn.at(-1)?.k ?? next) && k < voiceLines.length; k++) {
     const text = main.querySelector(`[data-k="${k}"]`).textContent;
@@ -3457,13 +3469,13 @@ function drawOwn() {
   }
   ownNext.innerHTML = rows.join("");
 }
-function showOwn(n, heard = 0) {
-  const own = scripts.now.ownWords;
-  Object.assign(own, { up: n, heard });
+/** Stop `n` over the whole screen, for a reader in section `section`. */
+function showOwn(n, section, heard = 0) {
+  Object.assign(scripts.now.ownWords, { up: n, section, heard });
   drawOwn();
   ownEl.scrollTop = 0;
   runAuto(); // auto-scroll waits
-  setStatus(`Your words: ${own.stops[n].texts.join(". ")}`);
+  setStatus(`Your words: ${ownTexts().join(". ")}`);
 }
 function hideOwn() {
   if (!ownUp()) return;
@@ -3485,7 +3497,7 @@ function leaveOwn(line, word = 0) {
   snap.stop();
   snapDisarm();
   // The script ends with this one: it stays on the reading line, and is behind the reader now.
-  const el = line < voiceLines.length ? main.querySelector(`[data-k="${line}"]`) : ownStopEl(own.up);
+  const el = line < voiceLines.length ? main.querySelector(`[data-k="${line}"]`) : ownStopEl(own.up, own.section);
   own.ended = line >= voiceLines.length;
   if (!voiceOn) reading.bring(el);
   else if (own.ended) voiceMove(el, false);
@@ -3500,9 +3512,9 @@ function leaveOwn(line, word = 0) {
 function ownAtRest(at) {
   const { ownWords: own, voiceLines } = scripts.now;
   if (ownUp() || handScrolling) return;
-  const n = stopAhead(own, at.line, voiceLines);
+  const n = stopAhead(own, at.line, voiceLines, at.section);
   if (n < 0 || own.stops[n].next !== at.line + 1) return;
-  if (reading.topFor(ownStopEl(n)) <= window.scrollY + 2 || !main.querySelector(`.section.active [data-k="${at.line}"]`)) showOwn(n);
+  if (reading.topFor(ownStopEl(n, at.section)) <= window.scrollY + 2 || scripts.now.voiceSections[at.line] !== at.section) showOwn(n, at.section);
 }
 // 2 s on, the voice's own move is over. Short of where it was going, something stopped it on the way (a
 // scrollbar the page hears no press on, dragged the same way and held there): that is the reader's scroll,
@@ -3602,14 +3614,15 @@ function onVoiceResult(e) {
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const own = script.ownWords;
+  const { section } = reading.look();
   const { voice, line, word, link, up, heard: goOnHeard } = ownWordsStep(script.voiceLines, script.voice, results, own,
-    { links: voiceLinks(scripts.now.sections, scripts.now.active, screenUrl), shownUrl: script.shownUrl, sectionOf: script.voiceSections });
+    { links: voiceLinks(scripts.now.sections, scripts.now.active, screenUrl), shownUrl: script.shownUrl, sectionOf: script.voiceSections, section });
   // At a reminder while the reader scrolls: where the scroll ends says whether it shows.
   if (up >= 0 && !ownUp() && handScrolling) return;
   script.voice = voice;
   const cur = main.querySelector(".cur");
   if (up >= 0) {
-    if (own.up !== up) { showOwn(up, goOnHeard); voiceMove(ownStopEl(up)); }
+    if (own.up !== up) { showOwn(up, section, goOnHeard); voiceMove(ownStopEl(up, section)); }
     else if (own.heard !== goOnHeard) { own.heard = goOnHeard; drawOwn(); }
   } else if (ownUp()) leaveOwn(line, word);
   // While the reader scrolls, the line and its words are marked but the page is not moved: the place comes
