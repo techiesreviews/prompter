@@ -349,20 +349,22 @@ const isSpot = (sentence) => /^spotlight\b/i.test(sentence);
 // A page's words may hold stops ("Yahoo! Finance", "the U.S. plan"), so a spotlight goes on past one,
 // up to a Face sentence, another Spotlight one, or a full stop before a capital letter: the next note
 // starts there. While the words are in quotes and the quote is still open, none of these ends them.
+const matchingQuoteOpen = (spot) => /^spotlight\s*:\s*(“[^”]*|"[^"]*)$/i.test(spot);
 const quoteOpen = (spot) => /^spotlight\s*:\s*["“][^"”]*$/i.test(spot);
 const nextNote = (spot, t) => /^face\b/i.test(t) || (spot.endsWith(".") && /^\p{Lu}/u.test(t));
 const missingSpotQuote = "Add the missing closing quote after the spotlight words.";
-const spotParts = (note, respectQuotes = true) => {
+const spotParts = (note, stillOpen = matchingQuoteOpen) => {
   const spots = [];
   const rest = [];
   let open = false;
   for (const t of sentencesOf(note)) {
     if (isSpot(t)) { spots.push(t); open = true; }
-    else if (open && ((respectQuotes && quoteOpen(spots.at(-1))) || !nextNote(spots.at(-1), t))) spots[spots.length - 1] += ` ${t}`;
+    else if (open && (stillOpen(spots.at(-1)) || !nextNote(spots.at(-1), t))) spots[spots.length - 1] += ` ${t}`;
     else { rest.push(t); open = false; }
   }
-  // Only a closed quote can protect a sentence like "Face ID" from being read as a cue.
-  if (respectQuotes && spots.some(quoteOpen)) return spotParts(note, false);
+  // Prefer matching outer quotes over nested ones. Then try a mixed pair before
+  // treating the quote as missing and recovering any camera cue after it.
+  if (spots.some(stillOpen)) return spotParts(note, stillOpen === matchingQuoteOpen ? quoteOpen : () => false);
   return { spots, rest };
 };
 
