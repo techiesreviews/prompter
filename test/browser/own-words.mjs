@@ -87,12 +87,22 @@ export async function run({ browser, base, out }) {
       inert: document.querySelector("main").inert,
     };
   });
+  // A jump's scroll has ended: the page stood still for a quarter of a second.
+  const atRest = (page) => page.evaluate(() => new Promise((done) => {
+    let y = scrollY;
+    let since = performance.now();
+    const look = (now) => {
+      if (scrollY !== y) { y = scrollY; since = now; }
+      if (now - since > 250) done(); else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }));
   const until = async (page, want, what) => {
     let now;
     for (let i = 0; i < 60; i++) {
       now = await state(page);
       if (Object.entries(want).every(([k, v]) => JSON.stringify(now[k]) === JSON.stringify(v))) return now;
-      await page.waitForTimeout(50);
+      await page.waitForTimeout(50); // fixed wait on purpose: this is the poll itself, between two looks at the state
     }
     assert.fail(`${what}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(now)}`);
   };
@@ -116,7 +126,7 @@ export async function run({ browser, base, out }) {
     // Free talk that uses words and whole lines from further on.
     const before = await state(page);
     for (const talk of ["so I was using the old one for years", "delta lakes reflect bright clouds", "foxtrot meadows bloom each spring", "and charlie said that forests are nice", "quebec towers watch the square"]) await say(page, talk);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(400); // fixed wait on purpose: proves free talk moves nothing, so there is no state to wait for
     const after = await state(page);
     assert.deepEqual([after.up, after.y, after.at], [true, before.y, before.at], "free talk moves nothing");
 
@@ -153,7 +163,7 @@ export async function run({ browser, base, out }) {
     await page.keyboard.press("Space");
     await until(page, { up: false, at: "Your words: say goodbye" }, "Space closes it");
     await say(page, "bye everyone see you next week");
-    await page.waitForTimeout(700);
+    await page.waitForTimeout(700); // fixed wait on purpose: proves it does not come back, so there is no state to wait for
     assert.equal((await state(page)).up, false, "and it stays closed");
     ok(`a reminder as the last line waits for a key or a tap, then stays closed (${name})`);
     await done(page);
@@ -167,7 +177,7 @@ export async function run({ browser, base, out }) {
     await page.keyboard.press("ArrowDown");
     await until(page, { up: false, at: "Charlie forests hide small birds." }, "arrow down goes on");
     await page.keyboard.press("Home");
-    await page.waitForTimeout(900);
+    await atRest(page);
     await toFirst();
     assert.equal(await page.locator(".auto").getAttribute("aria-label"), "Go on");
     await page.mouse.move(683, 890); // the control bar comes back
@@ -176,19 +186,19 @@ export async function run({ browser, base, out }) {
     assert.equal(await page.locator(".auto").getAttribute("aria-label"), "Auto-scroll");
     assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "on");
     await page.keyboard.press("Home");
-    await page.waitForTimeout(900);
+    await atRest(page);
     await toFirst();
     const { y } = await state(page);
     await page.mouse.move(683, 300);
     await page.mouse.wheel(0, 600);
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(400); // fixed wait on purpose: proves the wheel moves nothing, so there is no state to wait for
     assert.equal((await state(page)).y, y, "the wheel does not scroll the script behind it");
     await page.keyboard.press("PageDown");
     await until(page, { up: false, at: "Foxtrot meadows bloom each spring." }, "a section jump leaves it");
     await say(page, "foxtrot meadows bloom each spring");
     await until(page, { up: true, cue: ["what broke", "how I fixed it"] }, "voice goes on in that section");
     await page.keyboard.press("ArrowUp");
-    await page.waitForTimeout(900);
+    await atRest(page);
     assert.equal((await state(page)).up, false, "arrow up goes back to the script");
     ok("arrow down and Play go on; a section jump and arrow up leave it; the wheel moves nothing");
     await done(page);
@@ -199,7 +209,7 @@ export async function run({ browser, base, out }) {
     const page = await start();
     const show = (value) => page.evaluate((v) => document.querySelector(`input[name="show"][value="${v}"]`).click(), value);
     await show("text");
-    await page.waitForTimeout(300);
+    await page.waitForFunction(() => document.documentElement.dataset.textOnly === "on");
     const on = await page.evaluate(() => document.documentElement.dataset.textOnly);
     assert.equal(on, "on", "Text only is on");
     assert.equal(await page.locator(".own").count(), 5);
@@ -208,7 +218,7 @@ export async function run({ browser, base, out }) {
     await until(page, { up: true, cue: ["why I switched tools"] }, "Text only shows it");
     await shot(page, "text-only");
     await show("all");
-    await page.waitForTimeout(300);
+    await page.waitForTimeout(300); // fixed wait on purpose: proves the reminder stays up, so there is no state to wait for
     assert.equal((await state(page)).up, true);
     await say(page, "charlie forests hide");
     await until(page, { up: false, at: "Charlie forests hide small birds." }, "and the words still go on");
@@ -223,10 +233,10 @@ export async function run({ browser, base, out }) {
     await page.keyboard.press("Space");
     await until(page, { up: true, cue: ["why I switched tools"], at: "Your words: why I switched tools" }, "auto-scroll stops there");
     const { y } = await state(page);
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(600); // fixed wait on purpose: proves auto-scroll waits, so there is no state to wait for
     assert.equal((await state(page)).y, y, "and waits");
     await page.keyboard.press("Space");
-    await page.waitForTimeout(400);
+    await page.waitForFunction((from) => scrollY > from, y);
     const on = await state(page);
     assert.ok(!on.up && on.y > y, "Space goes on, and it scrolls on by itself");
     assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "true");
@@ -236,7 +246,7 @@ export async function run({ browser, base, out }) {
     await page.keyboard.press("ArrowDown");
     await until(page, { up: true, cue: ["say goodbye"] }, "and the last");
     await page.keyboard.press("Space");
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(600); // fixed wait on purpose: proves it does not come back, so there is no state to wait for
     assert.equal((await state(page)).up, false, "the last one stays closed");
     ok(`auto-scroll stops at every reminder and rolls on after a key (${name})`);
     await done(page);
@@ -282,14 +292,14 @@ Echo canyons repeat every shout.
     await page.keyboard.press("PageDown");
     await until(page, { up: true, cue: ["the new way"] }, "after a jump only the section's own reminder shows");
     await page.keyboard.press("PageDown");
-    await page.waitForTimeout(900);
+    await atRest(page);
     assert.equal((await state(page)).up, false, "the reminder that ends section two is behind the reader");
     await say(page, "delta lakes reflect bright clouds");
     await until(page, { up: false, cur: "Echo canyons repeat every shout." }, "voice follows in section three");
     await page.keyboard.press("PageUp");
     await until(page, { up: true, cue: ["the new way"] }, "back up to section two");
     await page.locator("#voice-btn").evaluate((el) => el.click());
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(200); // fixed wait on purpose: proves it stays up, so there is no state to wait for
     assert.equal((await state(page)).up, true, "voice turned off leaves it up");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].every((el) => el.inert)), true, "nothing under it takes the keyboard");
     await page.keyboard.press("Space");
@@ -300,13 +310,13 @@ Echo canyons repeat every shout.
   {
     const page = await start({ script: ENDS, voice: false, reducedMotion: "no-preference" });
     await page.keyboard.press("PageDown");
-    await page.waitForTimeout(900);
+    await atRest(page);
     await page.keyboard.press("PageDown");
-    await page.waitForTimeout(900);
+    await atRest(page);
     const { y } = await state(page);
     for (let i = 0; i < 30; i++) await page.keyboard.press("]");
     await page.keyboard.press("Space");
-    await page.waitForTimeout(500);
+    await page.waitForFunction((from) => scrollY > from, y);
     const now = await state(page);
     assert.ok(!now.up && now.y > y, "auto-scroll rolls on from the heading after it");
     await done(page);
@@ -328,7 +338,7 @@ Echo canyons repeat every shout.
       await page.locator(".rail-go").nth(1).click();
       await until(page, { up: false, inert: false, at: "Foxtrot meadows bloom each spring." }, "the rail jumps and closes it");
       await page.keyboard.press("Home");
-      await page.waitForTimeout(900);
+      await atRest(page);
       await toFirst();
       await rail();
       await page.locator(".rail-all").click();
@@ -346,7 +356,7 @@ Echo canyons repeat every shout.
     const page = await start({ ...size, keep: { "prompter-line": "0.75" } });
     await say(page, "alpha rivers cross the valley bravo mountains stand alone");
     await until(page, { up: true }, "up");
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(400); // fixed wait on purpose: its slide-in (260 ms) ends before it is measured
     const low = await page.evaluate(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect();
       return { line: box(".reading-line").top / innerHeight, next: box(".own-next").bottom, bar: box(".dock").top, cue: box(".own-cue").top };
@@ -383,7 +393,7 @@ Echo canyons repeat every shout.
       await until(page, { up: true, cue: ["why I switched tools"] }, "auto-scroll stops at it");
       await push([{ kind: "point", text: "Say where the files end up." }]);
       await page.locator(".ask-pill").waitFor();
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(400); // fixed wait on purpose: the pill's entrance ends before it is measured
       const covered = () => page.evaluate(() => {
         const box = (s) => document.querySelector(s).getBoundingClientRect();
         const pill = box(".ask-pill");
@@ -399,11 +409,11 @@ Echo canyons repeat every shout.
         const cueTop = () => page.evaluate(() => document.querySelector(".own-cue").getBoundingClientRect().top);
         const before = await cueTop();
         await page.evaluate(() => { const row = document.createElement("div"); row.id = "taller"; row.style.blockSize = "90px"; document.querySelector(".dock-wrap").prepend(row); });
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(500); // fixed wait on purpose: the moves end before they are measured
         assert.ok(await cueTop() < before - 40, "a taller control bar pushes the reminder up");
         assert.deepEqual(await covered(), [], "and the pill and the note move with it");
         await page.evaluate(() => document.querySelector("#taller").remove());
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(500); // fixed wait on purpose: the moves end before they are measured
         assert.deepEqual([await cueTop(), await covered()], [before, []], "and back");
       }
       const inert = () => page.evaluate(() => ["main", ".reading-line", ".own-words"].map((s) => document.querySelector(s).inert));
@@ -413,13 +423,13 @@ Echo canyons repeat every shout.
       assert.deepEqual(await inert(), [true, true, true], "the box covers the reminder too");
       await page.keyboard.press("Escape");
       await page.locator(".ask-box").waitFor({ state: "hidden" });
-      await page.waitForTimeout(500);
+      await page.waitForTimeout(500); // fixed wait on purpose: proves auto-scroll still waits, so there is no state to wait for
       assert.deepEqual(await inert(), [true, true, false], "closed, the script stays out of reach under the reminder");
       const now = await state(page);
       assert.deepEqual([now.up, now.y], [true, y], "and auto-scroll still waits");
       await page.keyboard.press("Space");
       await until(page, { up: false, inert: false }, "Space goes on");
-      await page.waitForTimeout(600);
+      await page.waitForFunction((from) => scrollY > from, y);
       assert.ok((await state(page)).y > y, "and auto-scroll rolls on");
       await done(page);
     }
