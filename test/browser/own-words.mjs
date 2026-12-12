@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 // A [Your words: …] reminder (TOOLS-577, Lex 2026-12-12): Follow my voice and auto-scroll stop at it and it
 // stays in the script while the reader talks freely. The first three words of the next line go on, and so do
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
@@ -107,6 +108,47 @@ export async function run({ browser, base, out }) {
     assert.fail(`${what}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(now)}`);
   };
   const done = (page) => page.context().close();
+  // Follow my voice advances a whole line as soon as it hears its last word. "Again" belongs to the
+  // sentence just read, even then. The pause here is part of the spoken command.
+  for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
+    const script = "### **INTRO · 00:00**\n\nI keep missing this line.\nEvery time I start again,\nthose words trip me up.\nI can read this sentence.\n[Your words: Why?]\nNow I can start speaking.";
+    const page = await start({ ...size, script });
+    const pause = () => page.waitForTimeout(1100); // fixed wait on purpose: one second of silence before the command
+    await say(page, "i keep missing this line");
+    await pause();
+    await say(page, "every time i start again those words trip me up");
+    await until(page, { cur: "I can read this sentence." }, "again inside a sentence is read normally");
+    await pause();
+    await say(page, "again", true);
+    assert.equal((await state(page)).cur, "I can read this sentence.", "wait for the final word");
+    await say(page, "Again!");
+    await until(page, { cur: "Every time I start again,", at: "Every time I start again," }, "back to the first word of the sentence just read");
+    await say(page, "every time i start again those words");
+    await until(page, { cur: "those words trip me up." }, "follow the repeated words");
+    await pause();
+    await say(page, "again");
+    await until(page, { cur: "Every time I start again," }, "repeat in mid-sentence");
+    await say(page, "every time i start again those words trip me up i can read this sentence");
+    await until(page, { up: true }, "stop for free talk");
+    await pause();
+    await say(page, "again");
+    assert.ok((await state(page)).up, "free talk stays free");
+    await page.reload();
+    await page.locator(".section").first().waitFor();
+    await page.locator(".open-btn").click();
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByText("Download retakes", { exact: true }).click()]);
+    const marks = JSON.parse(await readFile(await download.path(), "utf8"));
+    assert.equal(marks.length, 2);
+    for (const mark of marks) {
+      assert.equal(mark.line, 4);
+      assert.equal(mark.text, "Every time I start again,");
+      assert.ok(Number.isFinite(Date.parse(mark.time)));
+    }
+    assert.ok(marks[1].time > marks[0].time);
+    ok(`again returns to the spoken sentence, both retakes download after reload (${name})`);
+    await done(page);
+  }
+
 
   for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
     const page = await start(size);
