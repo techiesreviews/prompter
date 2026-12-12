@@ -39,15 +39,18 @@
   "observability": { "enabled": false },
   "build": { "command": "node scripts/build.mjs" },
   // The preview (Lex, 2026-10-31): its own Worker, techies-prompter-preview, on
-  // preview.prompter.techies.tools, so a test build never touches the live one.
-  // `npm run deploy:preview` (wrangler deploy --env preview). Its build allows
-  // its own relay address and keeps search engines out (scripts/build.mjs --host).
+  // preview-prompter.techies.tools, so a test build never touches the live one.
+  // Every push to dev updates it (.github/workflows/checks.yml); by hand it is
+  // `npm run deploy:preview`. Its build allows its own relay address, keeps
+  // search engines out and shows its version (scripts/build.mjs --host). The
+  // second route is its address before 2026-12-12; it shows the same build.
   // Durable Objects are not inherited from the top, so they are named again; the
   // preview's objects are its own, empty, apart from the live ones.
   "env": {
     "preview": {
       "name": "techies-prompter-preview",
       "routes": [
+        { "pattern": "preview-prompter.techies.tools", "custom_domain": true },
         { "pattern": "preview.prompter.techies.tools", "custom_domain": true }
       ],
       "durable_objects": {
@@ -56,7 +59,7 @@
           { "name": "RELAY", "class_name": "Relay" }
         ]
       },
-      "build": { "command": "node scripts/build.mjs --host preview.prompter.techies.tools" }
+      "build": { "command": "node scripts/build.mjs --host preview-prompter.techies.tools" }
     }
   }
 }

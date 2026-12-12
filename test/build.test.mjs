@@ -6,6 +6,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build, FONTS, INLINED, LIVE_HOST, pageScript } from "../scripts/build.mjs";
 
+const PREVIEW_HOST = "preview-prompter.techies.tools";
 const dist = process.env.PROMPTER_DIST || build(resolve(import.meta.dirname, "../.scratch/test-dist")).dir;
 const html = readFileSync(join(dist, "index.html"), "utf8");
 const headers = readFileSync(join(dist, "_headers"), "utf8");
@@ -66,22 +67,39 @@ test("connect-src names each address in full; the one wildcard is OBS's WebSocke
 
 test("the live build lets search engines in; a preview build allows its own relay and keeps them out", () => {
   assert.equal(readFileSync(join(dist, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\nDisallow: /mcp\n");
-  const preview = build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: "preview.prompter.techies.tools" });
-  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview\.prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/);
-  assert.equal(preview.html, html, "the page itself is the same");
+  assert.doesNotMatch(headers, /X-Robots-Tag/);
+  const preview = build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST });
+  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview-prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/);
+  assert.match(preview.headers, /^\/\*\n(  .*\n)*  X-Robots-Tag: noindex\n/, "on every page");
   assert.equal(readFileSync(join(preview.dir, "robots.txt"), "utf8"), "User-agent: *\nDisallow: /\n");
   assert.equal(build(resolve(import.meta.dirname, "../.scratch/test-dist-live"), { host: LIVE_HOST }).headers, headers);
   for (const host of ["", "evil.example; script-src *", "x\n  Y: z", "localhost"]) assert.throws(() => build(resolve(import.meta.dirname, "../.scratch/test-dist-bad"), { host }), /not a host name/);
+});
+
+test("the start screen of a preview build says Preview and its version; the live page says nothing", () => {
+  const version = "0123456789abcdef0123456789abcdef01234567";
+  const preview = (v) => build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST, version: v }).html;
+  const label = `      <p data-version="${version}">Preview 0123456</p>\n`;
+  assert.ok(preview(version).includes(`${label}    </div>`), "the last line of the start screen's foot");
+  assert.equal(preview(version).replace(label, ""), html, "and the only difference from the live page");
+  assert.ok(preview(`${version}+`).includes(`<p data-version="${version}+">Preview 0123456+</p>`), "a build with uncommitted changes says so");
+  assert.ok(preview("").includes('<p data-version="">Preview</p>'), "a copy without Git has no version to name");
+  assert.doesNotMatch(html, /data-version|@PREVIEW@/);
+  const live = build(resolve(import.meta.dirname, "../.scratch/test-dist-live"), { version }).html;
+  assert.equal(live, html, "a version never shows on the live page");
+  for (const bad of ["main", '"><script>', "0123456"]) assert.throws(() => preview(bad), /not a commit/);
 });
 
 test("the build's command line: --host and --host=, and a bad flag stops it instead of building for the live site", () => {
   const script = resolve(import.meta.dirname, "../scripts/build.mjs");
   const out = resolve(import.meta.dirname, "../.scratch/test-dist-cli");
   const runBuild = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
-  for (const args of [[out, "--host", "preview.prompter.techies.tools"], ["--host=preview.prompter.techies.tools", out]]) {
+  for (const args of [[out, "--host", PREVIEW_HOST], [`--host=${PREVIEW_HOST}`, out]]) {
     rmSync(out, { recursive: true, force: true });
     assert.equal(runBuild(...args).status, 0, args.join(" "));
     assert.equal(readFileSync(join(out, "robots.txt"), "utf8"), "User-agent: *\nDisallow: /\n", args.join(" "));
+    const commit = spawnSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", cwd: import.meta.dirname }).stdout.trim();
+    assert.match(readFileSync(join(out, "index.html"), "utf8"), new RegExp(`data-version="${commit}\\+?"`), "the version is the commit it was built from");
   }
   for (const args of [[out, "--host"], [out, "--host", "--other"], [out, "--hots", "x.example"], [out, "extra"], [out, "--host="]]) {
     rmSync(out, { recursive: true, force: true });
@@ -96,7 +114,10 @@ test("the preview Worker is its own, on its own address, with the live Worker's 
   assert.equal(config.name, "techies-prompter");
   assert.notEqual(preview.name, config.name, "a test build must never replace the live Worker");
   assert.deepEqual(preview.durable_objects, config.durable_objects, "Wrangler does not carry Durable Objects into an env");
-  assert.deepEqual(preview.routes, [{ pattern: "preview.prompter.techies.tools", custom_domain: true }]);
+  assert.deepEqual(preview.routes, [
+    { pattern: PREVIEW_HOST, custom_domain: true },
+    { pattern: "preview.prompter.techies.tools", custom_domain: true }, // the address before TOOLS-601 keeps working
+  ]);
   assert.deepEqual(config.routes, [{ pattern: LIVE_HOST, custom_domain: true }]);
   assert.equal(preview.build.command, `node scripts/build.mjs --host ${preview.routes[0].pattern}`, "the preview's build names its own address");
   assert.equal(config.build.command, "node scripts/build.mjs");
