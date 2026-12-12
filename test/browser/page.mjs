@@ -1190,8 +1190,24 @@ export async function run({ browser, base, mode, dist, out }) {
   const warning = page.locator(".paste-dialog").getByText(/Line 2.*closing quote/i);
   assert.ok(await warning.isVisible(), "a missing spotlight quote warns beside the script");
   assert.ok(!await page.locator(".paste-error").isVisible(), "the previous empty-script error clears on edit");
+  const repeated = await page.locator(".paste-warning").evaluate((warning) => {
+    const changes = new MutationObserver(() => {});
+    changes.observe(warning, { attributes: true, childList: true, subtree: true, characterData: true });
+    const text = document.querySelector("#paste-text");
+    text.value += "!";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    const count = changes.takeRecords().length;
+    changes.disconnect();
+    return count;
+  });
+  assert.equal(repeated, 0, "editing elsewhere does not announce the same warning again");
   await page.locator("#paste-text").fill(brokenSpot.replace('Pricing.', 'Pricing".'));
   assert.ok(!await warning.isVisible(), "closing the quote clears the warning");
+  const curlySpot = brokenSpot.replace('"', '“');
+  await page.locator("#paste-text").fill(curlySpot);
+  assert.ok(await warning.isVisible(), "a curly opening quote needs a closing quote too");
+  await page.locator("#paste-text").fill(curlySpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "a straight quote closes pasted curly quotes");
   await page.locator("#paste-text").fill("### **HELLO · 00:00**\n\nQL: Is this pasted?\n\nYes, pasted.");
   await page.locator('[data-action="open-paste"]').click();
   await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });

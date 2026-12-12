@@ -3783,8 +3783,10 @@ $("#paste-text").addEventListener("input", (event) => {
   const warning = $(".paste-warning");
   const text = event.target.value;
   const entry = /spotlight/i.test(text) && parse(text).flatMap((s) => s.entries).find((e) => e.spotProblem === missingSpotQuote);
-  warning.hidden = !entry;
-  warning.textContent = entry ? `Line ${entry.line}: ${entry.spotProblem}` : "";
+  const message = entry ? `Line ${entry.line}: ${entry.spotProblem}` : "";
+  if (warning.textContent === message) return;
+  warning.hidden = !message;
+  warning.textContent = message;
 });
 
 function openPaste() {
