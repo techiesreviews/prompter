@@ -21,8 +21,8 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   for (const file of ["src/next-up.mjs", "src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/worker.mjs", "src/mcp.mjs", "src/relay.mjs"]) {
     assert.ok(reached(file).includes("record-light"), `${file}: the record light suite checks Text only's card and the Producer's cue beside the light`);
   }
-  assert.deepEqual(reached("src/obs.mjs"), ["best-mark", "page", "record-light"]);
-  assert.deepEqual(reached("test/obs-standin.mjs"), ["best-mark", "record-light"]);
+  assert.deepEqual(reached("src/obs.mjs"), ["best-mark", "own-words", "page", "record-light"]);
+  assert.deepEqual(reached("test/obs-standin.mjs"), ["best-mark", "own-words", "record-light"]);
   assert.deepEqual(reached("test/browser/record-light.mjs"), ["record-light"]);
   assert.deepEqual(reached("test/browser/best-mark.mjs"), ["best-mark"]);
   assert.deepEqual(reached("src/open-script.mjs"), ["helper", "own-words", "page"], "the spotlight's state lives in the open script");
@@ -34,6 +34,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("record-light"), `${file}: the record light suite checks R while Follow my voice is on`);
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("hand-scroll"), `${file}: the hand scroll suite checks Follow my voice after a scroll by hand`);
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite checks that Follow my voice stops there`);
+  for (const file of ["src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite opens the Producer's cue over a reminder`);
   assert.deepEqual(reached("src/own-words.mjs"), ["hand-scroll", "own-words", "page", "record-light"], "every speech result goes through it");
   assert.deepEqual(reached("test/browser/own-words.mjs"), ["own-words"]);
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);

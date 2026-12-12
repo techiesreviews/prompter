@@ -46,13 +46,14 @@ export async function run({ browser, base, out }) {
     screenshots.push(file);
   };
 
-  const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false, keep = {} } = {}) => {
+  const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false, keep = {}, ready = async () => {} } = {}) => {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion, hasTouch });
     await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
     await context.addInitScript((items) => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); }, keep);
     await context.addInitScript(SPEECH_STUB);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
+    await ready(page);
     await page.goto(base);
     await page.locator('.empty [data-action="paste"]').click();
     await page.locator("#paste-text").fill(script);
@@ -62,6 +63,12 @@ export async function run({ browser, base, out }) {
     if (voice) await page.locator("#voice-btn").click();
     await page.evaluate(() => document.activeElement?.blur());
     return page;
+  };
+  /** A page with auto-scroll ready and a stand-in relay: `push` sends the Producer's cues as the agent would. */
+  const withAgent = async (options) => {
+    let socket;
+    const page = await start({ ...options, voice: false, reducedMotion: "no-preference", ready: (p) => p.routeWebSocket("**/api/relay", (ws) => { socket = ws; }) });
+    return { page, push: (items) => socket.send(JSON.stringify({ type: "call", id: "1", tool: "push_suggestions", args: { items } })) };
   };
   const say = (page, text, interim = false) => page.evaluate(([t, i]) => window.__speech.say(t, i), [text, interim]);
   const state = (page) => page.evaluate(() => {
@@ -348,6 +355,64 @@ Echo canyons repeat every shout.
     assert.ok(low.line > 0.7 && low.next <= low.bar && low.cue > 0, JSON.stringify(low));
     ok(`with the reading line at its lowest the next line is clear of the control bar (${name})`);
     await done(page);
+  }
+
+  // The text width: both texts keep one left edge and room at both sides, however wide the column is.
+  for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
+    for (const width of ["narrow", "full", "100"]) {
+      const script = (cue) => `### **ONE · 00:00**\n\n[Your words: ${cue}]\nAlpha rivers cross.\n`;
+      for (const cue of ["hi", "why I moved every one of my projects over to the new tool, and what I would do differently today"]) {
+        const page = await start({ ...size, script: script(cue), keep: { "prompter-width": width } });
+        await until(page, { up: true, cue: [cue] }, "up");
+        const [a, b] = await page.evaluate(() => [".own-cue", ".own-next"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(document.documentElement.clientWidth - r.right)]; }));
+        assert.deepEqual(a, b, `one left edge (${name}, ${width})`);
+        assert.ok(a[0] >= 12 && Math.abs(a[0] - a[1]) <= 1, `room at both sides (${name}, ${width}): ${a}`);
+        await done(page);
+      }
+    }
+  }
+  ok("both texts share a left edge, with room at both sides, at Narrow, Full and the widest slider (desktop and phone)");
+
+  // The Producer's cue over a reminder: the pill never covers its words, and the box takes its turn.
+  for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
+    for (const line of ["0.4", "0.75"]) {
+      const context = { ...size, keep: { "prompter-line": line, "prompter-width": "full", "prompter-agent": JSON.stringify({ token: "stand-in", createdAt: Date.now() }) } };
+      const { page, push } = await withAgent(context);
+      for (let i = 0; i < 30; i++) await page.keyboard.press("]");
+      await page.locator(".dock-btn.auto").evaluate((el) => { el.click(); el.blur(); });
+      await until(page, { up: true, cue: ["why I switched tools"] }, "auto-scroll stops at it");
+      await push([{ kind: "point", text: "Say where the files end up." }]);
+      await page.locator(".ask-pill").waitFor();
+      await page.waitForTimeout(400);
+      const over = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        const pill = box(".ask-pill");
+        const note = document.querySelector(".toast");
+        note.dataset.show = "true";
+        const hits = [".own-cue", ".own-next"].flatMap((s) => [["pill", pill], ["note", note.getBoundingClientRect()]].filter(([, p]) => p.bottom > box(s).top && p.top < box(s).bottom).map(([n]) => `${n} on ${s}`));
+        delete note.dataset.show;
+        return hits;
+      });
+      await shot(page, `cue-pill-${name}-${line === "0.4" ? "mid" : "low"}`);
+      assert.deepEqual(over, [], `nothing covers its words (${name}, line at ${line})`);
+      const inert = () => page.evaluate(() => ["main", ".reading-line", ".own-words"].map((s) => document.querySelector(s).inert));
+      const { y } = await state(page);
+      await page.locator(".ask-pill").click();
+      await page.locator(".ask-box").waitFor();
+      assert.deepEqual(await inert(), [true, true, true], "the box covers the reminder too");
+      await page.keyboard.press("Escape");
+      await page.locator(".ask-box").waitFor({ state: "hidden" });
+      await page.waitForTimeout(500);
+      assert.deepEqual(await inert(), [true, true, false], "closed, the script stays out of reach under the reminder");
+      const now = await state(page);
+      assert.deepEqual([now.up, now.y], [true, y], "and auto-scroll still waits");
+      await page.keyboard.press("Space");
+      await until(page, { up: false, inert: false }, "Space goes on");
+      await page.waitForTimeout(600);
+      assert.ok((await state(page)).y > y, "and auto-scroll rolls on");
+      await done(page);
+    }
+    ok(`the Producer's cue over a reminder: the pill and the speech note clear of its words, the box opens and closes over it, auto-scroll waits for Space (${name})`);
   }
 
   return { checks, screenshots };

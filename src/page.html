@@ -325,7 +325,7 @@
   /* Reconnecting to speech: a short note at the right, just above the
      reading line (over text already read), that never takes clicks. */
   .toast {
-    position: fixed; z-index: 7; /* above the Producer's cue pill */ inset-block-start: var(--line); inset-inline-end: 16px;
+    position: fixed; z-index: 7; /* above the Producer's cue pill */ inset-block-start: var(--own-line, var(--line)); inset-inline-end: 16px;
     transform: translateY(calc(-100% - 10px)); max-inline-size: min(380px, calc(100vw - 32px));
     display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 12px;
     font: 500 14px/1.35 var(--font-body); color: var(--text); background: var(--panel);
@@ -349,12 +349,12 @@
      both move up until the next line clears the control bar. A long one scrolls by itself. */
   .own-words {
     display: none; position: fixed; inset: 0; z-index: 5; overflow-y: auto; overscroll-behavior: contain; cursor: pointer;
-    flex-direction: column; padding-block-end: max(120px, calc(var(--dock-h, 88px) + 32px));
+    flex-direction: column; padding-block-end: max(calc(140px + env(safe-area-inset-bottom, 0px)), calc(var(--dock-h, 88px) + 60px)); /* room for a low cue pill */
     font: 600 var(--size)/1.4 var(--font-body); letter-spacing: -0.01em; overflow-wrap: break-word; background: var(--bg);
   }
   :root[data-own-words] .own-words { display: flex; }
   .own-words::before { content: ""; flex: 0 1 calc(var(--line) + 3px); min-block-size: var(--rec-room); border-block-end: 3px solid var(--ql); }
-  .own-words > div { flex: none; inline-size: min(100% - 8vw, var(--col)); margin-inline: auto; }
+  .own-words > div { flex: none; inline-size: calc(100% - 8vw); max-inline-size: var(--col); margin-inline: auto; }
   .own-words p { margin: 0; }
   .own-words > .own-cue { margin-block-start: calc(0.6 * var(--size)); }
   .own-cue { font-size: clamp(40px, 7vw, 84px); line-height: 1.15; letter-spacing: -0.025em; color: var(--ql); text-wrap: balance; }
@@ -390,7 +390,7 @@
   :is(.ask-pill, .ask-box)[data-kind="audience"] { --kind: var(--next); }
   :is(.ask-pill, .ask-box)[data-kind="steer"] { --kind: var(--accent); }
   .ask-pill {
-    position: fixed; z-index: 6; inset-block-start: var(--line); inset-inline-end: 16px; translate: 0 -50%;
+    position: fixed; z-index: 6; inset-block-start: var(--own-line, var(--line)); inset-inline-end: 16px; translate: 0 -50%;
     display: inline-flex; align-items: center; gap: 0.45em; padding: 8px 15px; min-block-size: 40px;
     font: 700 17px/1.2 var(--font-body); color: var(--bg); background: var(--kind);
     border: 0; border-radius: 999px; box-shadow: var(--ask-lift); cursor: pointer; white-space: nowrap;
