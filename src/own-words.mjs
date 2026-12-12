@@ -8,28 +8,32 @@ import { commonWord, followStart, followWords, sameWord, speechWords, voiceFrom,
 /** How many words of the next line take the reader on. */
 export const GO_ON_WORDS = 3;
 
-/** No stop up. `stops` are the open script's, in reading order: `{ next, texts }`, `next` the first spoken line after it. */
+/**
+ * No stop up. `stops` are the open script's, in reading order: `{ next, texts }`, `next` the first spoken line
+ * after it, `texts` its reminders, each `{ text, section }`. While one is up it shows those of `section` on.
+ */
 export function ownWordsState(stops = []) {
-  return { stops, up: -1, heard: 0, ended: false };
+  return { stops, up: -1, section: 0, heard: 0, ended: false };
 }
 
 /**
  * The stop still ahead with the reader at spoken line `line` (-1 before the first): its number, or -1 when
- * there is none. A stop after the last line has no line to pass it by: `ended` says it was passed.
+ * there is none. A stop after the last line has no line to pass it by: `ended` says it was passed. One whose
+ * reminders all sit in sections before `section`, the one at the reading line, is behind a reader who jumped there.
  */
-export function stopAhead({ stops, ended }, line, lines) {
-  return stops.findIndex((stop) => stop.next > line && !(ended && stop.next >= lines.length));
+export function stopAhead({ stops, ended }, line, lines, section = 0) {
+  return stops.findIndex((stop) => stop.next > line && stop.texts.at(-1).section >= section && !(ended && stop.next >= lines.length));
 }
 
 /**
  * The words that take the reader on from stop `n`: the first three of the next line, read on into the lines
- * after it when it is shorter, up to the next stop. Each is `{ w, k }`, `k` its spoken line. Fewer than
- * three common words ("so", "and then") come up in any talk, so then only a key or a tap goes on: none.
+ * after it when it is shorter, up to the next stop. Each is `{ w, k }`, `k` its spoken line. A single word
+ * ("thanks") or two common ones ("and then") come up in any talk, so then only a key or a tap goes on: none.
  */
 export function goOnWords(lines, stops, n) {
   const end = stops[n + 1]?.next ?? lines.length;
   const words = lines.slice(stops[n].next, end).flatMap((ws, i) => ws.map((w) => ({ w, k: stops[n].next + i }))).slice(0, GO_ON_WORDS);
-  return words.length < GO_ON_WORDS && words.every(({ w }) => commonWord(w)) ? [] : words;
+  return words.length < 2 || (words.length < GO_ON_WORDS && words.every(({ w }) => commonWord(w))) ? [] : words;
 }
 
 /** The words of `results` that count, each with its place: `from` its result, `skip` its number in there. */
@@ -91,7 +95,8 @@ function followToStop(lines, voice, results, stops, n, sectionOf) {
  * past the stop ahead. Once there, `up` is its number and nothing that is said moves the line or opens a
  * link until the next line's first words are heard in a row (goOnWords, `heard` of them so far); then voice
  * goes on from that line. Returns voiceStep's answer with the new `up` and `heard`; `line` is -1 while a
- * stop is up. A reader who reads straight on never sees the stop.
+ * stop is up. A reader who reads straight on never sees the stop. `options` are voiceStep's, and `section`
+ * the one at the reading line (stopAhead).
  */
 export function ownWordsStep(lines, voice, results, own, options = {}) {
   let { up } = own;
@@ -103,7 +108,7 @@ export function ownWordsStep(lines, voice, results, own, options = {}) {
       if (!place) return { voice, line: -1, word: 0, link, up, heard };
       voice = { ...voice, ...place, follow: followStart(own.stops[up].next), final: place.from };
     }
-    up = stopAhead(own, voice.follow.line, lines);
+    up = stopAhead(own, voice.follow.line, lines, options.section);
     const before = up >= 0 ? lines.slice(0, own.stops[up].next) : lines;
     const there = up >= 0 ? followToStop(lines, voice, results, own.stops, up, options.sectionOf) : null;
     // A link's label said on the way to the stop still opens it.

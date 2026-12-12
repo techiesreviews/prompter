@@ -46,7 +46,7 @@ A line in square brackets, `[like this]`, meant for the reader and not said alou
 _Avoid_: note (on screen, until Lex decides)
 
 **Your words**:
-A reminder that starts with `Your words:`, such as `[Your words: why I switched]`, where the reader talks freely. It fills the whole screen with the next line small under it, and Follow my voice and auto-scroll stop there. The first three words of the next line, Space, arrow down or a tap go on; with auto-scroll, or after the last line, only a key or a tap does. Text only shows it too (TOOLS-577).
+A reminder that starts with `Your words:`, such as `[Your words: why I switched]`, where the reader talks freely. It fills the whole screen with the next line small under it, and Follow my voice and auto-scroll stop there. The first three words of the next line, Space, arrow down or a tap go on; with auto-scroll, after the last line, or when the next words are a single word or two common ones, only a key or a tap does. Text only shows it too (TOOLS-577).
 _Avoid_: own-words cue, talking point
 
 **Camera cue**:

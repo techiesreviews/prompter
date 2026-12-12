@@ -64,7 +64,7 @@ function assertClean(s) {
   assert.deepEqual(s.voiceLines, []);
   assert.deepEqual(s.voiceSections, [], "no section numbers for the spoken lines yet");
   assert.deepEqual(s.voice, voiceStart(-1), "the voice starts from the top, with no result followed and no link opened by voice");
-  assert.deepEqual(s.ownWords, { stops: [], up: -1, heard: 0, ended: false }, "no reminder to talk freely, and none on the screen");
+  assert.deepEqual(s.ownWords, { stops: [], up: -1, section: 0, heard: 0, ended: false }, "no reminder to talk freely, and none on the screen");
   assert.deepEqual(s.cues, []);
   assert.equal(s.cueAbove, null, "the first look after opening sends no cue");
   assert.equal(s.pushOwed, false, "no history entry owed");

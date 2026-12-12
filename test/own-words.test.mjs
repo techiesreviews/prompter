@@ -10,7 +10,7 @@ const interim = (transcript) => ({ transcript, isFinal: false });
 /** A script of spoken lines with stops before the lines `nexts`, read with Follow my voice from line `at`. */
 function reader(texts, nexts, at = 0, options = {}) {
   const lines = texts.map(speechWords);
-  const own = ownWordsState(nexts.map((next) => ({ next, texts: ["talk"] })));
+  const own = ownWordsState(nexts.map((next) => ({ next, texts: [{ text: "talk", section: 0 }] })));
   let voice = voiceStart(at);
   let results = [];
   return {
@@ -111,6 +111,7 @@ test("a short next line reads on into the one after it; a few common words never
   const lines = ["First line.", "Right.", "So here we are.", "And so."].map(speechWords);
   assert.deepEqual(goOnWords(lines, [{ next: 1 }], 0).map(({ w, k }) => [w, k]), [["right", 1], ["so", 2], ["here", 2]]);
   assert.deepEqual(goOnWords(lines, [{ next: 3 }], 0), []);
+  assert.deepEqual(goOnWords([speechWords("Thanks.")], [{ next: 0 }], 0), [], "nor does a single word, which free talk may well hold");
 });
 
 test("going on by hand follows only what is said after it", () => {
@@ -131,7 +132,18 @@ test("a link's label said just before the stop still opens it, free talk opens n
 
 test("the stop ahead: after the reader's line, and never again once the last one is passed", () => {
   const lines = SCRIPT.map(speechWords);
-  const own = ownWordsState([{ next: 0 }, { next: 2 }, { next: 4 }]);
+  const own = ownWordsState([0, 2, 4].map((next) => ({ next, texts: [{ text: "talk", section: 0 }] })));
   assert.deepEqual([-1, 0, 1, 2, 3].map((line) => stopAhead(own, line, lines)), [0, 1, 1, 2, 2]);
   assert.equal(stopAhead({ ...own, ended: true }, 3, lines), -1);
+});
+
+test("a reader who jumped past a section's last reminder is not stopped by it", () => {
+  const lines = SCRIPT.map(speechWords);
+  const at = (...sections) => ownWordsState([{ next: 2, texts: sections.map((section) => ({ text: "talk", section })) }]);
+  assert.equal(stopAhead(at(0), 1, lines, 0), 0);
+  assert.equal(stopAhead(at(0), 1, lines, 1), -1, "the reader is at the heading after it");
+  assert.equal(stopAhead(at(0, 1), 1, lines, 1), 0, "one of its reminders is still ahead");
+  const heard = [final("back to the settings")];
+  const step = ownWordsStep(lines, voiceStart(1), heard, at(0), { section: 1 });
+  assert.deepEqual([step.up, step.line], [-1, 2]);
 });

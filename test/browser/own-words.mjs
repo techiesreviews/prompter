@@ -3,6 +3,7 @@
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { startObsStandin } from "../obs-standin.mjs";
 import { SPEECH_STUB } from "./page.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
@@ -45,9 +46,10 @@ export async function run({ browser, base, out }) {
     screenshots.push(file);
   };
 
-  const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false } = {}) => {
+  const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false, keep = {} } = {}) => {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion, hasTouch });
     await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
+    await context.addInitScript((items) => { for (const [k, v] of Object.entries(items)) localStorage.setItem(k, v); }, keep);
     await context.addInitScript(SPEECH_STUB);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
@@ -66,7 +68,7 @@ export async function run({ browser, base, out }) {
     const line = document.querySelector(".reading-line").getBoundingClientRect().top;
     const own = document.querySelector(".own-words");
     return {
-      up: document.documentElement.hasAttribute("data-own-words") && getComputedStyle(own).display === "block",
+      up: document.documentElement.hasAttribute("data-own-words") && getComputedStyle(own).display !== "none",
       cue: [...document.querySelectorAll(".own-cue p")].map((p) => p.textContent),
       next: [...document.querySelectorAll(".own-next p")].map((p) => p.textContent),
       heard: document.querySelectorAll(".own-next b[data-heard]").length,
@@ -245,6 +247,106 @@ export async function run({ browser, base, out }) {
     const fits = await page.evaluate(() => { const el = document.querySelector(".own-words"); el.scrollTop = 1e6; return [el.scrollTop > 0, document.querySelector(".own-next").getBoundingClientRect().bottom <= document.querySelector(".dock").getBoundingClientRect().top]; });
     assert.deepEqual(fits, [true, true], "it scrolls by itself, clear of the control bar");
     ok("a reminder as the first line, and one longer than the screen");
+    await done(page);
+  }
+
+  // A section that ends with a reminder: a jump past it is past it, by voice and by auto-scroll.
+  const ENDS = `### **ONE · 00:00**
+
+Alpha rivers cross the valley.
+[Your words: the old way]
+
+### **TWO · 01:00**
+
+[Your words: the new way]
+Bravo mountains stand alone.
+Charlie forests hide small birds.
+[Your words: one last thing]
+
+### **THREE · 02:00**
+
+Delta lakes reflect bright clouds.
+Echo canyons repeat every shout.
+`;
+  {
+    const page = await start({ script: ENDS });
+    await say(page, "alpha rivers cross the valley");
+    await until(page, { up: true, cue: ["the old way", "the new way"], next: ["Bravo mountains stand alone."] }, "one stop over two sections");
+    await page.keyboard.press("PageDown");
+    await until(page, { up: true, cue: ["the new way"] }, "after a jump only the section's own reminder shows");
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(900);
+    assert.equal((await state(page)).up, false, "the reminder that ends section two is behind the reader");
+    await say(page, "delta lakes reflect bright clouds");
+    await until(page, { up: false, cur: "Echo canyons repeat every shout." }, "voice follows in section three");
+    await page.keyboard.press("PageUp");
+    await until(page, { up: true, cue: ["the new way"] }, "back up to section two");
+    await page.locator("#voice-btn").evaluate((el) => el.click());
+    await page.waitForTimeout(200);
+    assert.equal((await state(page)).up, true, "voice turned off leaves it up");
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].every((el) => el.inert)), true, "nothing under it takes the keyboard");
+    await page.keyboard.press("Space");
+    await until(page, { up: false, at: "Bravo mountains stand alone.", inert: false }, "and Space goes on");
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].some((el) => el.inert)), false);
+    await done(page);
+  }
+  {
+    const page = await start({ script: ENDS, voice: false, reducedMotion: "no-preference" });
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(900);
+    await page.keyboard.press("PageDown");
+    await page.waitForTimeout(900);
+    const { y } = await state(page);
+    for (let i = 0; i < 30; i++) await page.keyboard.press("]");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(500);
+    const now = await state(page);
+    assert.ok(!now.up && now.y > y, "auto-scroll rolls on from the heading after it");
+    await done(page);
+  }
+  ok("a section jump past a reminder that ends a section, by voice and auto-scroll");
+
+  // A jump from the scene rail and from the Scenes page while a reminder is up.
+  {
+    const obs = await startObsStandin({ port: 4455 });
+    try {
+      const page = await start({ keep: { "prompter-obs": "on" } });
+      const rail = async () => {
+        await page.mouse.move(4, 450);
+        await page.waitForFunction(() => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+      };
+      const toFirst = async () => { await say(page, "alpha rivers cross the valley bravo mountains stand alone"); await until(page, { up: true, cue: ["why I switched tools"] }, "up"); };
+      await toFirst();
+      await rail();
+      await page.locator(".rail-go").nth(1).click();
+      await until(page, { up: false, inert: false, at: "Foxtrot meadows bloom each spring." }, "the rail jumps and closes it");
+      await page.keyboard.press("Home");
+      await page.waitForTimeout(900);
+      await toFirst();
+      await rail();
+      await page.locator(".rail-all").click();
+      await page.locator('.scenes-page .scene-row[data-i="2"]').first().click();
+      await until(page, { up: false, inert: false, at: "Papa gardens grow sweet herbs." }, "so does the Scenes page");
+      await say(page, "papa gardens grow sweet");
+      await until(page, { up: false, cur: "Papa gardens grow sweet herbs." }, "and voice follows there");
+      ok("a scene picked on the rail or the Scenes page closes the reminder and jumps");
+      await done(page);
+    } finally { await obs.stop(); }
+  }
+
+  // The lowest reading line: the next line still clears the control bar.
+  for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
+    const page = await start({ ...size, keep: { "prompter-line": "0.75" } });
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "up");
+    await page.waitForTimeout(400);
+    const low = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect();
+      return { line: box(".reading-line").top / innerHeight, next: box(".own-next").bottom, bar: box(".dock").top, cue: box(".own-cue").top };
+    });
+    await shot(page, `low-line-${name}`);
+    assert.ok(low.line > 0.7 && low.next <= low.bar && low.cue > 0, JSON.stringify(low));
+    ok(`with the reading line at its lowest the next line is clear of the control bar (${name})`);
     await done(page);
   }
 
