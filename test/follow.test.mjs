@@ -708,3 +708,20 @@ test("sentence breaks survive a line without words and non-Latin punctuation", (
     assert.deepEqual(retakeSentence(["First" + fullStop, "🤔", "Start here."], 2, 1), { line: 2, word: 0 });
   }
 });
+
+
+test("retakes keep common abbreviations inside their sentence", () => {
+  for (const text of ["I spoke to Dr. Smith about the camera.", "The U.S. launch is today.", "Ask Mr. Smith for help."]) {
+    assert.deepEqual(retakeSentence([text], 0, speechWords(text).length), { line: 0, word: 0 }, text);
+  }
+});
+
+
+test("the matched interim place survives a recognition restart without confirming its words", () => {
+  const lines = [speechWords("Alpha rivers cross the valley."), speechWords("Blue mountains meet the morning sky.")];
+  const read = voiceStep(lines, voiceStart(0), [said("alpha rivers cross the valley"), said("blue mountains meet", false)]).voice;
+  assert.deepEqual(read.heardPlace?.last, { line: 1, word: 2 });
+  assert.deepEqual(read.follow.last, { line: 0, word: 4 });
+  assert.deepEqual(voiceSession(read).heardPlace?.last, { line: 1, word: 2 });
+  assert.equal(voiceAt(read, 0).heardPlace, undefined, "moving the place clears the earlier matched words");
+});

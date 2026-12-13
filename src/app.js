@@ -3672,7 +3672,7 @@ function downloadRetakes() {
 
 function retake(results) {
   const script = scripts.now;
-  const { follow } = script.voice;
+  const follow = script.voice.heardPlace || script.voice.follow;
   // Finishing the last word already points at the next line. An immediate second
   // retake has no words yet, so it stays at the same start.
   const last = follow.last || follow;
@@ -3730,7 +3730,7 @@ function onVoiceResult(e) {
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
-  const { follow } = script.voice;
+  const follow = script.voice.heardPlace || script.voice.follow;
   // A scripted “again” wins, even when the reader takes a breath right before it.
   if (!ownUp() && !handScrolling && !script.voice.waiting && follow.moved && script.voiceLines[follow.line]?.[follow.word] !== "again") {
     if (retakeSpeech.pending) return;

@@ -123,6 +123,22 @@ export async function run({ browser, base, out }) {
     const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
+  {
+    const page = await start({ script: "### INTRO\nAlpha rivers cross the valley.\nBlue mountains meet the morning sky.\nCharlie forests hide small birds." });
+    await say(page, "alpha rivers cross the valley");
+    await say(page, "blue mountains meet", true);
+    await until(page, { cur: "Blue mountains meet the morning sky." }, "interim words follow the second sentence");
+    await page.evaluate(() => window.__speech.fail("network"));
+    await page.waitForFunction(() => window.__speech.started >= 2);
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Blue mountains meet the morning sky." }, "a reconnect retakes the last matched interim words");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, 3);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok("retake keeps the last matched interim word across a speech reconnect");
+  }
   for (const [script, spoken, expected, line] of [
     ["### INTRO\nWelcome to the show\n\nToday we fix the camera.\nTomorrow we try it again.", "welcome to the show today we fix the camera", "Today we fix the camera.", 4],
     ["### INTRO\n[Your words: Why?] Now I can start speaking.\nTomorrow we try it again.", "now i can start speaking", "Now I can start speaking.", 2],
