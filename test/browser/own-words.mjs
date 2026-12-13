@@ -111,6 +111,10 @@ export async function run({ browser, base, out }) {
 
   const silence = (page) => page.waitForTimeout(1100); // fixed wait on purpose: one second quiet before "again"
   const retakes = async (page) => {
+    // Restoring the script can tuck the bar. Reveal it as a mouse user would.
+    const { width, height } = page.viewportSize();
+    await page.mouse.move(width / 2, height - 30);
+    await page.locator('.dock[data-tucked="false"], .dock:not([data-tucked])').waitFor();
     await page.locator(".open-btn").click();
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByText("Download retakes", { exact: true }).click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
