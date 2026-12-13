@@ -123,6 +123,22 @@ export async function run({ browser, base, out }) {
     const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
+  for (const [script, spoken, expected, line] of [
+    ["### INTRO\nWelcome to the show\n\nToday we fix the camera.\nTomorrow we try it again.", "welcome to the show today we fix the camera", "Today we fix the camera.", 4],
+    ["### INTRO\n[Your words: Why?] Now I can start speaking.\nTomorrow we try it again.", "now i can start speaking", "Now I can start speaking.", 2],
+  ]) {
+    const page = await start({ script });
+    await say(page, spoken);
+    await until(page, { cur: "Tomorrow we try it again." }, "read the sentence before retaking");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: expected }, "retake stays after a paragraph or question boundary");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, line);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok(`retake starts on source line ${line} after a paragraph or question boundary`);
+  }
   for (const textOnly of [false, true]) {
     const page = await start({ script: "### INTRO\nEvery time I start again,\n[Face small]\nthose words trip me up.\nI can read this sentence.", keep: { "prompter-text-only": textOnly ? "on" : "off" } });
     await say(page, "every time i start again those words trip me up");

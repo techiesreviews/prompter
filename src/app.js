@@ -3678,14 +3678,14 @@ function retake(results) {
   const last = follow.last || follow;
   const current = main.querySelector(`[data-k="${last.line}"]`);
   if (!current) return;
-  const entries = script.sections[script.voiceSections[last.line]].entries;
-  const at = entries.findIndex((it) => it.line === Number(current.dataset.source));
+  const entries = script.sections[script.voiceSections[last.line]].items;
+  const at = entries.findIndex((it) => spokenKind(it) && it.line === Number(current.dataset.source));
   let first = at;
   // Silent cues split rendered paragraphs, but do not split the spoken sentence.
   if (spokenKind(entries[at]) === "para") {
     while (first > 0) {
       const previous = entries[first - 1];
-      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.own) break;
+      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.heading || previous.own) break;
       first--;
     }
   }
