@@ -1,5 +1,5 @@
 // A [Your words: …] reminder (TOOLS-577, Lex 2026-12-12): Follow my voice and auto-scroll stop at it and it
-// fills the screen while the reader talks freely. The first three words of the next line go on, and so do
+// stays in the script while the reader talks freely. The first three words of the next line go on, and so do
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -73,13 +73,13 @@ export async function run({ browser, base, out }) {
   const say = (page, text, interim = false) => page.evaluate(([t, i]) => window.__speech.say(t, i), [text, interim]);
   const state = (page) => page.evaluate(() => {
     const line = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const own = document.querySelector(".own-words");
+    const cues = [...document.querySelectorAll(".own[aria-current]")];
+    const next = [...document.querySelectorAll("[data-k]")].find((el) => cues.at(-1)?.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
     return {
-      up: document.documentElement.hasAttribute("data-own-words") && getComputedStyle(own).display !== "none",
-      cue: [...document.querySelectorAll(".own-cue p")].map((p) => p.textContent),
-      next: [...document.querySelectorAll(".own-next p")].map((p) => p.textContent),
-      heard: document.querySelectorAll(".own-next b[data-heard]").length,
-      openers: [...document.querySelectorAll(".own-next b")].map((b) => b.textContent).join(" "),
+      up: document.documentElement.hasAttribute("data-own-words"),
+      cue: cues.map((p) => p.textContent),
+      next: next ? [next.textContent] : [],
+      heard: [...CSS.highlights.get("said")].map(String).join(" ").trim(),
       cur: document.querySelector(".cur")?.textContent ?? "",
       // The spoken line (or reminder) whose top is nearest the reading line.
       at: [...document.querySelectorAll("[data-k], [data-own]")].map((el) => [Math.abs(el.getClientRects()[0].top - line), el.textContent]).sort((a, b) => a[0] - b[0])[0][1],
@@ -113,14 +113,24 @@ export async function run({ browser, base, out }) {
     await say(page, "alpha rivers cross the valley");
     assert.equal((await state(page)).up, false);
     await say(page, "bravo mountains stand alone");
-    await until(page, { up: true, cue: ["why I switched tools"], next: ["Charlie forests hide small birds."], openers: "Charlie forests hide", inert: true }, "the reminder fills the screen");
+    await until(page, { up: true, cue: ["why I switched tools"], next: ["Charlie forests hide small birds."], inert: false }, "the question stays in the script");
     const look = await page.evaluate(() => {
-      const el = document.querySelector(".own-words").getBoundingClientRect();
-      const size = (s) => parseFloat(getComputedStyle(document.querySelector(s)).fontSize);
-      return { full: el.top <= 0 && el.left <= 0 && el.right >= document.documentElement.clientWidth && el.bottom >= innerHeight, cue: size(".own-cue"), text: size(".para"), row: size(".own"), wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      const cue = document.querySelector(".own");
+      const next = cue.nextElementSibling;
+      const style = getComputedStyle(cue);
+      const box = cue.getBoundingClientRect();
+      return {
+        label: /Your words:/i.test(document.querySelector("main").textContent),
+        overlay: !!document.querySelector(".own-words"),
+        position: style.position, color: style.color, size: parseFloat(style.fontSize),
+        text: parseFloat(getComputedStyle(next).fontSize), gap: next.getBoundingClientRect().top - box.bottom,
+        before: cue.previousElementSibling.getBoundingClientRect().bottom, after: next.querySelector("[data-k]").getBoundingClientRect().bottom,
+        bar: document.querySelector(".dock").getBoundingClientRect().top, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
     });
-    assert.ok(look.full && look.cue >= 40 && look.wide <= 0, JSON.stringify(look));
-    assert.equal(look.row, look.text, "in the script it is as big as the spoken lines");
+    assert.ok(!look.label && !look.overlay && look.position === "static" && look.wide <= 0, JSON.stringify(look));
+    assert.ok(look.color === "oklch(0.88 0.11 80)" && look.size > look.text && look.gap >= look.text, JSON.stringify(look));
+    assert.ok(look.before > 0 && look.after < look.bar, JSON.stringify(look));
     await shot(page, `up-${name}`);
 
     // Free talk that uses words and whole lines from further on.
@@ -131,7 +141,7 @@ export async function run({ browser, base, out }) {
     assert.deepEqual([after.up, after.y, after.at], [true, before.y, before.at], "free talk moves nothing");
 
     await say(page, "charlie forests", true);
-    await until(page, { up: true, heard: 2 }, "the words heard so far are dimmed");
+    await until(page, { up: true, heard: "Charlie forests" }, "the words heard so far are dimmed");
     await shot(page, `two-heard-${name}`);
     await say(page, "charlie forests hide", true);
     await until(page, { up: false, inert: false, at: "Charlie forests hide small birds.", cur: "Charlie forests hide small birds." }, "the next line's first three words go on");
@@ -143,7 +153,8 @@ export async function run({ browser, base, out }) {
     await say(page, "foxtrot meadows bloom each spring");
     await until(page, { up: true, cue: ["what broke", "how I fixed it"], next: ["Golf islands drift far away."] }, "two in a row show together");
     await shot(page, `two-in-a-row-${name}`);
-    if (size.hasTouch) await page.touchscreen.tap(200, 300); else await page.locator(".own-words").click({ position: { x: 300, y: 200 } });
+    const question = page.locator(".own[aria-current]").first();
+    if (size.hasTouch) await question.tap(); else await question.click();
     await until(page, { up: false, at: "Golf islands drift far away.", cur: "Golf islands drift far away." }, "one tap passes both");
     ok(`two in a row are one stop, and a tap goes on (${name})`);
 
@@ -161,12 +172,130 @@ export async function run({ browser, base, out }) {
     await say(page, "thanks for watching alpha rivers cross the valley");
     assert.equal((await state(page)).up, true, "no words go on from the last one");
     await page.keyboard.press("Space");
-    await until(page, { up: false, at: "Your words: say goodbye" }, "Space closes it");
+    await until(page, { up: false, at: "say goodbye" }, "Space closes it");
     await say(page, "bye everyone see you next week");
     await page.waitForTimeout(700); // fixed wait on purpose: proves it does not come back, so there is no state to wait for
     assert.equal((await state(page)).up, false, "and it stays closed");
     ok(`a reminder as the last line waits for a key or a tap, then stays closed (${name})`);
     await done(page);
+  }
+
+  {
+    const page = await start({ voice: false, script: "### **INTRO · 00:00**\nOne sentence to set up.\nQL: Why did I switch?\nHere is what changed yesterday." });
+    const section = page.locator(".section");
+    assert.deepEqual(await section.locator("p").allTextContents(), ["One sentence to set up.", "Why did I switch?", "Here is what changed yesterday."]);
+    assert.equal(await section.locator(".ql, .own").count(), 0, "an older question has no box or stop");
+    await done(page);
+  }
+
+  // Light dismissal, selection and moving the line are not requests to leave a question.
+  const waiting = async (options) => {
+    const page = await start(options);
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "waiting for a tap");
+    await atRest(page);
+    return page;
+  };
+  {
+    const page = await waiting();
+    const question = page.locator(".own[aria-current]");
+    const { y } = await state(page);
+    await page.mouse.move(683, 890);
+    for (const [button, pop] of [["#look-btn", "#look-pop"], [".open-btn", "#open-menu"], ["#screen-btn", "#screen-pop"], ["#voice-btn", "#voice-pop"]]) {
+      if (button === "#voice-btn") {
+        await page.locator(button).click(); // switch off, then ask for the first-use notice
+        await page.evaluate(() => localStorage.removeItem("prompter-voice-ok"));
+      }
+      await page.locator(button).click();
+      await page.locator(pop + ":popover-open").waitFor();
+      await question.click({ position: { x: 60, y: 38 } });
+      assert.equal(await page.locator(pop).isVisible(), false, pop + " closed");
+      await until(page, { up: true, y }, pop + " closes without skipping the question");
+    }
+    await question.click();
+    await until(page, { up: false, at: "Charlie forests hide small birds." }, "the next click goes on");
+    await done(page);
+    ok("closing Look, Open, Main screen or Follow my voice leaves the question in place");
+  }
+  {
+    const page = await waiting();
+    const handle = page.locator(".line-handle");
+    const pct = await handle.getAttribute("aria-valuenow");
+    await page.mouse.move(683, 890);
+    await page.locator("#look-btn").click();
+    await handle.click({ position: { x: 250, y: 10 } });
+    assert.equal(await page.locator("#look-pop").isVisible(), false);
+    assert.ok((await state(page)).up, "closing Look on the line keeps the question waiting");
+    assert.ok(!await handle.evaluate((el) => el === document.activeElement), "the line did not take keyboard focus");
+    await page.keyboard.press("ArrowDown");
+    await until(page, { up: false }, "ArrowDown goes on after closing Look");
+    assert.equal(await handle.getAttribute("aria-valuenow"), pct);
+    await done(page);
+    ok("closing Look on the line leaves ArrowDown to the question");
+  }
+  {
+    const page = await waiting();
+    const { x, y } = await page.locator(".own[aria-current]").boundingBox();
+    await page.mouse.move(x + 50, y + 38);
+    await page.mouse.down();
+    await page.mouse.move(x + 440, y + 38, { steps: 8 });
+    assert.match(await page.evaluate(() => getSelection().toString()), /swit/i);
+    await page.mouse.up();
+    assert.ok((await state(page)).up, "selecting words keeps the question waiting");
+    await page.mouse.click(x + 570, y + 38);
+    await until(page, { up: false }, "a fresh click goes on");
+    await done(page);
+    ok("selecting text leaves the question waiting");
+  }
+  {
+    const page = await waiting({ width: 390, height: 844, hasTouch: true });
+    const handle = page.locator(".line-handle");
+    const before = (await handle.boundingBox()).y;
+    await page.mouse.move(190, 840);
+    await page.locator("#look-btn").tap();
+    await page.locator("#look-pop:popover-open").waitFor();
+    const touch = await page.context().newCDPSession(page);
+    for (const [type, dy] of [["touchStart", 12], ["touchMove", -42], ["touchMove", -65], ["touchEnd", 0]]) {
+      await touch.send("Input.dispatchTouchEvent", { type, touchPoints: dy ? [{ x: 18, y: before + dy }] : [] });
+    }
+    assert.equal(await page.locator("#look-pop").isVisible(), false);
+    assert.ok((await handle.boundingBox()).y < before - 50, "the reading line moved");
+    assert.ok((await state(page)).up, "dragging the line keeps the question waiting");
+    await handle.tap();
+    await until(page, { up: false, at: "Charlie forests hide small birds." }, "a tap on the line goes on");
+    await done(page);
+    ok("a drag moves the reading line, a tap on it goes on");
+  }
+  const scrollPanel = async (page, panel, button) => {
+    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
+    await page.locator(button).focus();
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+      // The rail gives the script the key at the end of its scroll range. Start with room either way.
+      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
+      await page.keyboard.press(key);
+      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
+      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
+    }
+  };
+  {
+    const page = await waiting({ height: 380 });
+    await page.mouse.move(683, 375);
+    await page.locator("#look-btn").click();
+    await scrollPanel(page, "#look-pop", "#look-pop [data-width-step=narrow]");
+    await done(page);
+    ok("arrow keys, Home and End scroll Look while a question waits");
+  }
+  {
+    const page = await waiting({ hasTouch: true, keep: { "prompter-camframe": "on" } });
+    await page.mouse.move(683, 890);
+    await page.locator('#camframe-btn[data-state="warn"]').tap();
+    await page.locator("#camframe-tip:popover-open").waitFor();
+    await page.locator(".own[aria-current]").tap();
+    assert.equal(await page.locator("#camframe-tip").isVisible(), false);
+    assert.ok((await state(page)).up, "closing the CamFrame tip keeps the question waiting");
+    await done(page);
+    ok("a touch outside the CamFrame tip closes only the tip");
   }
 
   // Keys and buttons with Follow my voice on.
@@ -231,7 +360,7 @@ export async function run({ browser, base, out }) {
     const page = await start({ ...size, voice: false, reducedMotion: "no-preference" });
     for (let i = 0; i < 30; i++) await page.keyboard.press("]");
     await page.keyboard.press("Space");
-    await until(page, { up: true, cue: ["why I switched tools"], at: "Your words: why I switched tools" }, "auto-scroll stops there");
+    await until(page, { up: true, cue: ["why I switched tools"], at: "why I switched tools" }, "auto-scroll stops there");
     const { y } = await state(page);
     await page.waitForTimeout(600); // fixed wait on purpose: proves auto-scroll waits, so there is no state to wait for
     assert.equal((await state(page)).y, y, "and waits");
@@ -261,8 +390,18 @@ export async function run({ browser, base, out }) {
     await until(page, { up: false, cur: "Alpha rivers cross the valley." }, "on to the first line");
     await say(page, "alpha rivers cross the valley");
     await until(page, { up: true, cue: [long] }, "a long one");
-    const fits = await page.evaluate(() => { const el = document.querySelector(".own-words"); el.scrollTop = 1e6; return [el.scrollTop > 0, document.querySelector(".own-next").getBoundingClientRect().bottom <= document.querySelector(".dock").getBoundingClientRect().top]; });
-    assert.deepEqual(fits, [true, true], "it scrolls by itself, clear of the control bar");
+    const before = await state(page);
+    await page.mouse.wheel(0, 500);
+    await atRest(page);
+    assert.ok((await state(page)).up && (await state(page)).y > before.y, "a long question can scroll in place");
+    const place = (await state(page)).y;
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    assert.equal((await state(page)).y, place, "a resize from the address bar leaves a long question where it was");
+    await page.setViewportSize({ width: 390, height: 900 });
+    await atRest(page);
+    assert.equal((await state(page)).y, place, "extra room below does not restart the question");
+    await page.keyboard.press("Space");
+    await until(page, { up: false, at: "Bravo mountains stand alone." }, "go on after a long question");
     ok("a reminder as the first line, and one longer than the screen");
     await done(page);
   }
@@ -301,7 +440,7 @@ Echo canyons repeat every shout.
     await page.locator("#voice-btn").evaluate((el) => el.click());
     await page.waitForTimeout(200); // fixed wait on purpose: proves it stays up, so there is no state to wait for
     assert.equal((await state(page)).up, true, "voice turned off leaves it up");
-    assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].every((el) => el.inert)), true, "nothing under it takes the keyboard");
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].some((el) => el.inert)), false, "the script controls stay available");
     await page.keyboard.press("Space");
     await until(page, { up: false, at: "Bravo mountains stand alone.", inert: false }, "and Space goes on");
     assert.equal(await page.evaluate(() => [...document.querySelectorAll(".edge, .reading-line")].some((el) => el.inert)), false);
@@ -327,6 +466,31 @@ Echo canyons repeat every shout.
   {
     const obs = await startObsStandin({ port: 4455 });
     try {
+      const extra = Array.from({ length: 40 }, (_, i) => `\n### Scene ${i + 3}\nMore words to read here.\n`).join("");
+      const long = await waiting({ script: SCRIPT + extra, keep: { "prompter-obs": "on" } });
+      await long.mouse.move(4, 450);
+      await long.waitForFunction(() => document.querySelector(".rec-rail").getBoundingClientRect().width > 60);
+      await scrollPanel(long, ".rec-rail", ".rail-all");
+      await done(long);
+      ok("arrow keys, Home and End scroll the scene rail while a question waits");
+
+      const phone = await waiting({ width: 390, height: 844, hasTouch: true, keep: { "prompter-obs": "on" } });
+      await phone.locator(".rec-rail").tap();
+      await phone.locator(".rec-rail:focus-within").waitFor();
+      const question = phone.locator(".own[aria-current]");
+      await question.tap();
+      assert.equal(await phone.locator(".rec-rail:focus-within").count(), 0);
+      assert.ok((await state(phone)).up, "closing the rail keeps the question waiting");
+      await phone.locator(".rec-rail").tap();
+      await phone.locator(".rec-rail:focus-within").waitFor();
+      await phone.locator(".line-handle").tap();
+      assert.equal(await phone.locator(".rec-rail:focus-within").count(), 0);
+      assert.ok((await state(phone)).up, "closing the rail on the line also waits");
+      await phone.locator(".line-handle").tap();
+      await until(phone, { up: false }, "the next tap on the line goes on");
+      await done(phone);
+      ok("a tap outside the scene rail closes only the rail");
+
       const page = await start({ keep: { "prompter-obs": "on" } });
       const rail = async () => {
         await page.mouse.move(4, 450);
@@ -359,13 +523,79 @@ Echo canyons repeat every shout.
     await page.waitForTimeout(400); // fixed wait on purpose: its slide-in (260 ms) ends before it is measured
     const low = await page.evaluate(() => {
       const box = (s) => document.querySelector(s).getBoundingClientRect();
-      return { line: box(".reading-line").top / innerHeight, next: box(".own-next").bottom, bar: box(".dock").top, cue: box(".own-cue").top };
+      return { line: box(".reading-line").top / innerHeight, next: box(".own[aria-current] + .para [data-k]").bottom, bar: box(".dock").top, cue: box(".own[aria-current]").top };
     });
     await shot(page, `low-line-${name}`);
-    assert.ok(low.line > 0.7 && low.next <= low.bar && low.cue > 0, JSON.stringify(low));
+    assert.ok(low.next <= low.bar && low.cue > 0 && Math.abs(low.cue - low.line * (size.height || 900)) < 5, JSON.stringify(low));
+    await page.keyboard.press("Space");
+    assert.ok(await page.evaluate(() => document.querySelector(".reading-line").getBoundingClientRect().top > innerHeight * 0.7), "the chosen reading line comes back");
     ok(`with the reading line at its lowest the next line is clear of the control bar (${name})`);
     await done(page);
   }
+
+  {
+    const page = await start({ height: 701, voice: false, keep: { "prompter-line": "0.5056" } });
+    const handle = page.locator(".line-handle");
+    await handle.press("ArrowDown");
+    assert.equal(await handle.getAttribute("aria-valuenow"), "51", "a rounded position still moves down");
+    await done(page);
+  }
+
+  // Text above a question can rewrap while the prompter waits. Keep the question and all
+  // three opening words clear of the controls, even across a short landing line.
+  for (const [width, height] of [[390, 844], [1366, 900]]) {
+    for (const line of ["0.34", "0.75"]) {
+      const script = SCRIPT.replace("Charlie forests hide small birds.", "Right.\nThat works well.");
+      const page = await start({ width, height, script, keep: { "prompter-line": line } });
+      await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+      await until(page, { up: true }, "at the question");
+      const checkPlace = async () => {
+        const [distance, room] = await page.evaluate(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          return [Math.abs(box(".own[aria-current]").top - box(".reading-line").top), box(".dock").top - box('[data-k="3"]').bottom];
+        });
+        assert.ok(distance < 5 && room > 0, `question ${distance}px from line, room ${room}px, ${width} at ${line}`);
+      };
+      for (let i = 0; i < 3; i++) await page.keyboard.press("=");
+      await checkPlace();
+      await page.setViewportSize({ width: width === 390 ? 800 : 700, height: 720 });
+      await atRest(page);
+      await checkPlace();
+      for (const [selector, value] of [[".width", 95], [".line-height", 140], [".para-space", 150], ['input[name="layout"][value="paragraphs"]', null]]) {
+        await page.locator("#look-pop " + selector).evaluate((el, v) => {
+          if (v === null) el.click();
+          else { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }
+        }, value);
+        await checkPlace();
+      }
+      await page.locator(".line-handle").press("ArrowDown");
+      await page.keyboard.press("Space");
+      if (line === "0.75") assert.equal(await page.locator(".line-handle").getAttribute("aria-valuenow"), "75");
+      await done(page);
+    }
+  }
+  ok("the waiting question keeps its place through text and window size changes, even with a short landing line");
+
+  // A swipe on a short question stays put. Enlarge it past the screen and it can scroll.
+  {
+    const page = await start({ width: 390, height: 844, hasTouch: true });
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "at the question");
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async () => {
+      const before = await page.evaluate(() => scrollY);
+      for (const [type, y] of [["touchStart", 640], ["touchMove", 540], ["touchMove", 440], ["touchEnd", 0]]) {
+        await touch.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: 180, y }] : [] });
+      }
+      await atRest(page);
+      return (await page.evaluate(() => scrollY)) - before;
+    };
+    assert.equal(await swipe(), 0, "a short question waits");
+    for (let i = 0; i < 20; i++) await page.keyboard.press("=");
+    assert.ok(await swipe() > 0, "the enlarged question scrolls");
+    await done(page);
+  }
+  ok("a swipe only scrolls a question that needs the room");
 
   // The text width: both texts keep one left edge and room at both sides, however wide the column is.
   for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
@@ -374,7 +604,7 @@ Echo canyons repeat every shout.
       for (const cue of ["hi", "why I moved every one of my projects over to the new tool, and what I would do differently today"]) {
         const page = await start({ ...size, script: script(cue), keep: { "prompter-width": width } });
         await until(page, { up: true, cue: [cue] }, "up");
-        const [a, b] = await page.evaluate(() => [".own-cue", ".own-next"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(document.documentElement.clientWidth - r.right)]; }));
+        const [a, b] = await page.evaluate(() => [".own[aria-current]", ".own[aria-current] + .para"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return [Math.round(r.left), Math.round(document.documentElement.clientWidth - r.right)]; }));
         assert.deepEqual(a, b, `one left edge (${name}, ${width})`);
         assert.ok(a[0] >= 12 && Math.abs(a[0] - a[1]) <= 1, `room at both sides (${name}, ${width}): ${a}`);
         await done(page);
@@ -399,14 +629,14 @@ Echo canyons repeat every shout.
         const pill = box(".ask-pill");
         const note = document.querySelector(".toast");
         note.dataset.show = "true";
-        const hits = [".own-cue", ".own-next"].flatMap((s) => [["pill", pill], ["note", note.getBoundingClientRect()]].filter(([, p]) => p.bottom > box(s).top && p.top < box(s).bottom).map(([n]) => `${n} on ${s}`));
+        const hits = [".own[aria-current]", ".own[aria-current] + .para [data-k]"].flatMap((s) => [["pill", pill], ["note", note.getBoundingClientRect()]].filter(([, p]) => p.bottom > box(s).top && p.top < box(s).bottom).map(([n]) => `${n} on ${s}`));
         delete note.dataset.show;
         return hits;
       });
       await shot(page, `cue-pill-${name}-${line === "0.4" ? "mid" : "low"}`);
       assert.deepEqual(await covered(), [], `nothing covers its words (${name}, line at ${line})`);
       if (name === "phone" && line === "0.75") { // the control bar grows (a note over it): the reminder moves up, and the pill with it
-        const cueTop = () => page.evaluate(() => document.querySelector(".own-cue").getBoundingClientRect().top);
+        const cueTop = () => page.evaluate(() => document.querySelector(".own[aria-current]").getBoundingClientRect().top);
         const before = await cueTop();
         await page.evaluate(() => { const row = document.createElement("div"); row.id = "taller"; row.style.blockSize = "90px"; document.querySelector(".dock-wrap").prepend(row); });
         await page.waitForTimeout(500); // fixed wait on purpose: the moves end before they are measured
@@ -416,7 +646,7 @@ Echo canyons repeat every shout.
         await page.waitForTimeout(500); // fixed wait on purpose: the moves end before they are measured
         assert.deepEqual([await cueTop(), await covered()], [before, []], "and back");
       }
-      const inert = () => page.evaluate(() => ["main", ".reading-line", ".own-words"].map((s) => document.querySelector(s).inert));
+      const inert = () => page.evaluate(() => ["main", ".reading-line", ".own[aria-current]"].map((s) => !!document.querySelector(s).closest("[inert]")));
       const { y } = await state(page);
       await page.locator(".ask-pill").click();
       await page.locator(".ask-box").waitFor();
@@ -424,7 +654,7 @@ Echo canyons repeat every shout.
       await page.keyboard.press("Escape");
       await page.locator(".ask-box").waitFor({ state: "hidden" });
       await page.waitForTimeout(500); // fixed wait on purpose: proves auto-scroll still waits, so there is no state to wait for
-      assert.deepEqual(await inert(), [true, true, false], "closed, the script stays out of reach under the reminder");
+      assert.deepEqual(await inert(), [false, false, false], "closed, the script is reachable again");
       const now = await state(page);
       assert.deepEqual([now.up, now.y], [true, y], "and auto-scroll still waits");
       await page.keyboard.press("Space");

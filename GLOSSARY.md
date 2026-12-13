@@ -30,10 +30,6 @@ One short spoken line of the script.
 A short speaking line, about five words, that reminds Lex what to say. Always say which cue is meant: a speaking cue, a camera cue or a Producer cue.
 _Avoid_: bullet, prompt, note
 
-**Main question**:
-The `QL:` line that opens a section; the lex preset requires it, the default preset does not, and Lex's newer drafts leave it out (playbook, 2026-11-03).
-_Avoid_: hook, title
-
 **Transition**:
 The two lines at a section's end, `Next: …` then `Now: …`.
 
@@ -45,8 +41,8 @@ _Avoid_: bullet (in screens and messages to Lex)
 A line in square brackets, `[like this]`, meant for the reader and not said aloud; muted on screen, half the text size and never under 18px (TOOLS-552). Still open for Lex: reminder or note (see the open questions at the end).
 _Avoid_: note (on screen, until Lex decides)
 
-**Your words**:
-A reminder that starts with `Your words:`, such as `[Your words: why I switched]`, where the reader talks freely. It fills the whole screen with the next line small under it, and Follow my voice and auto-scroll stop there. The first three words of the next line, Space, arrow down or a tap go on; with auto-scroll, after the last line, or when the next words are a single word or two common ones, only a key or a tap does. Text only shows it too (TOOLS-577).
+**Question**:
+Write `[Your words: Why did I switch?]` after a short lead-in. Only the question appears, in larger yellow type, even in Text only. Follow my voice and auto-scroll wait while you answer freely. Leave room in the script for a landing line and a bridge to the next section. Say the first three words of the landing line with Follow my voice, press Space, arrow down or Play, or tap the script. With auto-scroll or no next line, use a key or tap. Older `QL:` lines stay in place as plain text and cause no pause.
 _Avoid_: own-words cue, talking point
 
 **Camera cue**:
@@ -65,13 +61,13 @@ _Avoid_: URL, hyperlink
 A blank line, which starts a new paragraph; a `---` line is only a divider and is skipped.
 
 **Preset**:
-A named set of rules the checker applies: **lex** (five words a line, a main question per section, strict order) or **default** (ten words a line, looser).
+A named set of rules the checker applies: **lex** (five words a line, strict order) or **default** (ten words a line, looser).
 
 **Checker**:
 The check of a script against its preset, which lists errors and warnings.
 
 **Demo**:
-The built-in example script behind "Try the demo".
+The built-in example script behind "Try the demo". In section 2, "Try a missing quote" opens a practice copy with one quote missing. Done returns to the unchanged demo.
 
 **Prompter link**:
 An address of the Prompter with a whole script packed inside it, so opening it opens that script and nothing is stored anywhere. Careful: CamFrame also has a setting called "Prompter link" (see the open questions).
@@ -84,6 +80,10 @@ What the plain address shows: "Your teleprompter", with Continue, Open a script 
 
 **Continue**:
 The start screen button that reopens the last script on this device, with the day it was saved when known.
+
+**Test address**:
+https://preview-prompter.techies.tools, where a new version waits for Lex to try it. Its start screen ends with "Preview" and the version; the live site shows neither.
+_Avoid_: staging, beta
 
 **Script column**:
 The centred column of words.
@@ -132,7 +132,7 @@ How wide the script column is, from 20 to 100 % of the window, with the steps **
 **Lines** (a row ends only at a comma, full stop or other closing mark) or **Paragraphs** (lines flow on as one block).
 
 **Show**:
-**Everything**, or **Text only**, where reminders, camera cues and links are hidden and only the words to say are drawn, with the **Your words** reminders.
+**Everything**, or **Text only**, where reminders, camera cues and links are hidden and only the words to say are drawn, along with each **question**.
 
 **What happens next**:
 The quiet strip, only in Text only, listing what comes next, each row with a kind word: **Camera**, **Page** or **You** (something for the reader's own hands). One that failed says **Missed**, with an **Open** button.

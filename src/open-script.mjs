@@ -25,7 +25,7 @@ import { ownWordsState } from "./own-words.mjs";
  *   spoken line, by data-k, so a jump into another section takes a longer run) and `voice` (Follow my voice's state, see
  *   voiceStart and voiceStep: where the voice is, the speech results already followed, the link the voice
  *   last opened by its label and the speech result it was heard in);
- * - `ownWords` (the [Your words: …] reminders and the one on the whole screen now, see ownWordsState);
+ * - `ownWords` (the [Your words: …] reminders and the current stop, see ownWordsState);
  * - `cues` (the camera cues by data-cue) and `cueAbove` (those above the reading line; null until the
  *   first look, which sends nothing);
  * - `switches` (Text only: what the hidden lines do, in reading order, see switchesOf), `passed` (how many of

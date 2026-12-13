@@ -6,9 +6,11 @@ import { utimesSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DEMO_SCRIPT, EXAMPLE_SCRIPT, makeLink, parse } from "../../src/core.mjs";
+import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 
+// Exercise a saved script with the old silent question in the link and voice checks.
+const EXAMPLE_SCRIPT = GUIDE.replace(/\[Your words: .*?\]/, "QL: Why one question per section?");
 const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 // Inside the real Look popover (page CSS around it), a press on the text size's name lands on its
@@ -489,6 +491,37 @@ export async function run({ browser, base, mode, dist, out }) {
     return p;
   };
   const showsStart = (page) => page.locator(".empty:not([hidden])").waitFor();
+  const tryDemoQuote = async (page, size) => {
+    const questions = await page.locator(".script .own").allTextContents();
+    assert.ok(questions.length && questions.every((q) => q.endsWith("?") && !/Your words:/i.test(q)));
+    assert.doesNotMatch(await page.locator(".script").innerText(), /main question|answer it, don.t read it/i);
+    const spot = page.locator(".script .spot");
+    assert.match(await spot.innerText(), /Spotlight: "Eye contact"/);
+    await closeUp(page, ".script .spot", `demo-spot-${size}`);
+    const practice = spot.getByRole("button", { name: "Try a missing quote" });
+    if (size === "mobile") assert.ok((await practice.boundingBox()).height >= 44, "the phone button is at least 44px tall");
+    await practice.click();
+    const dialog = page.locator("dialog[open]");
+    const line = DEMO_SCRIPT.split("\n").findIndex((s) => s.startsWith("[Spotlight:")) + 1;
+    const warning = dialog.getByRole("status");
+    assert.match(await warning.innerText(), new RegExp(`Line ${line}: .*missing closing quote`));
+    await shot(page, `demo-quote-${size}`);
+    await page.keyboard.insertText('"');
+    assert.equal(await dialog.locator("textarea").inputValue(), DEMO_SCRIPT, "the cursor was at the missing quote");
+    assert.ok(await warning.isHidden(), "typing the quote clears the warning");
+    await dialog.getByRole("button", { name: "Done" }).click();
+    assert.equal(await page.evaluate(() => location.hash), "#demo");
+    await page.keyboard.press("Space");
+    assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "true", "after a click, Space starts auto-scroll");
+    await practice.focus();
+    await page.keyboard.press("Space");
+    assert.ok(await warning.isVisible(), "from the keyboard, Space opens a fresh exercise");
+    assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "false", "practice pauses auto-scroll");
+    await page.keyboard.press("Escape");
+    await practice.evaluate((button) => button.blur());
+    await page.evaluate(() => window.scrollTo(0, 0));
+    ok(`Try the demo (${size}): Your words, quoted spotlight, warning on line ${line} and one keystroke to fix it`);
+  };
 
   // ---- Desktop: the start screen ----
   const desktop = await browser.newContext(DESKTOP);
@@ -577,7 +610,7 @@ export async function run({ browser, base, mode, dist, out }) {
     const cs = getComputedStyle(col);
     const r = col.getBoundingClientRect();
     return {
-      align: [getComputedStyle(say).textAlign, getComputedStyle(sec.querySelector(".ql")).textAlign],
+      align: [getComputedStyle(say).textAlign, getComputedStyle(col.querySelector(".own")).textAlign],
       sayLeft: Math.abs(Math.round(say.getBoundingClientRect().left - (r.left + parseFloat(cs.paddingLeft)))),
       titleLeft: Math.round(title.left - (r.left + parseFloat(cs.paddingLeft))),
       timeRight: Math.abs(Math.round(r.right - parseFloat(cs.paddingRight) - time.right)),
@@ -585,7 +618,7 @@ export async function run({ browser, base, mode, dist, out }) {
       colCentre: Math.round(r.left + r.width / 2),
     };
   });
-  assert.deepEqual(layout.align, ["start", "start"], "spoken lines and the QL box start on the left");
+  assert.deepEqual(layout.align, ["start", "start"], "spoken lines and questions start on the left");
   assert.equal(layout.sayLeft, 0, "lines start at the column's left edge");
   assert.ok(layout.titleLeft > 0 && layout.titleLeft < 30, `title on the left (after its dot): ${layout.titleLeft}`);
   assert.equal(layout.timeRight, 0, "section time on the right");
@@ -597,6 +630,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.deepEqual(await page.locator(".dock > button:not([hidden])").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") || el.textContent.trim())),
     ["Open", "Previous section", "Auto-scroll", "Next section", "Start the show clock, 00:00", "Reading look", "Main screen: off", "CamFrame link: off"]);
   await shot(page, "demo-desktop");
+  await tryDemoQuote(page, "desktop");
   ok("Try the demo: #demo, PREP is a plain checklist (no buttons); text starts on the left in a centred 960px column; section title left, time right; the bar: Open, previous, play, next, clock, Look, main screen (no mic without the speech API), centred at the bottom");
 
   // Lines still to be read are white in every section (TOOLS-486), never faded with opacity.
@@ -1185,6 +1219,29 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.locator(".paste-dialog[open]").waitFor();
   await page.locator('[data-action="open-paste"]').click();
   await page.locator(".paste-error:not([hidden])").waitFor();
+  const brokenSpot = '### DEMO\n[Spotlight: "Pricing. Face full.]\nHere is the pricing table.';
+  await page.locator("#paste-text").fill(brokenSpot);
+  const warning = page.locator(".paste-dialog").getByText(/Line 2.*closing quote/i);
+  assert.ok(await warning.isVisible(), "a missing spotlight quote warns beside the script");
+  assert.ok(!await page.locator(".paste-error").isVisible(), "the previous empty-script error clears on edit");
+  const repeated = await page.locator(".paste-warning").evaluate((warning) => {
+    const changes = new MutationObserver(() => {});
+    changes.observe(warning, { attributes: true, childList: true, subtree: true, characterData: true });
+    const text = document.querySelector("#paste-text");
+    text.value += "!";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    const count = changes.takeRecords().length;
+    changes.disconnect();
+    return count;
+  });
+  assert.equal(repeated, 0, "editing elsewhere does not announce the same warning again");
+  await page.locator("#paste-text").fill(brokenSpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "closing the quote clears the warning");
+  const curlySpot = brokenSpot.replace('"', '“');
+  await page.locator("#paste-text").fill(curlySpot);
+  assert.ok(await warning.isVisible(), "a curly opening quote needs a closing quote too");
+  await page.locator("#paste-text").fill(curlySpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "a straight quote closes pasted curly quotes");
   await page.locator("#paste-text").fill("### **HELLO · 00:00**\n\nQL: Is this pasted?\n\nYes, pasted.");
   await page.locator('[data-action="open-paste"]').click();
   await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
@@ -1208,10 +1265,9 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.goto(link);
   await page.locator(".section").first().waitFor();
   assert.equal(await page.locator(".section").count(), 5);
-  assert.equal(await page.locator(".ql").count(), 4);
+  assert.equal(await page.locator(".ql, .own-words").count(), 0);
   assert.equal(await page.locator(".link").count(), 4);
-  const introFirst = await page.locator(".section").nth(1).locator("p").first().getAttribute("class");
-  assert.equal(introFirst, "ql");
+  assert.doesNotMatch(await page.locator(".script").innerText(), /main question/i);
   assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
@@ -1224,7 +1280,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await page.waitForTimeout(150);
   assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
   await shot(page, "ql-section-desktop");
-  ok("link opens the example: 5 sections, QL first, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
+  ok("link opens the example: 5 sections, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
 
   // Play is the orange primary button; it toggles auto-scroll like Space.
   await (await dock(page, ".auto")).click();
@@ -2955,7 +3011,7 @@ export async function run({ browser, base, mode, dist, out }) {
   const demoMark = D.locator(".section .mark");
   assert.equal(await demoMark.count(), 1, "the demo shows one inline link");
   assert.equal(await demoMark.textContent(), "↗Teleprompter");
-  assert.deepEqual(await D.locator(".section .inlink").allTextContents(), ["mid-sentence, like this"], "and one link inside a sentence");
+  assert.deepEqual(await D.locator(".section .inlink").allTextContents(), ["this link"], "and one link inside a sentence");
   await passMark(D, ".section .mark", 2);
   await D.waitForFunction(() => window.__screen.visits.at(-1) === "https://en.wikipedia.org/wiki/Teleprompter", null, { timeout: 2000 });
   await shot(D, "inline-link-demo-desktop");
@@ -4357,6 +4413,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
   await shot(m, "demo-mobile");
+  await tryDemoQuote(m, "mobile");
   // Just above a phone's width, all nine buttons (CamFrame too) still fit one row of 44px targets.
   await m.setViewportSize({ width: 641, height: 844 });
   await noOverflow(m, "641px demo");

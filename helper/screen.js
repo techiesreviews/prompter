@@ -12,10 +12,10 @@
 // A site said no to is kept (local storage) and never asked again; Lex, 2026-12-03: "once per site,
 // and only for that script's sites".
 
-/** The Prompter's sites: the live one, its preview, and this computer for tests. */
+/** The Prompter's sites: the live one, its preview (new and old address), and this computer for tests. */
 export function prompterSite(origin) {
-  return origin === "https://prompter.techies.tools" || origin === "https://preview.prompter.techies.tools"
-    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(String(origin));
+  return origin === "https://prompter.techies.tools" || origin === "https://preview-prompter.techies.tools"
+    || origin === "https://preview.prompter.techies.tools" || /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(String(origin));
 }
 
 /** A page address the helper opens: a web page only (http or https), never a browser or file page. */

@@ -9,11 +9,11 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | section | section (`title`, `time`, `line`) |
 | PREP | `prepThenIntro` in the presets |
 | line, cue (Lex's word) | `say`; the `lex` preset limits it to `maxWords` 5 |
-| main question | `ql`, `requireQL` |
+| legacy question (silent) | `ql` |
 | transition | `next` and `now` |
 | point | `bullet` |
 | reminder | `note` (the word is still open for Lex) |
-| your words | `own`, `own-words`, `data-own-words` |
+| question | `own`, `own-words`, `data-own-words` |
 | camera cue | `faceCue`, `FACE_SPOTS` |
 | spotlight | `spotCue`, `spotRest`, `activeSpot`, `techiesSpot` |
 | link | `link` (all three); `inline` (both kinds among the spoken lines); `inText` and `spans` (only a link in a line) |

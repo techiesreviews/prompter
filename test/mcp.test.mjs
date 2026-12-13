@@ -179,6 +179,8 @@ test("prompts/list and prompts/get write_prompter_script", async () => {
   assert.match(text, /Baking bread/);
   assert.match(text, /get_format tool with preset "lex"/);
   assert.match(text, /one short question at a time/i);
+  assert.doesNotMatch(text, /QL:|main question/i);
+  assert.match(text, /Your words:/);
   assert.match(text, /make_prompter_link/);
 });
 

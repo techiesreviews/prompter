@@ -1,5 +1,5 @@
 // [Your words: …] reminders (TOOLS-577): the reader talks freely there, so Follow my voice and auto-scroll
-// stop at one, and the page shows it over the whole screen until the reader goes on. Reminders with no
+// pause there, with the question and landing line in the script. Reminders with no
 // spoken line between them are one stop: they show together and one way on passes them all.
 // scripts/build.mjs inlines this file into the page after src/follow.mjs and drops the import line below,
 // so keep it free of any other import and use only `export function`/`export const` forms.
