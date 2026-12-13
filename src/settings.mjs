@@ -43,7 +43,7 @@ export const SETTINGS = {
 export const STORED = {
   lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
   obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name",
-  folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address",
+  folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address", retakes: "prompter-retakes",
 };
 
 /**

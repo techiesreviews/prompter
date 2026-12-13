@@ -408,6 +408,7 @@ test("the demo script follows the lex preset and starts with a PREP checklist", 
   const [prep, intro] = parse(DEMO_SCRIPT);
   assert.equal(prep.title, "PREP");
   assert.equal(intro.title, "INTRO");
+  assert.match(DEMO_SCRIPT, /\[.*[Pp]ause.*again.*\]/, "a retake to try in the demo");
   const bullets = prep.items.filter((it) => it.type === "bullet").map((it) => it.text);
   assert.deepEqual(bullets, ["Water within reach", "Phone on silent", "Camera at eye level", "Text right under the lens", "Read it once aloud"]);
   const types = new Set(parse(DEMO_SCRIPT).flatMap((s) => s.entries.map((e) => e.type)));

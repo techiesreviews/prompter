@@ -2,6 +2,7 @@
 // stays in the script while the reader talks freely. The first three words of the next line go on, and so do
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
 import { SPEECH_STUB } from "./page.mjs";
@@ -67,7 +68,7 @@ export async function run({ browser, base, out }) {
   /** A page with auto-scroll ready and a stand-in relay: `push` sends the Producer's cues as the agent would. */
   const withAgent = async (options) => {
     let socket;
-    const page = await start({ ...options, voice: false, reducedMotion: "no-preference", ready: (p) => p.routeWebSocket("**/api/relay", (ws) => { socket = ws; }) });
+    const page = await start({ voice: false, ...options, reducedMotion: "no-preference", ready: (p) => p.routeWebSocket("**/api/relay", (ws) => { socket = ws; }) });
     return { page, push: (items) => socket.send(JSON.stringify({ type: "call", id: "1", tool: "push_suggestions", args: { items } })) };
   };
   const say = (page, text, interim = false) => page.evaluate(([t, i]) => window.__speech.say(t, i), [text, interim]);
@@ -107,6 +108,194 @@ export async function run({ browser, base, out }) {
     assert.fail(`${what}: wanted ${JSON.stringify(want)}, got ${JSON.stringify(now)}`);
   };
   const done = (page) => page.context().close();
+
+  const silence = (page) => page.waitForTimeout(1100); // fixed wait on purpose: one second quiet before "again"
+  const retakes = async (page) => {
+    // Restoring the script can tuck the bar. Reveal it as a mouse user would.
+    const { width, height } = page.viewportSize();
+    await page.mouse.move(width / 2, height - 30);
+    await page.locator('.dock[data-tucked="false"], .dock:not([data-tucked])').waitFor();
+    await page.locator(".open-btn").click();
+    const item = page.locator('[data-action="retakes"]');
+    if (await item.getAttribute("title")) {
+      assert.match(await item.innerText(), /only in this tab/i, "unsaved marks warn visibly on the download control");
+    }
+    const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
+    return JSON.parse(await readFile(await download.path(), "utf8"));
+  };
+  {
+    const page = await start({ script: "### INTRO\nRead this sentence.\nA new sentence starts here.\nThen we keep reading onward." });
+    await say(page, "read this sentence");
+    await silence(page);
+    await say(page, "a", true);
+    await say(page, "again");
+    await until(page, { cur: "Read this sentence." }, "a partial command does not change the sentence to retake");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, 2);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok("a paused interim a then final again retakes the preceding sentence");
+  }
+  {
+    const page = await start({ script: "### INTRO\nAlpha rivers cross the valley.\nBlue mountains meet the morning sky.\nCharlie forests hide small birds." });
+    await say(page, "alpha rivers cross the valley");
+    await say(page, "blue mountains meet", true);
+    await until(page, { cur: "Blue mountains meet the morning sky." }, "interim words follow the second sentence");
+    await page.evaluate(() => window.__speech.fail("network"));
+    await page.waitForFunction(() => window.__speech.started >= 2);
+    await say(page, "um");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Blue mountains meet the morning sky." }, "a reconnect retakes the last matched interim words");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, 3);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok("retake keeps the last matched interim word across a speech reconnect");
+  }
+  for (const [script, spoken, expected, line] of [
+    ["### INTRO\nWelcome to the show\n\nToday we fix the camera.\nTomorrow we try it again.", "welcome to the show today we fix the camera", "Today we fix the camera.", 4],
+    ["### INTRO\n[Your words: Why?] Now I can start speaking.\nTomorrow we try it again.", "now i can start speaking", "Now I can start speaking.", 2],
+  ]) {
+    const page = await start({ script });
+    await say(page, spoken);
+    await until(page, { cur: "Tomorrow we try it again." }, "read the sentence before retaking");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: expected }, "retake stays after a paragraph or question boundary");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, line);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok(`retake starts on source line ${line} after a paragraph or question boundary`);
+  }
+  for (const textOnly of [false, true]) {
+    const page = await start({ script: "### INTRO\nEvery time I start again,\n[Face small]\nthose words trip me up.\nI can read this sentence.", keep: { "prompter-text-only": textOnly ? "on" : "off" } });
+    await say(page, "every time i start again those words trip me up");
+    await until(page, { cur: "I can read this sentence." }, "read across the camera cue");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Every time I start again," }, "retake crosses the camera cue");
+    const marks = await retakes(page);
+    assert.equal(marks[0].word, 1);
+    assert.equal(marks[0].line, 2);
+    await done(page);
+    ok(`retake crosses a camera cue (Text only ${textOnly ? "on" : "off"})`);
+  }
+  {
+    const page = await start({ script: "### INTRO\nBreathe in.\nAgain.\nBreathe out." });
+    await say(page, "breathe in");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Breathe out." }, "a scripted Again after a pause is an ordinary word");
+    assert.equal(await page.evaluate(() => localStorage.getItem("prompter-retakes")), null);
+    await done(page);
+    ok("no retake for a scripted Again, even after silence");
+  }
+  {
+    const { page, push } = await withAgent({ voice: true, keep: { "prompter-agent": JSON.stringify({ token: "stand-in", createdAt: Date.now() }) } });
+    await say(page, "alpha rivers cross");
+    await push([{ kind: "point", text: "Mention the time." }]);
+    await page.locator(".ask-pill").click();
+    await page.locator(".ask-box").waitFor();
+    await silence(page);
+    await say(page, "again");
+    assert.equal(await page.evaluate(() => localStorage.getItem("prompter-retakes")), null);
+    assert.equal((await state(page)).heard, "Alpha rivers cross");
+    await done(page);
+    ok("the Producer's cue holds back retakes");
+  }
+  {
+    const page = await start({ ready: (p) => p.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === "prompter-retakes") throw new Error("storage full");
+        return set.call(this, key, value);
+      };
+    }) });
+    await say(page, "alpha rivers cross");
+    await silence(page);
+    await say(page, "again");
+    await page.waitForFunction(() => document.querySelector(".status").textContent.includes("download"), null, { timeout: 2000 });
+    await silence(page);
+    await say(page, "again");
+    assert.equal((await retakes(page)).length, 2);
+    await done(page);
+    ok("retakes download from this tab when storage is full");
+  }
+
+  // R starts a take in the stand-in OBS. Two calls for the same sentence must
+  // both point at its first word, even if the speaker hasn't resumed yet.
+  {
+    const obs = await startObsStandin({ port: 4455 });
+    try {
+      const page = await start({ keep: { "prompter-obs": "on" },
+        script: "### **INTRO · 00:00**\n\nHere is the first sentence. Blue mountains meet the sky." });
+      await page.locator('.rec-light[data-state="idle"]').waitFor();
+      await page.keyboard.press("r");
+      await page.locator('.rec-light[data-state="recording"]').waitFor();
+      await say(page, "here is the first sentence blue mountains meet");
+      for (let n = 0; n < 2; n++) {
+        await silence(page);
+        await say(page, "again");
+        assert.equal((await state(page)).heard, "Here is the first sentence", "only the first sentence stays dim");
+      }
+      await page.keyboard.press("r");
+      await page.locator('.rec-light[data-state="idle"]').waitFor();
+      const marks = await page.evaluate(() => JSON.parse(localStorage.getItem("prompter-retakes")));
+      assert.equal(marks.length, 2);
+      assert.ok(marks[0].take && marks[0].take === marks[1].take);
+      assert.ok(marks[0].recordingMs >= 1000 && marks[1].recordingMs > marks[0].recordingMs);
+      assert.deepEqual(marks.map((m) => m.word), [6, 6]);
+      await say(page, "blue mountains meet");
+      assert.equal((await state(page)).heard, "Here is the first sentence. Blue mountains meet");
+      await done(page);
+      ok("two retakes at word six in one recording have the take name and elapsed milliseconds after Stop");
+    } finally { await obs.stop(); }
+  }
+  // Follow my voice advances a whole line as soon as it hears its last word. "Again" belongs to the
+  // sentence just read, even then. The pause here is part of the spoken command.
+  for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
+    const script = "### **INTRO · 00:00**\n\nI keep missing this line.\nEvery time I start again,\nthose words trip me up.\nI can read this sentence.\n[Your words: Why?]\nNow I can start speaking.";
+    const page = await start({ ...size, script });
+    await page.mouse.move(160, 240);
+    await say(page, "i keep missing this line");
+    await silence(page);
+    await say(page, "every time i start again those words trip me up");
+    await until(page, { cur: "I can read this sentence." }, "again inside a sentence is read normally");
+    await silence(page);
+    const dock = page.locator(".dock");
+    assert.equal(await dock.getAttribute("data-tucked"), "true");
+    await say(page, "again", true);
+    assert.equal((await state(page)).cur, "I can read this sentence.", "wait for the final word");
+    await say(page, "Again!");
+    await until(page, { cur: "Every time I start again,", at: "Every time I start again," }, "back to the first word of the sentence just read");
+    await atRest(page);
+    assert.equal(await dock.getAttribute("data-tucked"), "true", "a retake keeps the bar tucked");
+    await say(page, "every time i start again those words");
+    await until(page, { cur: "those words trip me up." }, "follow the repeated words");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Every time I start again," }, "repeat in mid-sentence");
+    await say(page, "every time i start again those words trip me up i can read this sentence");
+    await until(page, { up: true }, "stop for free talk");
+    await silence(page);
+    await say(page, "again");
+    assert.ok((await state(page)).up, "free talk stays free");
+    await page.reload();
+    await page.locator(".section").first().waitFor();
+    const marks = await retakes(page);
+    assert.equal(marks.length, 2);
+    for (const mark of marks) {
+      assert.equal(mark.line, 4);
+      assert.equal(mark.text, "Every time I start again,");
+      assert.ok(Number.isFinite(Date.parse(mark.time)));
+    }
+    assert.ok(marks[1].time > marks[0].time);
+    ok(`again returns to the spoken sentence, both retakes download after reload (${name})`);
+    await done(page);
+  }
+
 
   for (const [name, size] of [["desktop", {}], ["phone", { width: 390, height: 844, hasTouch: true }]]) {
     const page = await start(size);

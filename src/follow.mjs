@@ -127,19 +127,26 @@ export function followWords(lines, state, words, { ahead = 6, keep = 8, sectionO
   const line = Math.min(Math.max(0, state.line), lines.length - 1);
   let at = Math.min(flat.length, starts[line] + Math.max(0, state.word));
   const heard = state.heard.slice();
+  // The next word can already be in another sentence or section. Keep the actual
+  // match for a retake, even after it falls out of the short speech history.
+  let last = state.last;
   let moved = state.moved;
   for (const w of words) {
     const word = { w, used: false };
     heard.push(word);
     if (heard.length > keep) heard.shift();
     const j = nextWord(flat, starts, at, heard, ahead, moved ? sectionOf : null);
-    if (j >= 0) { at = j + 1; moved = word.used = true; }
+    if (j >= 0) {
+      last = { line: flat[j].k, word: j - starts[flat[j].k] };
+      at = j + 1;
+      moved = word.used = true;
+    }
   }
   if (at >= flat.length) {
-    const last = flat.at(-1).k;
-    return { line: last, word: lines[last].length, heard, moved };
+    const end = flat.at(-1).k;
+    return { line: end, word: lines[end].length, heard, moved, last };
   }
-  return { line: flat[at].k, word: at - starts[flat[at].k], heard, moved };
+  return { line: flat[at].k, word: at - starts[flat[at].k], heard, moved, last };
 }
 
 /** The script word the newest heard word is, or -1 when it does not move the cursor. */
@@ -236,7 +243,7 @@ export function voiceLinks(sections, active, toUrl = (url) => url) {
 /**
  * Follow my voice for one open script, fresh, at `line` (the line at the reading line; -1 before the
  * first): `follow` is where the voice is (followStart, then followWords), `final` how many of this speech
- * session's results are final and already followed, `linkKey` and `linkAt` the link the voice last opened
+ * session's results are final and already followed, `heardPlace` the last displayed match including interim words, `linkKey` and `linkAt` the link the voice last opened
  * by its label ("s:l") and the session's result it was heard in, `from` the first of the session's results
  * whose words count (for lines and labels), `skip` how many words at the start of that one do not, and
  * `waiting` true while nothing counts: the reader moved the place (voiceAt) while the speech service had
@@ -275,7 +282,8 @@ export function voiceAt(voice, line, upTo = line, results = [], shown = voice.fo
 /** Follow on from the start of `line`, and only what is said from now on (see voiceAt). */
 export function voiceFrom(voice, line, results) {
   const waiting = results.some((r) => !r.isFinal);
-  return { ...voice, follow: followStart(line), from: Math.max(voice.final, results.length), skip: 0, waiting };
+  const { heardPlace, ...previous } = voice;
+  return { ...previous, follow: followStart(line), from: Math.max(voice.final, results.length), skip: 0, waiting };
 }
 
 /** The wait after a move (voiceAt) is over once the speech service has finished every result: only the results after those count. */
@@ -366,7 +374,10 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "", se
   // The words heard from result `i` to the newest.
   const heardFrom = (i) => words.slice(i).map((w) => ` ${w.join(" ")}`).join("");
   const said = heardLink(links, heardFrom(Math.max(0, results.length - 3)));
-  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, skip, waiting }, line, word, link });
+  // Keep the place shown by interim words for retakes, without confirming those words.
+  const heardPlace = now.last !== voice.follow.last || !voice.heardPlace
+    ? { line: now.line, word: now.word, moved: now.moved, last: now.last } : voice.heardPlace;
+  const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, skip, waiting, heardPlace }, line, word, link });
   if (!said) return next();
   // Heard in the result the label starts in, also when the speech service split it over two results.
   let at = results.length - 1;
@@ -379,4 +390,50 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "", se
   linkKey = said.key;
   linkAt = at;
   return next(said);
+}
+
+/**
+ * Is "again" a separate utterance? A result can start as a guess, change many times and
+ * finish late. Measure quiet before its first guess, never between guesses. A batch that
+ * also brings other words is ordinary speech. Hold a possible command until it is final.
+ */
+export function retakeHearing(previous, results, now) {
+  const first = previous?.final ?? 0;
+  const open = results.findIndex((r) => !r.isFinal);
+  const final = open < 0 ? results.length : open;
+  const paused = previous?.open ? previous.paused : now - (previous?.at ?? -Infinity) >= VOICE_PAUSE_MS;
+  const alone = paused && results.length === first + 1 && /^\s*again[.!?,…]*\s*$/i.test(results[first].transcript);
+  // A late confirmation of a guess says nothing new about when the reader spoke.
+  const words = results.slice(first).flatMap((r) => speechWords(r.transcript)).join(" ");
+  const at = previous?.open && previous.words === words ? previous.at : now;
+  return { final, at, words, open: open >= 0, paused: paused && first === final && results.length === first + 1,
+    pending: alone && open >= 0, command: alone && open < 0 };
+}
+
+/**
+ * The first word of the sentence containing the last spoken word. A sentence may run
+ * across several lines in one paragraph, or begin halfway through a line. Test only
+ * punctuation between words, so decimal points and the end of the last word don't count.
+ */
+export function retakeSentence(texts, line, heard) {
+  let start = { line: 0, word: 0 };
+  let between = "";
+  let previousText = "";
+  for (let k = 0; k <= line; k++) {
+    const text = texts[k];
+    const spans = wordSpans(text, speechWords(text));
+    let end = 0;
+    for (const [word, span] of spans.entries()) {
+      if (k === line && word >= heard) break;
+      if (!span) continue;
+      const before = previousText + text.slice(0, span[0]);
+      const abbreviation = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)\.|(?:\b[a-z]\.){2,})[“‘”’"'»›」』)）\]]*\s*$/iu.test(before);
+      if (!abbreviation && /[.!?…][“‘”’"'»›」』)）\]]*\s|[。！？؟।]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
+      between = "";
+      end = span[1];
+    }
+    between += text.slice(end) + " ";
+    previousText = (previousText + text + " ").slice(-80);
+  }
+  return start;
 }
