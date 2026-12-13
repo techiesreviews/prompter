@@ -3657,7 +3657,9 @@ function scriptRetakes() {
   return retakeBook().filter((mark) => mark?.script === key);
 }
 function showRetakes() {
-  $('[data-action="retakes"]').hidden = !scriptRetakes().length;
+  const button = $('[data-action="retakes"]');
+  button.hidden = !scriptRetakes().length;
+  button.querySelector("span").textContent = unsavedRetakes ? "Download retakes (only in this tab)" : "Download retakes";
 }
 function downloadRetakes() {
   const url = URL.createObjectURL(new Blob([JSON.stringify(scriptRetakes(), null, 2)], { type: "application/json" }));
@@ -3676,7 +3678,19 @@ function retake(results) {
   const last = follow.last || follow;
   const current = main.querySelector(`[data-k="${last.line}"]`);
   if (!current) return;
-  const lines = [...current.closest("p").querySelectorAll("[data-k]")];
+  const entries = script.sections[script.voiceSections[last.line]].entries;
+  const at = entries.findIndex((it) => it.line === Number(current.dataset.source));
+  let first = at;
+  // Silent cues split rendered paragraphs, but do not split the spoken sentence.
+  if (spokenKind(entries[at]) === "para") {
+    while (first > 0) {
+      const previous = entries[first - 1];
+      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.own) break;
+      first--;
+    }
+  }
+  const sources = new Set(entries.slice(first, at + 1).filter((it) => spokenKind(it)).map((it) => it.line));
+  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.has(Number(el.dataset.source)));
   const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), last.word + 1);
   const el = lines[start.line];
   const line = Number(el.dataset.k);

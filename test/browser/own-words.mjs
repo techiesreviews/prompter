@@ -116,9 +116,26 @@ export async function run({ browser, base, out }) {
     await page.mouse.move(width / 2, height - 30);
     await page.locator('.dock[data-tucked="false"], .dock:not([data-tucked])').waitFor();
     await page.locator(".open-btn").click();
-    const [download] = await Promise.all([page.waitForEvent("download"), page.getByText("Download retakes", { exact: true }).click()]);
+    const item = page.locator('[data-action="retakes"]');
+    if (await item.getAttribute("title")) {
+      assert.match(await item.innerText(), /only in this tab/i, "unsaved marks warn visibly on the download control");
+    }
+    const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
+  for (const textOnly of [false, true]) {
+    const page = await start({ script: "### INTRO\nEvery time I start again,\n[Face small]\nthose words trip me up.\nI can read this sentence.", keep: { "prompter-text-only": textOnly ? "on" : "off" } });
+    await say(page, "every time i start again those words trip me up");
+    await until(page, { cur: "I can read this sentence." }, "read across the camera cue");
+    await silence(page);
+    await say(page, "again");
+    await until(page, { cur: "Every time I start again," }, "retake crosses the camera cue");
+    const marks = await retakes(page);
+    assert.equal(marks[0].word, 1);
+    assert.equal(marks[0].line, 2);
+    await done(page);
+    ok(`retake crosses a camera cue (Text only ${textOnly ? "on" : "off"})`);
+  }
   {
     const page = await start({ script: "### INTRO\nBreathe in.\nAgain.\nBreathe out." });
     await say(page, "breathe in");
