@@ -3670,9 +3670,9 @@ function downloadRetakes() {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function retake(results) {
+function retake(results, place) {
   const script = scripts.now;
-  const follow = script.voice.heardPlace || script.voice.follow;
+  const follow = place || script.voice.heardPlace || script.voice.follow;
   // Finishing the last word already points at the next line. An immediate second
   // retake has no words yet, so it stays at the same start.
   const last = follow.last || follow;
@@ -3724,17 +3724,20 @@ function onVoiceResult(e) {
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
   const now = performance.now();
-  retakeSpeech = retakeHearing(retakeSpeech, heard, now);
+  const first = retakeSpeech?.final ?? 0;
+  // An interim guess can move the script before the service confirms "again".
+  const place = retakeSpeech?.first === first ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
+  retakeSpeech = { ...retakeHearing(retakeSpeech, heard, now), first, place };
   const hold = voiceHeld(voiceHold, heard, now, askShowing);
   // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
-  const follow = script.voice.heardPlace || script.voice.follow;
+  const follow = retakeSpeech.pending || retakeSpeech.command ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
   // A scripted “again” wins, even when the reader takes a breath right before it.
   if (!ownUp() && !handScrolling && !script.voice.waiting && follow.moved && script.voiceLines[follow.line]?.[follow.word] !== "again") {
     if (retakeSpeech.pending) return;
-    if (retakeSpeech.command) { retake(results); return; }
+    if (retakeSpeech.command) { retake(results, retakeSpeech.place); return; }
   }
   const own = script.ownWords;
   const { section } = reading.look();

@@ -124,12 +124,26 @@ export async function run({ browser, base, out }) {
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
   {
+    const page = await start({ script: "### INTRO\nRead this sentence.\nA new sentence starts here.\nThen we keep reading onward." });
+    await say(page, "read this sentence");
+    await silence(page);
+    await say(page, "a", true);
+    await say(page, "again");
+    await until(page, { cur: "Read this sentence." }, "a partial command does not change the sentence to retake");
+    const marks = await retakes(page);
+    assert.equal(marks[0].line, 2);
+    assert.equal(marks[0].word, 1);
+    await done(page);
+    ok("a paused interim a then final again retakes the preceding sentence");
+  }
+  {
     const page = await start({ script: "### INTRO\nAlpha rivers cross the valley.\nBlue mountains meet the morning sky.\nCharlie forests hide small birds." });
     await say(page, "alpha rivers cross the valley");
     await say(page, "blue mountains meet", true);
     await until(page, { cur: "Blue mountains meet the morning sky." }, "interim words follow the second sentence");
     await page.evaluate(() => window.__speech.fail("network"));
     await page.waitForFunction(() => window.__speech.started >= 2);
+    await say(page, "um");
     await silence(page);
     await say(page, "again");
     await until(page, { cur: "Blue mountains meet the morning sky." }, "a reconnect retakes the last matched interim words");

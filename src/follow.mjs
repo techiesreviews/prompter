@@ -375,7 +375,8 @@ export function voiceStep(lines, voice, results, { links = [], shownUrl = "", se
   const heardFrom = (i) => words.slice(i).map((w) => ` ${w.join(" ")}`).join("");
   const said = heardLink(links, heardFrom(Math.max(0, results.length - 3)));
   // Keep the place shown by interim words for retakes, without confirming those words.
-  const heardPlace = { line: now.line, word: now.word, moved: now.moved, last: now.last };
+  const heardPlace = now.last !== voice.follow.last || !voice.heardPlace
+    ? { line: now.line, word: now.word, moved: now.moved, last: now.last } : voice.heardPlace;
   const next = (link = null) => ({ voice: { follow, final, linkKey, linkAt, from, skip, waiting, heardPlace }, line, word, link });
   if (!said) return next();
   // Heard in the result the label starts in, also when the speech service split it over two results.

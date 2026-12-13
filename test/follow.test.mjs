@@ -723,5 +723,6 @@ test("the matched interim place survives a recognition restart without confirmin
   assert.deepEqual(read.heardPlace?.last, { line: 1, word: 2 });
   assert.deepEqual(read.follow.last, { line: 0, word: 4 });
   assert.deepEqual(voiceSession(read).heardPlace?.last, { line: 1, word: 2 });
+  assert.deepEqual(voiceStep(lines, voiceSession(read), [said("um")]).voice.heardPlace?.last, { line: 1, word: 2 });
   assert.equal(voiceAt(read, 0).heardPlace, undefined, "moving the place clears the earlier matched words");
 });
