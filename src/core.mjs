@@ -154,6 +154,8 @@ export const DEMO_SCRIPT = `### **PREP**
 
 ### **INTRO · 00:00**
 
+[Follow my voice on.]
+[Pause, then say “again”.]
 I keep missing this line.
 Every time I start again,
 those words trip me up.

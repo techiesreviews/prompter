@@ -220,6 +220,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   dropPrep();
   dropSpot();
   const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
+  showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
     // The date goes first, so Continue never shows one script with another's date: not kept, Continue stays with
@@ -504,7 +505,7 @@ function render({ redraw = false } = {}) {
     const marksAt = (n) => s.links.flatMap((l, j) => (l.inline && !l.inText && l.at === n ? [{ type: "mark", l, j }] : []));
     const rest = s.items.flatMap((it, n) => [...marksAt(n), it]).concat(marksAt(s.items.length));
     // Drawn in page order, so the spoken lines (data-k) and cues are numbered top to bottom.
-    const unit = (it, cls) => `<span class="${cls}" data-k="${(voiceSections.push(i), voiceLines.push(speechWords(it.text))) - 1}">${lineHtml(it, i)}</span>`;
+    const unit = (it, cls) => `<span class="${cls}" data-source="${it.line}" data-k="${(voiceSections.push(i), voiceLines.push(speechWords(it.text))) - 1}">${lineHtml(it, i)}</span>`;
     // The paragraph's last row leads into points under it (`lead`): only the lines on that row are bold.
     const rows = (its, lead, marks) => {
       const joins = lineJoins(its.map((it) => it.text));
@@ -653,6 +654,7 @@ let askTimer = 0;
 let askShowing = false; // the box is on screen
 let askSaid = ""; // the cue last read out, so moving to another reads that one
 let askNewest = ""; // the newest cue the pill showed, so a new one nudges it
+let retakeSpeech = null;
 let voiceHeard = []; // this session's results as last heard, for voiceAt: words heard before the reader moves the place are never followed
 let voiceHold = VOICE_FREE; // what this session heard while the box showed, and until the next pause after (voiceHeld in src/follow.mjs): never followed
 
@@ -3590,7 +3592,13 @@ function newRecognition(local) {
 }
 const voiceKeeper = Recognition && speechKeeper({
   make: newRecognition,
-  onSession() { scripts.now.voice = voiceSession(scripts.now.voice); voiceHeard = []; voiceHold = voiceHoldSession(voiceHold, performance.now()); }, // a new session numbers its results from 0 again
+  onSession() {
+    // The results start at zero again. A reconnect doesn't itself mean the reader paused.
+    retakeSpeech = retakeSpeech && { final: 0, at: retakeSpeech.at };
+    scripts.now.voice = voiceSession(scripts.now.voice);
+    voiceHeard = [];
+    voiceHold = voiceHoldSession(voiceHold, performance.now());
+  },
   onResult: onVoiceResult,
   onReconnecting(on) { if (on) showToast(RECONNECTING); else hideToast(); },
   onLocalFailed() { voiceLocal = false; }, // its language pack went away: ask again next time
@@ -3600,6 +3608,7 @@ const voiceKeeper = Recognition && speechKeeper({
 function startVoice() {
   showAlert("");
   voiceOn = true;
+  retakeSpeech = null;
   voiceKeeper.start({ local: voiceLocal });
   // On this device where the browser can (no network, so steadier); asked during the
   // click, as installing its language pack needs one. Until then, and otherwise, the
@@ -3632,6 +3641,81 @@ function stopVoice(message = "") {
   }
 }
 
+// Retake marks stay on this device. Key by the actual script, since two unrelated scripts
+// can both have just an INTRO. When storage is full or blocked the download still works in this tab.
+let unsavedRetakes = null;
+function retakeBook() {
+  if (unsavedRetakes) return unsavedRetakes;
+  try {
+    const saved = JSON.parse(store.get(STORED.retakes));
+    if (Array.isArray(saved)) return saved;
+  } catch { /* unreadable storage */ }
+  return [];
+}
+function scriptRetakes() {
+  const key = videoKey([scripts.now.text]);
+  return retakeBook().filter((mark) => mark?.script === key);
+}
+function showRetakes() {
+  const button = $('[data-action="retakes"]');
+  button.hidden = !scriptRetakes().length;
+  button.querySelector("span").textContent = unsavedRetakes ? "Download retakes (only in this tab)" : "Download retakes";
+}
+function downloadRetakes() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(scriptRetakes(), null, 2)], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${projectHere()}-retakes.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function retake(results, place) {
+  const script = scripts.now;
+  const follow = place || script.voice.heardPlace || script.voice.follow;
+  // Finishing the last word already points at the next line. An immediate second
+  // retake has no words yet, so it stays at the same start.
+  const last = follow.last || follow;
+  const current = main.querySelector(`[data-k="${last.line}"]`);
+  if (!current) return;
+  const entries = script.sections[script.voiceSections[last.line]].items;
+  const at = entries.findIndex((it) => spokenKind(it) && it.line === Number(current.dataset.source));
+  let first = at;
+  // Silent cues split rendered paragraphs, but do not split the spoken sentence.
+  if (spokenKind(entries[at]) === "para") {
+    while (first > 0) {
+      const previous = entries[first - 1];
+      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.heading || previous.own) break;
+      first--;
+    }
+  }
+  const sources = new Set(entries.slice(first, at + 1).filter((it) => spokenKind(it)).map((it) => it.line));
+  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.has(Number(el.dataset.source)));
+  const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), last.word + 1);
+  const el = lines[start.line];
+  const line = Number(el.dataset.k);
+  const now = Date.now();
+  const recording = obs.state === "on" && obs.recording;
+  const book = retakeBook();
+  book.push({ script: videoKey([script.text]), project: projectHere(), section: script.sections[script.voiceSections[line]].title,
+    line: Number(el.dataset.source), word: start.word + 1, text: el.textContent, time: new Date(now).toISOString(),
+    take: recording ? obs.take : null, recordingMs: recording ? Math.max(0, now - obs.since) : null });
+  const saved = store.set(STORED.retakes, JSON.stringify(book));
+  if (!saved && !unsavedRetakes) setStatus("Retakes can’t be saved on this device. Please download them before closing this tab.");
+  unsavedRetakes = saved ? null : book;
+  $('[data-action="retakes"]').title = saved ? "" : "Only in this tab. Download before closing.";
+  showRetakes();
+  // Forget both the bad take and the command, including any label they might have opened.
+  script.voice = voiceFrom(script.voice, line, results);
+  Object.assign(script.voice.follow, { word: start.word, moved: true });
+  endVoiceMove();
+  snap.stop();
+  snapDisarm();
+  voiceBrought = -1;
+  markLine(line, true, start.word, false);
+  lastScrollY = window.scrollY; // our jump, so the control bar stays tucked
+}
+
 // Each speech result event goes to ownWordsStep (src/own-words.mjs), which decides where the voice is and
 // which link its label opens; the page marks that line and opens that link.
 function onVoiceResult(e) {
@@ -3639,11 +3723,22 @@ function onVoiceResult(e) {
   // While the Producer's cue box shows, the host reads it, not the script: what is heard then, and until
   // the speech pauses after it closes, is never followed; following goes on from the same line after.
   const heard = Array.from(e.results, (r) => ({ transcript: r[0].transcript, isFinal: r.isFinal }));
-  const hold = voiceHeld(voiceHold, heard, performance.now(), askShowing);
+  const now = performance.now();
+  const first = retakeSpeech?.final ?? 0;
+  // An interim guess can move the script before the service confirms "again".
+  const place = retakeSpeech?.first === first ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
+  retakeSpeech = { ...retakeHearing(retakeSpeech, heard, now), first, place };
+  const hold = voiceHeld(voiceHold, heard, now, askShowing);
   // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
   if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
+  const follow = retakeSpeech.pending || retakeSpeech.command ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
+  // A scripted “again” wins, even when the reader takes a breath right before it.
+  if (!ownUp() && !handScrolling && !script.voice.waiting && follow.moved && script.voiceLines[follow.line]?.[follow.word] !== "again") {
+    if (retakeSpeech.pending) return;
+    if (retakeSpeech.command) { retake(results, retakeSpeech.place); return; }
+  }
   const own = script.ownWords;
   const { section } = reading.look();
   const { voice, line, word, link, up, heard: goOnHeard } = ownWordsStep(script.voiceLines, script.voice, results, own,
@@ -4140,6 +4235,7 @@ document.addEventListener("click", (e) => {
   else if (action === "open-paste") submitPaste();
   else if (action === "insert-cue") insertCue();
   else if (action === "close-dialog") button.closest("dialog").close();
+  else if (action === "retakes") downloadRetakes();
   else if (action === "copy-link") copyLink(button);
   else if (action === "start") { showAlert(""); history.pushState(null, "", plainAddress()); showStart(); }
   else if (action === "demo") { showAlert(""); openDemo(); }

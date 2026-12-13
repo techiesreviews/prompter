@@ -37,6 +37,7 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | Paste a script | `.paste-dialog` |
 | pre-open | `connectAndPreopen`, `pagesToOpen` |
 | Follow my voice | `follow`, `speechKeeper` |
+| Retake | `retakeHearing`, `retakeSentence`, `retake`, `STORED.retakes` |
 | line being read | `--text-now` |
 | words already said | `--said` |
 | main screen | `main-screen` |

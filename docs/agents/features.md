@@ -49,6 +49,14 @@ Each entry:
 
 ## Reading
 
+### F-read-02 Say “again” to retake a sentence
+- Try: Open the demo, go to INTRO and turn on Follow my voice. Read “I keep missing this line.” Pause for a second and say “again” on its own. Read on through “Every time I start again, those words trip me up.” Open the folder menu and choose Download retakes.
+- Good: The first sentence comes back ready to read. The second sentence reads straight through. One mark downloads with the first line and the time. No pop-up covers the script.
+- Files: `src/follow.mjs`, `src/app.js`, `src/page.html`, `src/settings.mjs`, `src/core.mjs`
+- Phone: yes
+- Spec: `test/browser/own-words.mjs`
+- Steps: none yet (no kit shots command)
+
 ### F-read-01 The yellow question stays in the script
 - Try: Open a script with `[Your words: Why did I switch?]` between two spoken lines. Turn Follow my voice on, read up to it, talk freely, then say the first three words of the next line. Do it again and go on with Space, arrow down or a tap. Try it with auto-scroll on, with two such reminders in a row, with one as the last line, and with Text only.
 - Good: The question stays in the script in larger yellow type, with space before the next line and no label. Older QL lines show as plain text in place. The script waits there, whatever is said, and goes on at the next line once its first three words are heard; heard words dim. With auto-scroll, or after the last line, only a key or a tap goes on. Reading by hand with both off, the reminder stays in the script as a large line and never takes over the screen.
