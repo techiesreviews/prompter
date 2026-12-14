@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { retakeHearing, retakeSentence, commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { retakeHearing, retakeLines, retakeSentence, commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -676,6 +676,20 @@ test("again only counts once, alone, after a pause before the first interim word
   assert.ok(hit.command);
   assert.equal(retakeHearing(hit, done, 3000).command, false, "duplicate final");
   assert.equal(retakeHearing(before, [...read, said("start"), said("again")], 3000).command, false, "split in one event");
+});
+
+test("a retake goes back within its paragraph, across silent lines only", () => {
+  // `script` is the section's lines from source line 2 on, as the "### INTRO" line is line 1.
+  const back = (script, line) => retakeLines(parse(`### INTRO\n${script}`)[0].items, line);
+  assert.deepEqual(back("One,\ntwo,\nthree.\nFour.", 4), [2, 3, 4], "the paragraph up to the spoken line, not past it");
+  assert.deepEqual(back("One,\n[Face small]\n[Smile]\n- Docs: https://example.com\ntwo.", 6), [2, 6], "a camera cue, reminder and link line do not end it");
+  assert.deepEqual(back("One.\n\nTwo.", 4), [4], "a blank line");
+  assert.deepEqual(back("One.\n- a point\nTwo.", 4), [4], "a point");
+  assert.deepEqual(back("One.\n[Your words: Why?]\nTwo.", 4), [4], "a question");
+  assert.deepEqual(back("One.\n[Your words: Why?] Two.", 3), [3], "a question on the spoken line itself");
+  assert.deepEqual(back("One.\nQL: Why?\nTwo.", 4), [4], "an old question");
+  assert.deepEqual(back("One.\n#### Part\nTwo.", 4), [4], "a heading shown as text");
+  assert.deepEqual(back("One:\n- a point\n- another point", 4), [4], "a point stands alone");
 });
 
 test("a retake starts at the last sentence actually spoken within this paragraph", () => {
