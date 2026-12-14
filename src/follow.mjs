@@ -1,7 +1,8 @@
 // Voice follow: find the script line the speaker is reading from what the
 // browser's speech recognition heard. Pure functions, inlined into the page by
-// scripts/build.mjs like core.mjs, so keep this file import-free and use only
-// `export function` / `export const` forms.
+// scripts/build.mjs after src/core.mjs, which drops the import line below, so keep
+// this file free of any other import and use only `export function` / `export const` forms.
+import { spokenKind } from "./core.mjs";
 
 /** Lowercase words without accents, punctuation, URLs or a Next:/Now: label. */
 export function speechWords(text) {
@@ -408,6 +409,25 @@ export function retakeHearing(previous, results, now) {
   const at = previous?.open && previous.words === words ? previous.at : now;
   return { final, at, words, open: open >= 0, paused: paused && first === final && results.length === first + 1,
     pending: alone && open >= 0, command: alone && open < 0 };
+}
+
+/**
+ * The script lines a retake may go back to from the spoken script line `line`: the spoken lines of
+ * its paragraph up to and including it, in order. `items` are its section's. A reminder, camera cue
+ * or link line between them starts a new paragraph on screen but not in the spoken sentence; a blank
+ * line, a point, a question or a heading does end it. A point stands alone.
+ */
+export function retakeLines(items, line) {
+  const at = items.findIndex((it) => spokenKind(it) && it.line === line);
+  let first = at;
+  if (spokenKind(items[at]) === "para") {
+    while (first > 0) {
+      const previous = items[first - 1];
+      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.heading || previous.own) break;
+      first--;
+    }
+  }
+  return items.slice(first, at + 1).filter(spokenKind).map((it) => it.line);
 }
 
 /**

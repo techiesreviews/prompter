@@ -3678,19 +3678,8 @@ function retake(results, place) {
   const last = follow.last || follow;
   const current = main.querySelector(`[data-k="${last.line}"]`);
   if (!current) return;
-  const entries = script.sections[script.voiceSections[last.line]].items;
-  const at = entries.findIndex((it) => spokenKind(it) && it.line === Number(current.dataset.source));
-  let first = at;
-  // Silent cues split rendered paragraphs, but do not split the spoken sentence.
-  if (spokenKind(entries[at]) === "para") {
-    while (first > 0) {
-      const previous = entries[first - 1];
-      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.heading || previous.own) break;
-      first--;
-    }
-  }
-  const sources = new Set(entries.slice(first, at + 1).filter((it) => spokenKind(it)).map((it) => it.line));
-  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.has(Number(el.dataset.source)));
+  const sources = retakeLines(script.sections[script.voiceSections[last.line]].items, Number(current.dataset.source));
+  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.includes(Number(el.dataset.source)));
   const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), last.word + 1);
   const el = lines[start.line];
   const line = Number(el.dataset.k);
