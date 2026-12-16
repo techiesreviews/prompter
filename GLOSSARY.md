@@ -76,7 +76,15 @@ _Avoid_: sync link, upload link
 ### Screens and controls
 
 **Start screen**:
-What the plain address shows: "Your teleprompter", with Continue, Open a script file, Paste a script, Wait for MCP and Try the demo. It never opens a script by itself.
+What the plain address shows: "Your teleprompter", with Continue, Open a script file, Paste a script, Wait for MCP and Try the demo. When Studio Helper is connected, the active video’s script opens automatically.
+
+### Open video folder…
+
+Choose a video folder on this device. Prompter looks in `05 Script and notes` or the folder itself for `prompter.md`, then `script.md` if the first file is missing. Browsers that can open folders show this choice at the start and in Open.
+
+### Studio Helper
+
+An optional app on LexTop that shares the active video across Techies apps. Prompter picks up saved changes to `prompter.md` while you’re paused. Opening your own script stops those updates until you choose a video again.
 
 **Continue**:
 The start screen button that reopens the last script on this device, with the day it was saved when known.

@@ -1,4 +1,4 @@
-// Vendored from techies-suite/dist/prompter-suite.mjs for Phase 1. Cookie only, no folder or helper client.
+// Vendored from techies-suite/dist/prompter-suite.mjs. Prompter keeps the shared theme cookie only.
 
 export const TECHIES_SUITE = (() => {
   const THEME_MODES = ['system', 'light', 'dark'];
@@ -52,12 +52,11 @@ export const TECHIES_SUITE = (() => {
     return parts.join('; ');
   }
 
-  // Prompter uses only the shared cookie. Device settings belong to its own settings table.
+  // Device settings belong to Prompter's settings table.
   function getDefaultStorage() {
     return null;
   }
 
-  /** Read current persisted theme preference (cookie first, then optional storage). */
   function getTheme({
     documentObj = typeof document !== 'undefined' ? document : null,
     storage = getDefaultStorage(),
@@ -172,6 +171,463 @@ export const TECHIES_SUITE = (() => {
     return mode;
   }
 
+  const LAYOUT_SIX = 'six-folder';
+  const LAYOUT_FLAT = 'flat';
+  const MANIFEST_FILE = 'video.json';
+
+  const SIX_DIRS = Object.freeze({
+    final: '01 Final',
+    publishing: '02 Publishing',
+    thumbnails: '03 Thumbnails',
+    edit: '04 Edit project',
+    script: '05 Script and notes',
+    recordings: '06 Source recordings',
+  });
+
+  const SIX_ROLE_PATHS = Object.freeze({
+    manifest: MANIFEST_FILE,
+    thumbnailBoard: `${SIX_DIRS.thumbnails}/thumbnail-board.json`,
+    thumbnailUnreadable: `${SIX_DIRS.thumbnails}/thumbnail-board.unreadable.json`,
+    thumbnailPhotosDir: `${SIX_DIRS.thumbnails}/photos`,
+    script: `${SIX_DIRS.script}/script.md`,
+    prompter: `${SIX_DIRS.script}/prompter.md`,
+    recordingNotes: `${SIX_DIRS.script}/recording-notes.md`,
+    brollMd: `${SIX_DIRS.script}/b-roll.md`,
+    brollJson: `${SIX_DIRS.script}/b-roll.json`,
+    brollPicturesDir: `${SIX_DIRS.script}/pictures`,
+    prompterLink: `${SIX_DIRS.script}/prompter-link.txt`,
+    runningOrder: `${SIX_DIRS.script}/running-order.md`,
+    producerReport: `${SIX_DIRS.script}/producer-report.md`,
+    editDir: SIX_DIRS.edit,
+    finalDir: SIX_DIRS.final,
+    publishingDir: SIX_DIRS.publishing,
+    recordingsDir: SIX_DIRS.recordings,
+  });
+
+  const FLAT_ROLE_PATHS = Object.freeze({
+    manifest: MANIFEST_FILE,
+    thumbnailBoard: 'thumbnail-board.json',
+    thumbnailUnreadable: 'thumbnail-board.unreadable.json',
+    thumbnailPhotosDir: 'photos',
+    script: 'script.md',
+    prompter: 'prompter.md',
+    recordingNotes: 'recording-notes.md',
+    brollMd: 'b-roll.md',
+    brollJson: 'b-roll.json',
+    brollPicturesDir: 'pictures',
+    prompterLink: 'prompter-link.txt',
+    runningOrder: 'running-order.md',
+    producerReport: 'producer-report.md',
+    editDir: '.',
+    finalDir: '.',
+    publishingDir: '.',
+    recordingsDir: '.',
+  });
+
+  const KNOWN_ROLES = new Set(Object.keys(SIX_ROLE_PATHS));
+  const SIX_DIR_SET = new Set(Object.values(SIX_DIRS));
+
+  /** Validate and normalize a folder-relative path, rejecting traversal or absolute paths. */
+  function sanitizeRelativePath(rel, { allowDot = false } = {}) {
+    if (typeof rel !== 'string') {
+      throw new Error('Relative path must be a string.');
+    }
+    const trimmed = rel.trim();
+    if (!trimmed || trimmed.includes('\0') || /[\x00-\x1f]/.test(trimmed)) {
+      throw new Error('Invalid relative path.');
+    }
+    if (allowDot && trimmed === '.') return '.';
+    if (trimmed.startsWith('/') || trimmed.startsWith('\\') || /^[a-zA-Z]:/.test(trimmed)) {
+      throw new Error('Absolute paths are not allowed.');
+    }
+    const rawParts = trimmed.split(/[/\\]+/);
+    if (rawParts.some((seg) => !seg || seg === '.' || seg === '..')) {
+      throw new Error('Path traversal is not allowed.');
+    }
+    return rawParts.join('/');
+  }
+
+  /** Split a sanitized relative path into directory segments and optional file name. */
+  function splitRelativePath(rel) {
+    const clean = sanitizeRelativePath(rel, { allowDot: true });
+    if (clean === '.') return { dirs: [], file: '' };
+    const parts = clean.split('/');
+    return { dirs: parts.slice(0, -1), file: parts[parts.length - 1] };
+  }
+
+  /** Detect whether a folder uses LexTop's 6-folder layout or a flat folder layout. */
+  function detectLayout(entryNames = []) {
+    for (const name of entryNames) {
+      if (SIX_DIR_SET.has(name)) return LAYOUT_SIX;
+    }
+    return LAYOUT_FLAT;
+  }
+
+  /** Normalize optional video.json contents with sensible defaults. */
+  function normalizeManifest(raw = {}, meta = {}) {
+    const data = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const layout = data.layout === LAYOUT_SIX || data.layout === LAYOUT_FLAT
+      ? data.layout
+      : (meta.layout === LAYOUT_SIX ? LAYOUT_SIX : LAYOUT_FLAT);
+    const paths = {};
+    if (data.paths && typeof data.paths === 'object' && !Array.isArray(data.paths)) {
+      for (const [role, value] of Object.entries(data.paths)) {
+        if (!KNOWN_ROLES.has(role) || typeof value !== 'string') continue;
+        try {
+          paths[role] = sanitizeRelativePath(value, { allowDot: role.endsWith('Dir') });
+        } catch {
+          // Ignore unsafe custom path overrides in manifest.
+        }
+      }
+    }
+    return {
+      version: 1,
+      id: typeof data.id === 'string' && data.id.trim() ? data.id.trim() : (meta.id || ''),
+      title: typeof data.title === 'string' && data.title.trim() ? data.title.trim() : (meta.title || meta.id || ''),
+      series: typeof data.series === 'string' ? data.series.trim() : (meta.series || ''),
+      episode: typeof data.episode === 'string' ? data.episode.trim() : (meta.episode || ''),
+      layout,
+      paths,
+      updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : (meta.updatedAt || ''),
+    };
+  }
+
+  /** Resolve every known role to a safe folder-relative path. */
+  function resolvePaths(detectedLayout = LAYOUT_FLAT, manifest = null) {
+    const layout = detectedLayout === LAYOUT_SIX || manifest?.layout === LAYOUT_SIX
+      ? LAYOUT_SIX
+      : LAYOUT_FLAT;
+    const base = layout === LAYOUT_SIX ? SIX_ROLE_PATHS : FLAT_ROLE_PATHS;
+    const overrides = normalizeManifest(manifest || {}, { layout }).paths;
+    return { ...base, ...overrides };
+  }
+
+  function isNotFound(err) {
+    return err?.name === 'NotFoundError' || err?.code === 'ENOENT';
+  }
+
+  async function resolveDir(rootHandle, dirParts, { create = false } = {}) {
+    let cur = rootHandle;
+    for (const part of dirParts) {
+      cur = await cur.getDirectoryHandle(part, { create });
+    }
+    return cur;
+  }
+
+  async function resolveFile(rootHandle, relPath, { create = false } = {}) {
+    const { dirs, file } = splitRelativePath(relPath);
+    if (!file) throw new Error(`Expected file path, got directory "${relPath}".`);
+    const dir = await resolveDir(rootHandle, dirs, { create });
+    return dir.getFileHandle(file, { create });
+  }
+
+  async function writeHandle(fileHandle, content) {
+    const payload = typeof content === 'string'
+      || content instanceof Uint8Array
+      || content instanceof ArrayBuffer
+      || (typeof Blob !== 'undefined' && content instanceof Blob)
+      ? content
+      : JSON.stringify(content, null, 2);
+    const writable = await fileHandle.createWritable();
+    try {
+      await writable.write(payload);
+      await writable.close();
+    } catch (err) {
+      try {
+        await writable.abort?.();
+      } catch {
+        // Ignore abort errors after write failure.
+      }
+      throw err;
+    }
+  }
+
+  /** Wrap a FileSystemDirectoryHandle using the shared video-folder contract. */
+  async function openBrowserVideoFolder(rootHandle) {
+    if (!rootHandle || typeof rootHandle.getDirectoryHandle !== 'function') {
+      throw new Error('A valid FileSystemDirectoryHandle is required.');
+    }
+    const entryNames = [];
+    for await (const entry of rootHandle.values()) {
+      if (entry?.kind === 'directory' || entry?.name) {
+        entryNames.push(entry.name);
+      }
+    }
+    const layout = detectLayout(entryNames);
+    let manifest = null;
+    try {
+      const mf = await rootHandle.getFileHandle(MANIFEST_FILE);
+      const file = await mf.getFile();
+      manifest = normalizeManifest(JSON.parse(await file.text()), { layout, id: rootHandle.name });
+    } catch (err) {
+      if (!isNotFound(err)) manifest = normalizeManifest({}, { layout, id: rootHandle.name });
+    }
+    const paths = resolvePaths(layout, manifest);
+
+    function rolePath(role) {
+      const rel = paths[role];
+      if (!rel) throw new Error(`Unknown video folder role "${role}".`);
+      return rel;
+    }
+
+    async function readSubfile(relPath, { as = 'text' } = {}) {
+      const clean = sanitizeRelativePath(relPath);
+      try {
+        const fh = await resolveFile(rootHandle, clean, { create: false });
+        const file = await fh.getFile();
+        if (as === 'file') return file;
+        if (as === 'bytes') return new Uint8Array(await file.arrayBuffer());
+        return await file.text();
+      } catch (err) {
+        if (isNotFound(err)) return null;
+        throw err;
+      }
+    }
+
+    async function writeSubfile(relPath, content) {
+      const clean = sanitizeRelativePath(relPath);
+      const fh = await resolveFile(rootHandle, clean, { create: true });
+      await writeHandle(fh, content);
+      return clean;
+    }
+
+    async function getSubdirHandle(dirRole, { create = false } = {}) {
+      const rel = rolePath(dirRole);
+      const { dirs, file } = splitRelativePath(rel);
+      const all = file ? [...dirs, file] : dirs;
+      if (!all.length) return rootHandle;
+      return resolveDir(rootHandle, all, { create });
+    }
+
+    async function listSubfiles(dirRole, { maxDepth = 2 } = {}) {
+      const rel = rolePath(dirRole);
+      let dir;
+      try {
+        dir = await getSubdirHandle(dirRole, { create: false });
+      } catch (err) {
+        if (isNotFound(err)) return [];
+        throw err;
+      }
+      const prefix = rel === '.' ? '' : `${rel}/`;
+      const out = [];
+      async function walk(handle, relPrefix, depth) {
+        for await (const entry of handle.values()) {
+          if (entry.kind === 'file') {
+            const f = await entry.getFile();
+            out.push({
+              name: entry.name,
+              relPath: `${relPrefix}${entry.name}`,
+              size: f.size,
+              lastModified: f.lastModified,
+            });
+          } else if (entry.kind === 'directory' && depth < maxDepth) {
+            await walk(entry, `${relPrefix}${entry.name}/`, depth + 1);
+          }
+        }
+      }
+      await walk(dir, prefix, 0);
+      return out;
+    }
+
+    return {
+      kind: 'browser',
+      name: rootHandle.name || '',
+      layout,
+      manifest,
+      paths,
+      rootHandle,
+      rolePath,
+      async readRole(role) {
+        return readSubfile(rolePath(role), { as: 'text' });
+      },
+      async readRoleJson(role) {
+        const text = await readSubfile(rolePath(role), { as: 'text' });
+        if (text == null) return null;
+        return JSON.parse(text);
+      },
+      async writeRole(role, content) {
+        return writeSubfile(rolePath(role), content);
+      },
+      async existsRole(role) {
+        const rel = rolePath(role);
+        try {
+          if (role.endsWith('Dir')) {
+            await getSubdirHandle(role, { create: false });
+          } else {
+            await resolveFile(rootHandle, rel, { create: false });
+          }
+          return true;
+        } catch (err) {
+          if (isNotFound(err)) return false;
+          throw err;
+        }
+      },
+      getSubdirHandle,
+      readSubfile,
+      writeSubfile,
+      listSubfiles,
+    };
+  }
+
+  const DEFAULT_HELPER_URL = 'http://127.0.0.1:47830';
+
+  /** Create a client for the optional LexTop Studio Helper daemon on 127.0.0.1:47830. */
+  function createHelperClient({
+    baseUrl = DEFAULT_HELPER_URL,
+    fetchImpl = globalThis.fetch,
+    probeTimeoutMs = 450,
+  } = {}) {
+    const root = String(baseUrl || DEFAULT_HELPER_URL).replace(/\/+$/, '');
+
+    async function req(path, options = {}) {
+      if (typeof fetchImpl !== 'function') {
+        throw new Error('Fetch API is unavailable.');
+      }
+      return fetchImpl(`${root}${path}`, options);
+    }
+
+    async function reqJson(path, options = {}) {
+      const res = await req(path, options);
+      if (!res.ok) {
+        const msg = await res.text().catch(() => res.statusText);
+        const err = new Error(msg || `Studio helper HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      return res.json();
+    }
+
+    return {
+      baseUrl: root,
+
+      async probe() {
+        if (typeof fetchImpl !== 'function') return { ok: false };
+        const ac = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), probeTimeoutMs) : null;
+        try {
+          const res = await req('/api/health', { signal: ac?.signal });
+          if (!res.ok) return { ok: false };
+          const data = await res.json();
+          return data?.ok ? data : { ok: false };
+        } catch {
+          return { ok: false };
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      },
+
+      listVideos() {
+        return reqJson('/api/videos');
+      },
+
+      getActiveVideo() {
+        return reqJson('/api/active');
+      },
+
+      setActiveVideo(id) {
+        return reqJson('/api/active', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id }),
+        });
+      },
+
+      async readRole(id, role) {
+        const res = await req(
+          `/api/videos/${encodeURIComponent(id)}/role/${encodeURIComponent(role)}`,
+        );
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`Failed reading role ${role}: HTTP ${res.status}`);
+        return res.json();
+      },
+
+      writeRole(id, role, content) {
+        const isObj = typeof content !== 'string';
+        return reqJson(
+          `/api/videos/${encodeURIComponent(id)}/role/${encodeURIComponent(role)}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': isObj ? 'application/json' : 'text/plain; charset=utf-8' },
+            body: isObj ? JSON.stringify(content, null, 2) : content,
+          },
+        );
+      },
+
+      async readSubfile(id, rel, { as = 'text' } = {}) {
+        const res = await req(
+          `/api/videos/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel)}`,
+        );
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error(`Failed reading ${rel}: HTTP ${res.status}`);
+        if (as === 'bytes') return new Uint8Array(await res.arrayBuffer());
+        if (as === 'blob') return res.blob();
+        return res.text();
+      },
+
+      writeSubfile(id, rel, content) {
+        const isBinary = content instanceof Uint8Array
+          || content instanceof ArrayBuffer
+          || (typeof Blob !== 'undefined' && content instanceof Blob);
+        const isText = typeof content === 'string';
+        const body = isBinary || isText ? content : JSON.stringify(content, null, 2);
+        const contentType = isBinary
+          ? 'application/octet-stream'
+          : isText
+            ? 'text/plain; charset=utf-8'
+            : 'application/json';
+        return reqJson(
+          `/api/videos/${encodeURIComponent(id)}/file?rel=${encodeURIComponent(rel)}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': contentType },
+            body,
+          },
+        );
+      },
+
+      listMedia(id) {
+        return reqJson(`/api/videos/${encodeURIComponent(id)}/media`);
+      },
+
+      mediaStreamUrl(id, rel) {
+        return `${root}/api/videos/${encodeURIComponent(id)}/media-stream?rel=${encodeURIComponent(rel)}`;
+      },
+
+      subscribe(onEvent, { since = 0, timeoutMs = 25000 } = {}) {
+        let stopped = false;
+        let cursor = since;
+        let activeAbort = null;
+
+        (async () => {
+          while (!stopped) {
+            activeAbort = typeof AbortController === 'function' ? new AbortController() : null;
+            try {
+              const data = await reqJson('/api/events/poll', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ since: cursor, timeoutMs }),
+                signal: activeAbort?.signal,
+              });
+              if (typeof data?.seq === 'number') cursor = data.seq;
+              const events = Array.isArray(data?.events) ? data.events : [];
+              for (const ev of events) {
+                onEvent?.(ev);
+              }
+            } catch {
+              if (stopped) return;
+              await new Promise((r) => setTimeout(r, 1000));
+            }
+          }
+        })();
+
+        return () => {
+          stopped = true;
+          activeAbort?.abort();
+        };
+      },
+    };
+  }
+
   const SUITE_APPS = [
     { id: 'thumbnail', label: 'Plan & Thumbnail', href: 'https://thumbnail.techies.tools' },
     { id: 'script', label: 'Script', href: 'https://script.techies.tools' },
@@ -179,6 +635,8 @@ export const TECHIES_SUITE = (() => {
     { id: 'producer', label: 'Producer', href: 'https://producer.techies.tools' },
     { id: 'video', label: 'Video Review', href: 'https://video.techies.tools' },
   ];
+
+  const DEFAULT_SUITE_HELPER_URL = 'http://127.0.0.1:47830';
 
   /** Return the ordered pipeline items, marking active and new-tab behavior. */
   function buildAppEntries({ currentApp = '', activeVideo = null } = {}) {
@@ -249,6 +707,16 @@ export const TECHIES_SUITE = (() => {
     outline: 2px solid var(--accent-ink, var(--accent, oklch(70.4% 0.1915 37.1)));
     outline-offset: 2px;
   }
+  .helper-dot {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    inline-size: 6px;
+    block-size: 6px;
+    border-radius: 999px;
+    background: var(--agent, oklch(53% 0.1 155));
+  }
+  .helper-dot[hidden] { display: none; }
   .pop {
     position: absolute;
     inset-block-start: calc(100% + 6px);
@@ -385,16 +853,31 @@ export const TECHIES_SUITE = (() => {
   };
 
   const BaseElement = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
+  let cachedSheet = null;
+  function attachSuiteStyles(root) {
+    if (typeof CSSStyleSheet !== 'undefined' && 'adoptedStyleSheets' in root) {
+      if (!cachedSheet) {
+        cachedSheet = new CSSStyleSheet();
+        cachedSheet.replaceSync(SHEET_CSS);
+      }
+      root.adoptedStyleSheets = [cachedSheet];
+      return '';
+    }
+    return `<style>${SHEET_CSS}</style>`;
+  }
 
   class TechiesSuiteElement extends BaseElement {
     static get observedAttributes() {
-      return ['app', 'placement', 'surface'];
+      return ['app', 'placement', 'surface', 'enable-helper', 'helper-url'];
     }
 
     constructor() {
       super();
       this._videos = [];
       this._activeId = '';
+      this._helperConnected = false;
+      this._pollSeq = 0;
+      this._pollAbort = null;
       this._mounted = false;
       this._onDocPointerDown = (e) => {
         if (!this._open) return;
@@ -428,6 +911,9 @@ export const TECHIES_SUITE = (() => {
         document.addEventListener('keydown', this._onDocKeyDown);
         window.addEventListener('techies:themechange', this._onThemeChange);
       }
+      if (this.hasAttribute('enable-helper')) {
+        this._connectHelper();
+      }
     }
 
     disconnectedCallback() {
@@ -437,6 +923,7 @@ export const TECHIES_SUITE = (() => {
         document.removeEventListener('keydown', this._onDocKeyDown);
         window.removeEventListener('techies:themechange', this._onThemeChange);
       }
+      this._stopHelper();
     }
 
     attributeChangedCallback(name) {
@@ -449,6 +936,14 @@ export const TECHIES_SUITE = (() => {
       if (name === 'app') {
         this._renderApps();
         return;
+      }
+      if (name === 'enable-helper' || name === 'helper-url') {
+        this._stopHelper();
+        if (this.isConnected && this.hasAttribute('enable-helper')) {
+          this._connectHelper();
+        } else {
+          this._setHelperState(false);
+        }
       }
     }
 
@@ -493,15 +988,112 @@ export const TECHIES_SUITE = (() => {
       else this.open();
     }
 
+    _helperBaseUrl() {
+      return (this.getAttribute('helper-url') || DEFAULT_SUITE_HELPER_URL).replace(/\/+$/, '');
+    }
+
+    _setHelperState(connected) {
+      this._helperConnected = Boolean(connected);
+      if (this._helperDot) {
+        this._helperDot.hidden = !this._helperConnected;
+      }
+      if (this._trigger) {
+        this._trigger.title = this._helperConnected ? 'Studio helper connected' : 'Techies apps';
+      }
+    }
+
+    async _connectHelper() {
+      if (typeof fetch !== 'function') return;
+      const base = this._helperBaseUrl();
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 450);
+      try {
+        const res = await fetch(`${base}/api/health`, { signal: ac.signal });
+        if (!res.ok) return;
+        const health = await res.json();
+        if (!health?.ok) return;
+        this._setHelperState(true);
+        await this._refreshHelperLibrary();
+        this._pollHelper();
+      } catch {
+        this._setHelperState(false);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async _refreshHelperLibrary() {
+      const base = this._helperBaseUrl();
+      try {
+        const [listRes, activeRes] = await Promise.all([
+          fetch(`${base}/api/videos`),
+          fetch(`${base}/api/active`),
+        ]);
+        if (listRes.ok) {
+          const data = await listRes.json();
+          const videos = Array.isArray(data?.videos) ? data.videos : [];
+          const active = activeRes.ok ? await activeRes.json() : null;
+          this.setVideos(videos, active?.id || data?.activeId || '');
+          this.dispatchEvent(new CustomEvent('techies:helperready', {
+            bubbles: true,
+            composed: true,
+            detail: { videos, activeId: this._activeId },
+          }));
+        }
+      } catch {
+        // Silent fallback when helper drops.
+      }
+    }
+
+    async _pollHelper() {
+      const base = this._helperBaseUrl();
+      while (this.isConnected && this.hasAttribute('enable-helper') && this._helperConnected) {
+        this._pollAbort = new AbortController();
+        try {
+          const res = await fetch(`${base}/api/events/poll`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ since: this._pollSeq, timeoutMs: 25000 }),
+            signal: this._pollAbort.signal,
+          });
+          if (!res.ok) break;
+          const data = await res.json();
+          if (typeof data?.seq === 'number') this._pollSeq = data.seq;
+          const events = Array.isArray(data?.events) ? data.events : [];
+          if (events.some((ev) => ev.type === 'active-changed' || ev.type === 'file-changed')) {
+            await this._refreshHelperLibrary();
+          }
+          for (const ev of events) {
+            this.dispatchEvent(new CustomEvent('techies:helperevent', {
+              bubbles: true,
+              composed: true,
+              detail: ev,
+            }));
+          }
+        } catch {
+          if (this._pollAbort?.signal?.aborted) return;
+          this._setHelperState(false);
+          return;
+        }
+      }
+    }
+
+    _stopHelper() {
+      this._pollAbort?.abort();
+      this._pollAbort = null;
+    }
+
     _render() {
       if (!this.shadowRoot || this._rendered) return;
       this._rendered = true;
       const root = this.shadowRoot;
+      const styleFallback = attachSuiteStyles(root);
       root.innerHTML = `
-        <style>${SHEET_CSS}</style>
+        ${styleFallback}
         <div class="wrap">
           <button class="trigger" type="button" aria-label="Techies apps" aria-haspopup="dialog" aria-expanded="false" title="Techies apps">
             <svg viewBox="0 0 24 24" aria-hidden="true">${ICONS.grid}</svg>
+            <span class="helper-dot" hidden></span>
           </button>
           <div class="pop" role="dialog" aria-label="Techies suite" hidden>
             <div class="video-row" hidden>
@@ -528,6 +1120,7 @@ export const TECHIES_SUITE = (() => {
         </div>
       `;
       this._trigger = root.querySelector('.trigger');
+      this._helperDot = root.querySelector('.helper-dot');
       this._pop = root.querySelector('.pop');
       this._videoRow = root.querySelector('.video-row');
       this._videoSelect = root.querySelector('.video-select');
@@ -542,6 +1135,17 @@ export const TECHIES_SUITE = (() => {
         const video = this._videos.find((v) => v.id === id) || null;
         this._activeId = id;
         this._renderApps();
+        if (this._helperConnected && this.hasAttribute('enable-helper') && id) {
+          try {
+            await fetch(`${this._helperBaseUrl()}/api/active`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id }),
+            });
+          } catch {
+            // Helper offline fallback.
+          }
+        }
         this.dispatchEvent(new CustomEvent('techies:videoselect', {
           bubbles: true,
           composed: true,
@@ -649,10 +1253,13 @@ export const TECHIES_SUITE = (() => {
   return {
     THEME_MODES,
     SUITE_APPS,
+    DEFAULT_HELPER_URL,
     getTheme,
     setTheme,
     applyTheme,
     initTheme,
+    openBrowserVideoFolder,
+    createHelperClient,
     registerSuiteElement,
   };
 })();
@@ -660,5 +1267,7 @@ export const TECHIES_SUITE = (() => {
 export function suiteGetTheme(opts) { return TECHIES_SUITE.getTheme(opts); }
 export function suiteSetTheme(mode, opts) { return TECHIES_SUITE.setTheme(mode, opts); }
 export function suiteInitTheme(opts) { return TECHIES_SUITE.initTheme(opts); }
+export function suiteOpenBrowserVideoFolder(handle) { return TECHIES_SUITE.openBrowserVideoFolder(handle); }
+export function suiteCreateHelperClient(opts) { return TECHIES_SUITE.createHelperClient(opts); }
 export function suiteRegisterElement() { TECHIES_SUITE.registerSuiteElement(); return true; }
 export const SUITE_ELEMENT_READY = suiteRegisterElement();

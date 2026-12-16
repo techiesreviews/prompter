@@ -16,8 +16,17 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.doesNotMatch(html, /<link[^>]+rel="stylesheet"/i);
   assert.doesNotMatch(html, /@import|XMLHttpRequest|import\(|sendBeacon|EventSource/);
   // Its only calls go to its own site, for the live connection to your agent: a token and the relay,
-  // and, once the CamFrame link is on, to CamFrame on this computer (127.0.0.1 only).
-  assert.deepEqual(html.match(/fetch\([^,)]*/g), ["fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`"]);
+  // Studio Helper and CamFrame on this computer (127.0.0.1 only).
+  assert.deepEqual(html.match(/fetch\([^,)]*/g), [
+    "fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`",
+    "fetch(`${base}/api/health`", "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`",
+    "fetch(`${base}/api/events/poll`", "fetch(`${this._helperBaseUrl(",
+  ]);
+  assert.deepEqual(html.match(/fetchImpl\([^,)]*/g), ["fetchImpl(`${root}${path}`"]);
+  for (const key of ["DEFAULT_HELPER_URL", "DEFAULT_SUITE_HELPER_URL"]) {
+    assert.ok(html.includes(`const ${key} = 'http://127.0.0.1:47830';`));
+  }
+  assert.match(html, /<techies-suite app="prompter" placement="dock" surface="dark" enable-helper>/);
   assert.ok(html.includes('const TOKEN_PATH = "/api/agent-token";'), "the token comes from this site");
   assert.ok(html.includes('const CAMFRAME_ORIGIN = "http://127.0.0.1:47833";'), "CamFrame is reached on this computer only");
   // The Worker asks GitHub for CamFrame's newest file (TOOLS-555) through a passed-in fetch, which the fetch(
@@ -51,14 +60,14 @@ test("the CSP pins the hash of the inline script", () => {
   assert.match(headers, /frame-src https:\/\/www\.youtube\.com;/);
   assert.doesNotMatch(headers, /nocookie/);
   assert.match(headers, /font-src 'self';/);
-  assert.match(headers, /connect-src 'self' wss:\/\/prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/, "calls only to this site, CamFrame on this computer and OBS's WebSocket wherever it is");
+  assert.match(headers, /connect-src 'self' wss:\/\/prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 http:\/\/127\.0\.0\.1:47830 ws:\/\/\*:\*;/, "calls only to this site, Studio Helper and CamFrame on this computer and OBS's WebSocket wherever it is");
 });
 
 test("connect-src names each address in full; the one wildcard is OBS's WebSocket, at any address (TOOLS-541, docs/adr)", () => {
   const sources = headers.match(/connect-src ([^;]*);/)[1].split(" ");
-  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "ws://*:*"]);
+  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "http://127.0.0.1:47830", "ws://*:*"]);
   // The exact list above pins today's sources; this loop guards whatever is added to it later. Only
-  // WebSockets may go anywhere (OBS on another computer or port); fetches stay with this site and CamFrame.
+  // WebSockets may go anywhere (OBS on another computer or port); fetches stay with this site, Studio Helper and CamFrame.
   for (const source of sources) {
     assert.ok(!source.includes("*") || source === "ws://*:*", `no other wildcard in ${source}`);
     assert.ok(!/^[a-z]+:$/.test(source), `no bare scheme in ${source}`);
@@ -69,7 +78,7 @@ test("the live build lets search engines in; a preview build allows its own rela
   assert.equal(readFileSync(join(dist, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\nDisallow: /mcp\n");
   assert.doesNotMatch(headers, /X-Robots-Tag/);
   const preview = build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST });
-  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview-prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 ws:\/\/\*:\*;/);
+  assert.match(preview.headers, /connect-src 'self' wss:\/\/preview-prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 http:\/\/127\.0\.0\.1:47830 ws:\/\/\*:\*;/);
   assert.match(preview.headers, /^\/\*\n(  .*\n)*  X-Robots-Tag: noindex\n/, "on every page");
   assert.equal(readFileSync(join(preview.dir, "robots.txt"), "utf8"), "User-agent: *\nAllow: /\n", "a crawler must reach the page to see its noindex");
   assert.equal(build(resolve(import.meta.dirname, "../.scratch/test-dist-live"), { host: LIVE_HOST }).headers, headers);
