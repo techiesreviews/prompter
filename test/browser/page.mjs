@@ -411,6 +411,8 @@ export async function run({ browser, base, mode, dist, out }) {
   const watch = (page, label) => {
     page.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
     page.on("console", (m) => {
+      // A missing Studio Helper is normal. Keep CSP, CORS and all other failures visible.
+      if (m.location()?.url === "http://127.0.0.1:47830/api/health" && /ERR_CONNECTION_REFUSED/.test(m.text())) return;
       // A static server has no Worker: Wait for MCP's token request gets a 404 there (No connection, try again).
       if (mode === "static" && m.location()?.url?.includes("/api/")) return;
       if (m.type() === "error") errors.push(`${label} console: ${m.text()}`);
@@ -538,9 +540,10 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await page.locator(".line-handle").isVisible(), false, "no reading line handle on the start screen");
   assert.equal(await page.locator(".read-veil").isVisible(), false, "no fading veil on the start screen");
   assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), NIGHT);
+  const folderChoice = await page.evaluate(() => typeof window.showDirectoryPicker === "function" ? ["Open video folder…"] : []);
   const card = page.locator(".empty .card");
   assert.equal(await card.locator("h1").textContent(), "Your teleprompter");
-  assert.deepEqual(await card.locator(".choices .btn:not([hidden])").allTextContents(), ["Open a script file", "Paste a script", "Wait for MCP", "Try the demo"]);
+  assert.deepEqual(await card.locator(".choices .btn:not([hidden])").allTextContents(), ["Open a script file", ...folderChoice, "Paste a script", "Wait for MCP", "Try the demo"]);
   assert.equal(await card.locator(".btn.primary").textContent(), "Open a script file", "one orange primary action");
   assert.match(await card.textContent(), /drop a \.md or \.txt file anywhere[\s\S]*Your script stays on this device/);
   const cardBox = await card.boundingBox();
@@ -568,7 +571,7 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(await card.locator(".continue-saved").textContent(), "Saved 2 Nov 2026", "an opened file shows the day it was last saved on Continue");
   assert.equal(await card.locator(".continue-saved").getAttribute("datetime"), "2026-11-02");
   await card.getByRole("button", { name: /^Continue: MY TALK\s+Saved 2 Nov 2026$/ }).waitFor(); // the title and the date are read as two words
-  assert.deepEqual(await card.locator(".choices .btn:not([hidden])").evaluateAll((els) => els.map((el) => (el.querySelector(".continue-title") || el).textContent)), ["Continue: MY TALK", "Open a script file", "Paste a script", "Wait for MCP", "Try the demo"]);
+  assert.deepEqual(await card.locator(".choices .btn:not([hidden])").evaluateAll((els) => els.map((el) => (el.querySelector(".continue-title") || el).textContent)), ["Continue: MY TALK", "Open a script file", ...folderChoice, "Paste a script", "Wait for MCP", "Try the demo"]);
   await shot(page, "start-continue-desktop");
   await page.reload();
   await showsStart(page);
@@ -645,7 +648,7 @@ export async function run({ browser, base, mode, dist, out }) {
   // The Open popover: above its button; Escape closes it and focus returns.
   await (await dock(page, ".open-btn")).click();
   await popAbove(page, "#open-menu", ".open-btn", "desktop Open");
-  assert.deepEqual(await page.locator("#open-menu .item:not([hidden])").allTextContents(), ["Open a script file", "Paste a script", "Copy link", "Wait for MCP", "Back to the start"], "Camera layouts stays hidden without a CamFrame that can save layouts");
+  assert.deepEqual(await page.locator("#open-menu .item:not([hidden])").allTextContents(), ["Open a script file", ...folderChoice, "Paste a script", "Copy link", "Wait for MCP", "Back to the start"], "Camera layouts stays hidden without a CamFrame that can save layouts");
   await page.locator('#open-menu [data-action="open-file"]').focus();
   await shot(page, "open-popover-desktop");
   await page.keyboard.press("Escape");
@@ -4412,6 +4415,17 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(tops.length, 8, "eight buttons: Open, previous, play, next, clock, Look, Main screen, Follow my voice");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
+  const suite = m.locator('.dock > techies-suite:first-child[app="prompter"][placement="dock"][surface="dark"]');
+  assert.equal(await suite.getAttribute("enable-helper"), "", "Studio Helper enabled in the dock");
+  await suite.locator(".trigger").click();
+  const apps = await suite.locator(".pop").boundingBox();
+  assert.ok(apps.x >= 0 && apps.x + apps.width <= 390 && apps.y >= 0, "Techies apps fits the phone");
+  await suite.locator('.theme-btn[data-theme="light"]').click();
+  assert.match(await m.evaluate(() => document.cookie), /(?:^|; )techies_theme=light(?:;|$)/);
+  assert.equal(await m.locator("html").getAttribute("data-theme"), "dark");
+  await m.keyboard.press("Escape");
+  await suite.locator(".pop").waitFor({ state: "hidden" });
+  ok("Techies apps fits the phone and saves Light while Prompter stays dark");
   await shot(m, "demo-mobile");
   await tryDemoQuote(m, "mobile");
   // Just above a phone's width, all nine buttons (CamFrame too) still fit one row of 44px targets.

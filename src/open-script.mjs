@@ -41,12 +41,13 @@ import { ownWordsState } from "./own-words.mjs";
  *   before it goes on) and `spotLit` (the words now spotlit on the main screen, their page and the turn
  *   they went on in, { url, words, turn }; null when none).
  */
-export function scriptState({ text = "", saved = null, sections = [], name = "" } = {}) {
+export function scriptState({ text = "", saved = null, sections = [], name = "", studioId = "" } = {}) {
   return {
     text,
     saved,
     sections,
     name,
+    studioId,
     active: -1,
     anchor: null,
     anchorKey: "",
@@ -117,4 +118,42 @@ export function openScripts({ clock = globalThis } = {}) {
     settle,
     unsettle: () => { cancel(now.settleTimer); },
   };
+}
+
+// Both sources return null for a missing role. Never substitute script.md for an empty prompter.
+export function videoScript(read) {
+  return read("prompter").then((text) => text ?? read("script"));
+}
+
+export function linkStudio(suite, client, scripts, busy, open) {
+  let active = "";
+  async function load(id) {
+    active = id;
+    if (!id || busy()) return;
+    const newest = scripts.ask();
+    try {
+      const text = await videoScript(async (role) => (await client.readRole(id, role))?.text);
+      if (!text || id !== active || !newest() || busy()) return;
+      if (scripts.now.studioId === id && scripts.now.text === text) return;
+      await open(text, id);
+    } catch {
+      // The local helper may have gone away. Keep the current script.
+    }
+  }
+
+  // The switcher repeats ready before every batch of changes. Only the first is a startup request.
+  suite.addEventListener("techies:helperready", ({ detail }) => {
+    if (!scripts.now.text && !active) load(detail.activeId);
+  }, { once: true });
+  suite.addEventListener("techies:videoselect", ({ detail }) => load(detail.id));
+  suite.addEventListener("techies:helperevent", ({ detail: event }) => {
+    if (scripts.now.text && !scripts.now.studioId) return;
+    if (event.type === "active-changed") {
+      if (event.videoId !== active) load(event.videoId);
+    } else if (event.type === "file-changed" && active && event.videoId === active &&
+        (!scripts.now.text || scripts.now.studioId === active) &&
+        (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
+      load(active);
+    }
+  });
 }

@@ -22,7 +22,7 @@ export const FONTS = ["inter-latin.woff2", "roboto-mono-latin.woff2", "OFL.txt"]
  * Shared modules inlined into the page, in this order, without `export`. A module may import names from
  * one inlined before it (`import { … } from "./wire.mjs";`): they share the page's scope, so that line is dropped.
  */
-export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/own-words.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/camframe-download.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/snap.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/spot.mjs", "src/helper.mjs", "src/ui/range-field.mjs"];
+export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/own-words.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/camframe-download.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/snap.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/spot.mjs", "src/helper.mjs", "src/ui/range-field.mjs", "src/prompter-suite.mjs"];
 
 /** The browser helper's files (helper/), zipped into one folder for the download at /helper/prompter-helper.zip. */
 export const HELPER_FILES = ["manifest.json", "background.js", "screen.js", "content.js", "spot.js", "waiting.html", "waiting.js"];
@@ -138,10 +138,10 @@ export function build(dir = join(root, "dist"), { host = LIVE_HOST, version = ""
     "img-src data:",
     "font-src 'self'",
     // Only the page's own calls: a token for Wait for MCP and the relay's WebSocket (wss: spelled out for
-    // browsers whose 'self' does not cover it), plus CamFrame on this computer once the user turns on its link,
+    // browsers whose 'self' does not cover it), plus Studio Helper and optional CamFrame on this computer,
     // and room for OBS's WebSocket at any address and port (ws:// also covers wss://) for the record light's OBS
     // link, src/obs.mjs, once the person turns it on: OBS may run on another computer or port (TOOLS-541, docs/adr).
-    `connect-src 'self' wss://${host} http://127.0.0.1:47833 ws://*:*`,
+    `connect-src 'self' wss://${host} http://127.0.0.1:47833 http://127.0.0.1:47830 ws://*:*`,
     "frame-src https://www.youtube.com",
     "base-uri 'none'",
     "form-action 'none'",

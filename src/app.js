@@ -202,7 +202,7 @@ const plainAddress = () => location.pathname + location.search;
  * `remember` keeps it as this browser's last script, with the day it was saved (`saved`, YYYY-MM-DD: from the
  * link, the file or the agent; null when not known) for the start screen. Returns false if empty.
  */
-async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "" } = {}) {
+async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "", studioId = "" } = {}) {
   const parsed = parse(text);
   if (!parsed.length) return false;
   if (voiceOn) stopVoice();
@@ -219,7 +219,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
   dropSpot();
-  const script = scripts.open({ text, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
+  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
   showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -3678,19 +3678,8 @@ function retake(results, place) {
   const last = follow.last || follow;
   const current = main.querySelector(`[data-k="${last.line}"]`);
   if (!current) return;
-  const entries = script.sections[script.voiceSections[last.line]].items;
-  const at = entries.findIndex((it) => spokenKind(it) && it.line === Number(current.dataset.source));
-  let first = at;
-  // Silent cues split rendered paragraphs, but do not split the spoken sentence.
-  if (spokenKind(entries[at]) === "para") {
-    while (first > 0) {
-      const previous = entries[first - 1];
-      if (previous.type === "gap" || previous.type === "bullet" || previous.type === "ql" || previous.heading || previous.own) break;
-      first--;
-    }
-  }
-  const sources = new Set(entries.slice(first, at + 1).filter((it) => spokenKind(it)).map((it) => it.line));
-  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.has(Number(el.dataset.source)));
+  const sources = retakeLines(script.sections[script.voiceSections[last.line]].items, Number(current.dataset.source));
+  const lines = [...main.querySelectorAll("[data-k]")].filter((el) => sources.includes(Number(el.dataset.source)));
   const start = retakeSentence(lines.map((el) => el.textContent), lines.indexOf(current), last.word + 1);
   const el = lines[start.line];
   const line = Number(el.dataset.k);
@@ -4227,6 +4216,7 @@ document.addEventListener("click", (e) => {
   if (!action) return;
   if (button.closest(".pop") && !KEEP_OPEN.has(action)) hidePopovers(); // these confirm in place
   if (action === "open-file") fileInput.click();
+  else if (action === "open-folder") openVideoFolder();
   else if (action === "paste") openPaste();
   else if (action === "try-quote") {
     if (e.detail) button.blur(); // after Done, Space resumes scrolling unless the button was reached by keyboard
@@ -4332,3 +4322,28 @@ obsAddressBox.value = store.get(STORED.obsAddress) || "";
 watchObsAccess();
 setObsOn(prefs.read("obs"));
 route();
+
+if (typeof window.showDirectoryPicker === "function") {
+  for (const button of document.querySelectorAll('[data-action="open-folder"]')) button.hidden = false;
+}
+
+async function openVideoFolder() {
+  const newest = scripts.ask();
+  try {
+    const folder = await suiteOpenBrowserVideoFolder(await window.showDirectoryPicker());
+    const text = await videoScript(folder.readRole);
+    if (!newest()) return;
+    if (text == null) return showAlert("No prompter.md or script.md found in this video folder.");
+    if (new Blob([text]).size > MAX_DECODED_BYTES) return showAlert("That file is too large for a script.");
+    if (await openScript(text, { name: folder.name, label: "Opened video folder" })) showAlert("");
+    else showAlert("No sections found in the video folder’s script.");
+  } catch (error) {
+    if (newest() && error.name !== "AbortError") showAlert("Could not read this video folder.");
+  }
+}
+
+linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
+  () => autoOn || voiceOn || obs.recording || obs.starting || (isEmpty() && Boolean(location.hash)),
+  (text, studioId) => {
+    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId });
+  });
