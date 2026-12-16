@@ -4412,6 +4412,17 @@ export async function run({ browser, base, mode, dist, out }) {
   assert.equal(tops.length, 8, "eight buttons: Open, previous, play, next, clock, Look, Main screen, Follow my voice");
   assert.equal(new Set(tops).size, 1, `control bar is one row: ${tops}`);
   assert.ok(await m.locator(".dock > button:not([hidden])").evaluateAll((els) => els.filter((el) => el.getClientRects().length).every((el) => el.getBoundingClientRect().height >= 44 && el.getBoundingClientRect().width >= 44)), "44px touch targets");
+  const suite = m.locator('.dock > techies-suite:first-child[app="prompter"][placement="dock"][surface="dark"]');
+  assert.equal(await suite.getAttribute("enable-helper"), null);
+  await suite.locator(".trigger").click();
+  const apps = await suite.locator(".pop").boundingBox();
+  assert.ok(apps.x >= 0 && apps.x + apps.width <= 390 && apps.y >= 0, "Techies apps fits the phone");
+  await suite.locator('.theme-btn[data-theme="light"]').click();
+  assert.match(await m.evaluate(() => document.cookie), /(?:^|; )techies_theme=light(?:;|$)/);
+  assert.equal(await m.locator("html").getAttribute("data-theme"), "dark");
+  await m.keyboard.press("Escape");
+  await suite.locator(".pop").waitFor({ state: "hidden" });
+  ok("Techies apps fits the phone and saves Light while Prompter stays dark");
   await shot(m, "demo-mobile");
   await tryDemoQuote(m, "mobile");
   // Just above a phone's width, all nine buttons (CamFrame too) still fit one row of 44px targets.

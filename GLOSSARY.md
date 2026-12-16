@@ -104,6 +104,9 @@ _Avoid_: play mode
 How scrolling by hand settles: each small scroll glides one line onto the reading line, a flick moves several lines and lands on one, and a touch settles on the nearest line.
 _Avoid_: snap mode, step scroll
 
+**Techies apps**:
+The first button in the control bar. Open another Techies app or choose a shared theme. Prompter stays dark.
+
 **Show clock**:
 The timer in the control bar.
 _Avoid_: stopwatch

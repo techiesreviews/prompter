@@ -982,6 +982,18 @@
     .clock { font-size: 15px; padding-inline: 5px; }
     .card { padding: 22px 18px 18px; }
   }
+  /* Keep every control reachable when the switcher no longer fits beside Open. */
+  @media (max-width: 425px) {
+    .dock { position: relative; }
+    .dock > techies-suite {
+      position: absolute; inset-inline-start: 0; inset-block-end: calc(100% + 6px);
+      padding: 5px; background: var(--panel); border-radius: 12px;
+    }
+  }
+  @media (max-width: 374px) {
+    .dock { inline-size: 100%; }
+    .dock-btn:not(.clock) { min-inline-size: 0; padding-inline: 0; flex: 1 1 44px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .section :is(p, .title) { transition: none; }
   }
@@ -1061,6 +1073,7 @@
   </p>
   <span class="status sr-only" role="status"></span>
   <nav class="dock" aria-label="Prompter controls">
+    <techies-suite app="prompter" placement="dock" surface="dark"></techies-suite>
     <button class="dock-btn open-btn" type="button" popovertarget="open-menu" aria-label="Open" data-tip="Open a script">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
     </button>
