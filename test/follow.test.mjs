@@ -730,6 +730,30 @@ test("retakes keep common abbreviations inside their sentence", () => {
   }
 });
 
+test("a retake starts after a sentence that ends in an abbreviation (TOOLS-616)", () => {
+  for (const [first, second] of [
+    ["He moved to the U.S.", "Today we test the camera."],
+    ["We start at 9 a.m.", "Then we record."],
+    ["Bring lights, stands, etc.", "Cameras come later."],
+    ["I met John Smith Jr.", "He makes lenses."],
+    ["We live on Main St.", "It is quiet here."],
+    ["She said “I left the U.S.”", "“We all did.”"],
+  ]) {
+    const start = { line: 0, word: speechWords(first).length }, text = `${first} ${second}`;
+    assert.deepEqual(retakeSentence([text], 0, speechWords(text).length), start, text);
+    assert.deepEqual(retakeSentence([first, second], 1, 2), { line: 1, word: 0 }, `${text} (two lines)`);
+    assert.deepEqual(retakeSentence([text], 0, start.word), { line: 0, word: 0 }, `${text} (only the first is spoken)`);
+  }
+});
+
+test("an abbreviation inside a sentence does not split a retake, also before a capital (TOOLS-616)", () => {
+  for (const text of ["The U.S. Army tested it.", "Meet me at 9 a.m. Monday at the studio.", "Sammy Davis Jr. Show reruns start now.",
+    "We walked down St. James Street.", "It is Canon vs. The Others tonight.", "Use a light, e.g. The Panel, for this.", "Lights, stands, etc. are in the bag.",
+    "I watched Dr. No again.", "P.S. We also have a podcast."]) {
+    assert.deepEqual(retakeSentence([text], 0, speechWords(text).length), { line: 0, word: 0 }, text);
+  }
+});
+
 
 test("the matched interim place survives a recognition restart without confirming its words", () => {
   const lines = [speechWords("Alpha rivers cross the valley."), speechWords("Blue mountains meet the morning sky.")];
