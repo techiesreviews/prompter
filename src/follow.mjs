@@ -430,6 +430,21 @@ export function retakeLines(items, line) {
   return items.slice(first, at + 1).filter(spokenKind).map((it) => it.line);
 }
 
+/** Words that usually open a new sentence, so a name like "U.S. Army" isn't split. */
+const SENTENCE_OPENER = /^(?:the|a|an|today|tomorrow|yesterday|i|we|you|he|she|it|they|my|our|your|his|her|their|its|this|that|these|those|there|here|so|but|and|or|now|then|when|while|if|in|on|at|for|with|after|before|because|what|why|how|who|where|let|let['’]s|first|next|finally|also|as|no|yes)(?![\p{L}\p{N}])/iu;
+
+/**
+ * Whether the text before a word ends in an abbreviation whose dot doesn't end the
+ * sentence. "Dr." and "e.g." never do. "etc." does before a capital. "U.S.", "a.m.",
+ * "Jr." and "St." only do before a capitalised word that usually opens a sentence.
+ */
+function abbreviationHolds(before, after) {
+  const found = /(?:\b(mr|mrs|ms|dr|prof|vs|e\.g|i\.e|p\.s)\.|\b(etc)\.|\b(?:sr|jr|st)\.|(?:\b[a-z]\.){2,})[“‘”’"'»›」』)）\]]*\s*$/iu.exec(before);
+  if (!found) return false;
+  if (found[1] || !/^\p{Lu}/u.test(after)) return true;
+  return !found[2] && !SENTENCE_OPENER.test(after);
+}
+
 /**
  * The first word of the sentence containing the last spoken word. A sentence may run
  * across several lines in one paragraph, or begin halfway through a line. Test only
@@ -447,7 +462,7 @@ export function retakeSentence(texts, line, heard) {
       if (k === line && word >= heard) break;
       if (!span) continue;
       const before = previousText + text.slice(0, span[0]);
-      const abbreviation = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)\.|(?:\b[a-z]\.){2,})[“‘”’"'»›」』)）\]]*\s*$/iu.test(before);
+      const abbreviation = abbreviationHolds(before, text.slice(span[0]));
       if (!abbreviation && /[.!?…][“‘”’"'»›」』)）\]]*\s|[。！？؟।]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
       between = "";
       end = span[1];
