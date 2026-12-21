@@ -866,6 +866,17 @@ export function formatSavedDate(value) {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
+/**
+ * A file's last-saved time (`ms`, as a file's lastModified gives it) as the day on this device (YYYY-MM-DD).
+ * Null when the browser gives none, or only "now" (some pickers and cloud files do when they do not know),
+ * because the date is never guessed.
+ */
+export function localDay(ms, now = Date.now()) {
+  const d = new Date(ms);
+  if (!ms || Number.isNaN(d.getTime()) || Math.abs(now - ms) < 5000) return null;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 /** The longest script name a link carries (the name of the file it came from). */
 export const NAME_MAX = 80;
 /** A script's name as a link carries it: trimmed, at most NAME_MAX code points, never half of one, so a link never breaks ("" when none). */
