@@ -2,6 +2,7 @@
 // opens (or the start screen shows), so nothing from the script before is still there: its sections, the
 // section and link at the reading line, the link waiting to go on the main screen, the voice's place and
 // the links it opened, the camera cues, the Text only switches. The page reads and writes that object; it keeps no loose copy.
+// One exception: Studio saving the open script again hands over what is on the main screen (openScript in app.js).
 // scripts/build.mjs inlines this file into the page after src/own-words.mjs and drops the import lines
 // below, so keep it free of any other import and use only `export function`/`export const` forms.
 import { voiceStart } from "./follow.mjs";
@@ -41,7 +42,7 @@ import { ownWordsState } from "./own-words.mjs";
  *   before it goes on) and `spotLit` (the words now spotlit on the main screen, their page and the turn
  *   they went on in, { url, words, turn }; null when none).
  */
-export function scriptState({ text = "", saved = null, sections = [], name = "", studioId = "" } = {}) {
+export function scriptState({ text = "", saved = null, sections = [], name = "", studioId = "", shownUrl = "", ownShown = new Set(), ownUrl = "" } = {}) {
   return {
     text,
     saved,
@@ -53,9 +54,9 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
     anchorKey: "",
     settleTimer: 0,
     anchorDue: null,
-    shownUrl: "",
-    ownShown: new Set(),
-    ownUrl: "",
+    shownUrl,
+    ownShown,
+    ownUrl,
     voiceLines: [],
     voiceSections: [],
     voice: voiceStart(-1),

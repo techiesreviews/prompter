@@ -11,15 +11,22 @@ const WORDS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", 
 const lines = (video) => WORDS.map((word) => `${word} reads one calm line of ${video}.`);
 const scriptOf = (list) => `### **INTRO · 00:00**\n\n${list.join("\n\n")}\n`;
 
+/** Voice following without a microphone: it listens and hears nothing. */
+const SILENT_VOICE = () => {
+  localStorage.setItem("prompter-voice-ok", "yes");
+  window.SpeechRecognition = class { start() {} stop() { this.onend?.(); } abort() {} };
+  delete window.webkitSpeechRecognition;
+};
+
 export async function run({ browser, base, out }) {
   const checks = [];
   const screenshots = [];
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
 
   /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
-  const start = async () => {
+  const start = async ({ a = scriptOf(lines("video one")), voice = false } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
-    const files = { a: scriptOf(lines("video one")), b: scriptOf(lines("video two")) };
+    const files = { a, b: scriptOf(lines("video two")) };
     const studio = { active: "a", seq: 0, waiting: null, queue: [] };
     const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
     const flush = () => {
@@ -38,6 +45,7 @@ export async function run({ browser, base, out }) {
       const [, id, role] = pathname.match(/^\/api\/videos\/([^/]+)\/role\/([^/]+)$/) || [];
       return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
     });
+    if (voice) await context.addInitScript(SILENT_VOICE);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
     await page.goto(base);
@@ -55,7 +63,7 @@ export async function run({ browser, base, out }) {
   /** Puts the line on the reading line, as a reader who scrolled there. */
   const readAt = async (page, words) => {
     await page.evaluate((w) => {
-      const el = [...document.querySelectorAll(".script [data-k]")].find((l) => l.textContent.includes(w));
+      const el = [...document.querySelectorAll(".script [data-k], .script .own")].find((l) => l.textContent.includes(w));
       window.scrollBy(0, el.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
     }, words);
     await settled(page);
@@ -153,6 +161,30 @@ export async function run({ browser, base, out }) {
     save("a", scriptOf(["Saved after the reload.", ...lines("video one")]));
     await shows(page, "Saved after the reload");
     ok("after a reload, Studio's later saves still come through");
+    await context.close();
+  }
+
+  { // A [Your words: …] question that waits, with the voice turned off again so that a save comes through.
+    const [first, second, ...rest] = lines("video one");
+    const own = "[Your words: why I switched]";
+    const { page, save, context } = await start({ a: scriptOf([first, second, own, ...rest]), voice: true });
+    await shows(page, "Alpha reads");
+    await page.evaluate(() => document.fonts.ready);
+    await readAt(page, "why I switched");
+    const asked = page.locator("[data-own-words] .own[aria-current]");
+    await page.locator("#voice-btn").click();
+    await asked.waitFor({ timeout: 5000 });
+    await page.locator('#voice-btn[data-state="on"]').evaluate((el) => el.click());
+    await page.locator('#voice-btn:not([data-state="on"])').waitFor({ state: "attached" });
+    save("a", scriptOf(["A new line above.", first, second, own, ...rest]));
+    await shows(page, "A new line above");
+    assert.match(await asked.textContent(), /why I switched/);
+    ok("a question that waits stays up when Studio saves the script");
+    save("a", scriptOf(["The question is gone.", first, second, ...rest]));
+    await shows(page, "The question is gone");
+    assert.equal(await page.locator(".own[aria-current]").count(), 0);
+    assert.equal(await page.locator("html[data-own-words]").count(), 0);
+    ok("a question Studio took out of the script goes away");
     await context.close();
   }
 

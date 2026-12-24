@@ -213,4 +213,11 @@ test("a corrected script keeps each line's place", () => {
   assert.deepEqual(at("abcde", "xaYbde"), [1, 3, 4, 4, 5], "changes in several spots");
   assert.deepEqual(at("abc", "xy"), [0, 1, 1], "nothing left");
   assert.deepEqual(at("ab", ""), [-1, -1]);
+  const repeated = at("aaaa", "aaaaa");
+  assert.ok(repeated.every((k, i) => k >= 0 && (i === 0 || k > repeated[i - 1])), "repeated lines stay in order");
+  // Too long to compare every pair: still a place for each line, in order, and the same ends.
+  const long = (word) => ["first", ...Array.from({ length: 3000 }, (_, i) => `${word} ${i}`), "last"];
+  const far = matchLines(long("old"), long("new"));
+  assert.ok(far.every((k, i) => k >= 0 && (i === 0 || k >= far[i - 1])));
+  assert.deepEqual([far[0], far.at(-1)], [0, 3001]);
 });

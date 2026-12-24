@@ -221,9 +221,9 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
   dropSpot();
-  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
-  // The page on the main screen stays as it is.
-  if (before) Object.assign(script, { shownUrl: before.shownUrl, ownShown: before.ownShown, ownUrl: before.ownUrl });
+  // Saved again, the page on the main screen stays as it is.
+  const onScreen = before && { shownUrl: before.shownUrl, ownShown: before.ownShown, ownUrl: before.ownUrl };
+  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen });
   showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -286,8 +286,8 @@ function openDemo() {
   return openScript(DEMO_SCRIPT, { fromLink: true, remember: false, name: DEMO_NAME });
 }
 
-/** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
-// Studio saved the open script again: the line at the reading line stays there, and the retake marks stay on their lines.
+// Studio saved the open script again: the line at the reading line stays there, a question that waits stays up,
+// and the retake marks stay on their lines.
 function redrawSaved(before) {
   const script = scripts.now;
   const sources = () => [...main.querySelectorAll("[data-k]")].map((el) => Number(el.dataset.source));
@@ -298,11 +298,16 @@ function redrawSaved(before) {
   try {
     keepPlace(() => {
       render();
+      to = matchLines(words(before.voiceLines), words(script.voiceLines));
+      const own = before.ownWords;
+      const next = own.stops[own.up]?.next;
+      Object.assign(script.ownWords, sameStop(own, script.ownWords.stops, to.slice(next).find((k) => k >= 0) ?? script.voiceLines.length));
+      script.ownWords.ended = own.ended;
       drawOwn();
       if (script.shownUrl || script.ownUrl) markShown();
-      to = matchLines(words(before.voiceLines), words(script.voiceLines));
     }, { redraw: true, lineOf: (k) => to[k] });
   } finally { anchorQuiet = false; }
+  if (ownUp()) refitOwn();
   if (script.anchorDue !== null) script.anchorDue = window.scrollY;
 
   const key = videoKey([before.text]);
@@ -312,12 +317,17 @@ function redrawSaved(before) {
   for (const mark of book) {
     if (mark?.script !== key) continue;
     mark.script = videoKey([script.text]);
-    mark.line = newSources[to[oldSources.indexOf(mark.line)]] ?? mark.line;
+    // The mark's `text` and `word` stay: they are what was said in that take, also when the line was reworded.
+    const k = to[oldSources.indexOf(mark.line)];
+    if (newSources[k] === undefined) continue;
+    mark.line = newSources[k];
+    mark.section = script.sections[script.voiceSections[k]].title;
   }
   saveRetakes(book);
   showRetakes();
 }
 
+/** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
 function showStart() {
   stopTake();
   if (voiceOn) stopVoice();

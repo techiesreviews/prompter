@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { speechWords, voiceStart } from "../src/follow.mjs";
-import { goOnWords, ownWordsState, ownWordsStep, stopAhead, voiceGoOn } from "../src/own-words.mjs";
+import { goOnWords, ownWordsState, ownWordsStep, sameStop, stopAhead, voiceGoOn } from "../src/own-words.mjs";
 
 const final = (transcript) => ({ transcript, isFinal: true });
 const interim = (transcript) => ({ transcript, isFinal: false });
@@ -146,4 +146,16 @@ test("a reader who jumped past a section's last reminder is not stopped by it", 
   const heard = [final("back to the settings")];
   const step = ownWordsStep(lines, voiceStart(1), heard, at(0), { section: 1 });
   assert.deepEqual([step.up, step.line], [-1, 2]);
+});
+
+test("a stop that is up is found again in the script saved again", () => {
+  const stop = (next, ...texts) => ({ next, texts: texts.map(([text, section]) => ({ text, section })) });
+  const up = { stops: [stop(2, ["why", 0]), stop(5, ["how", 1])], up: 1, section: 1 };
+  assert.deepEqual(sameStop(up, [stop(3, ["why", 0]), stop(6, ["how", 1])], 6), { up: 1, section: 1 });
+  assert.deepEqual(sameStop(up, [stop(6, ["how", 2])], 6), { up: 0, section: 2 }, "a stop and a section moved");
+  assert.deepEqual(sameStop(up, [stop(1, ["how", 0]), stop(7, ["how", 1])], 6), { up: 1, section: 1 }, "same words twice: the nearest");
+  assert.equal(sameStop(up, [stop(3, ["why", 0])], 6), null, "its reminder is gone");
+  assert.equal(sameStop({ ...up, up: -1 }, up.stops, 5), null, "none up");
+  const joined = { stops: [stop(4, ["first", 0], ["second", 1])], up: 0, section: 1 };
+  assert.equal(sameStop(joined, [stop(4, ["first", 0])], 4), null, "a reminder already passed does not count");
 });
