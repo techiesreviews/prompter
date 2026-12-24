@@ -250,7 +250,7 @@ function during(take) {
   });
   const suite = new EventTarget();
   const send = (type, detail) => suite.dispatchEvent(Object.assign(new Event(type), { detail }));
-  const open = (text, studioId = "") => { opened.push(text); scripts.open({ text, studioId }); };
+  const open = (text, studioId = "") => { opened.push(text); scripts.open({ text, studioId }, { quiet: Boolean(studioId) }); };
   studio = linkStudio(suite, { readRole: async (id) => ({ text: `video ${id}` }) }, scripts, () => page.scrolls || scripts.held(), open);
   open("A", "a");
   hold.look();
@@ -260,6 +260,15 @@ function during(take) {
     scrolls(on) { page.scrolls = on; free(); },
     async file(text) { if (!scripts.held() || await scripts.turn()) open(text); },
     choose: (id) => send("techies:videoselect", { id }),
+    /** A file asked for now and read later: gives the end of its reading. */
+    slowFile(text) {
+      const newest = scripts.ask();
+      return async () => { if (newest() && (!scripts.held() || await scripts.turn())) open(text); };
+    },
+    reconnect(id) {
+      send("techies:helperready", { reconnected: true, activeId: id });
+      send("techies:helperevent", { type: "active-changed", videoId: id });
+    },
     chooseInApp: (id) => send("techies:helperevent", { type: "active-changed", videoId: id }),
     save: (id) => send("techies:helperevent", { type: "file-changed", videoId: id, role: "prompter" }),
     back: () => send("techies:helperready", { reconnected: true }),
@@ -314,6 +323,45 @@ test("of a file and a video chosen in Studio during a take, the last one opens",
   app.set({ recording: false });
   await settled();
   assert.deepEqual(app.opened, ["A", "video b"], "the video chosen in another app came last");
+});
+
+test("a file still read when a video is chosen during a take is cancelled, and one asked for after it wins", async () => {
+  for (const choose of ["choose", "chooseInApp"]) {
+    const t = during({ recording: true });
+    const read = t.slowFile("B");
+    t[choose]("b");
+    read();
+    t.set({ recording: false });
+    await settled();
+    assert.deepEqual(t.opened, ["A", "video b"], choose);
+
+    const after = during({ recording: true });
+    after[choose]("b");
+    const late = after.slowFile("B");
+    after.set({ recording: false });
+    await settled();
+    await late();
+    assert.deepEqual(after.opened, ["A", "B"], `${choose}, then the file, read only after the take`);
+  }
+});
+
+test("what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file", async () => {
+  for (const sent of [(t) => t.save("a"), (t) => t.reconnect("b")]) {
+    const waits = during({ recording: true });
+    waits.file("B");
+    sent(waits);
+    waits.set({ recording: false });
+    await settled();
+    assert.deepEqual(waits.opened, ["A", "B"], "a file that waits");
+
+    const reads = during({ recording: true });
+    const read = reads.slowFile("B");
+    sent(reads);
+    reads.set({ recording: false });
+    await settled();
+    await read();
+    assert.equal(reads.opened.at(-1), "B", "a file still read");
+  }
 });
 
 test("a save in Studio during a take never takes the place of a file that waits", async () => {

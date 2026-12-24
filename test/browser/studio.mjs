@@ -185,11 +185,33 @@ export async function run({ browser, base, out }) {
       await never(page, "video two");
       assert.equal(obs.record.active, false, "still in the gap before OBS records");
       await light("recording");
+      await page.evaluate(() => {
+        window.showDirectoryPicker = async () => { throw new DOMException("closed", "AbortError"); };
+        document.querySelector('#open-menu [data-action="open-folder"]').click();
+      });
       await never(page, "video two");
       await page.keyboard.press("r");
       await shows(page, "Alpha reads one calm line of video two");
       assert.equal(obs.record.active, false, "the take had ended");
       ok("a video chosen after OBS said yes, before it records, opens only when the take has ended");
+
+      obs.startLag = 20;
+      await page.keyboard.press("r");
+      await light("recording");
+      await page.evaluate(() => {
+        const text = File.prototype.text;
+        const go = new Promise((done) => { window.__read = done; });
+        File.prototype.text = async function () { await go; return text.call(this); };
+      });
+      await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the slow file"))) });
+      choose("a");
+      await never(page, "video one");
+      await page.evaluate(() => window.__read());
+      await never(page, "the slow file");
+      await page.keyboard.press("r");
+      await shows(page, "Alpha reads one calm line of video one");
+      await never(page, "the slow file");
+      ok("a video chosen during a take wins from a file asked for before it that still reads");
     } finally {
       await context.close();
       await obs.stop();

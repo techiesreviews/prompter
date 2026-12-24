@@ -30,11 +30,12 @@ Keep this file up to date: a change that adds, removes or guards a move also cha
 
 One rule for every way a script can open. `takeRuns` in `src/obs.mjs` says whether a take is under way or may be. `takeHold` in `src/open-script.mjs` says whether it keeps the open script.
 
-Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take runs while OBS starts, records or stops one" to the end; `test/browser/take-script.mjs` (files, links, pasting, OBS off, the agent); `test/browser/studio.mjs`, "a video chosen after OBS said yes, before it records, opens only when the take has ended".
+Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take runs while OBS starts, records or stops one" to the end; `test/browser/take-script.mjs` (files, links, pasting, OBS off, a reload, a recording begun in OBS itself, the agent); `test/browser/studio.mjs`, "a video chosen after OBS said yes, before it records, opens only when the take has ended".
 
 **Kept in**
 
 - `src/open-script.mjs`, takeHold: timer, over
+- `src/obs.mjs`, obsLink: link.asking, link.begins
 - `src/open-script.mjs`, openScripts: wanted, waiters
 
 **States**
@@ -42,8 +43,9 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 | State | Meaning |
 | --- | --- |
 | free | no take runs, or the start screen is up: a script opens at once |
+| held, not known yet | the OBS link was just turned on (a page that loads with it on, too), and OBS has not said whether it records |
 | held, sure | OBS says it records |
-| held, in doubt | a take is starting or stopping, OBS is out of reach, or it does not answer |
+| held, in doubt | a take is starting or stopping, OBS says it begins a recording of its own, OBS is out of reach, or it does not answer |
 | let go | the doubt has lasted ten minutes (`DOUBT_MS`) |
 
 **Must always hold**
@@ -51,6 +53,7 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 - Nothing but the person's own paste replaces the open script while it is held.
 - Only the newest script still wanted opens afterwards.
 - A script that waits always opens in the end.
+- With OBS linked but not running, a page that loads opens scripts as soon as the first try to reach OBS has failed.
 - While OBS says it records, and while the page scrolls or follows the voice, no time limit lets the script go.
 
 **What each way does while the script is held**
@@ -69,7 +72,10 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
-| free | a take starts | held, in doubt | a script is open | `src/obs.mjs` takeRuns |
+| free | the OBS link is turned on, or the page loads with it on | held, not known yet | a script is open | `src/obs.mjs` turn |
+| held, not known yet | OBS says it records | held, sure | none | `src/obs.mjs` afterConnect |
+| held, not known yet | OBS says it does not record, a try fails, OBS wants a password, or ten seconds pass | free | no take is known | `src/obs.mjs` afterConnect, miss, turn |
+| free | a take starts, here, in OBS itself or in another window | held, in doubt | a script is open | `src/obs.mjs` takeRuns |
 | held, in doubt | OBS says it records | held, sure | connected | `src/open-script.mjs` takeHold |
 | held, sure | stop asked, or connection lost | held, in doubt | none | `src/open-script.mjs` takeHold |
 | held, in doubt | ten minutes pass | let go | the page does not scroll or follow the voice | `src/open-script.mjs` takeHold |
@@ -80,11 +86,11 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 
 Follows one recording from pressing Record to OBS having stopped, also when OBS answers late, not at all, or the connection drops.
 
-Type: implicit. Risk: high. Tests: `test/obs.test.mjs`. For a take the link let go: the two tests that start with "TOOLS-659".
+Type: implicit. Risk: high. Tests: `test/obs.test.mjs`. For a take the link let go: the tests that start with "TOOLS-659". For OBS not known yet and a recording OBS begins by itself: the tests that start with "TOOLS-658".
 
 **Kept in**
 
-- `src/obs.mjs`, obsLink: link.starting, pending, recording, stopping, take, maybe, calledOff, left
+- `src/obs.mjs`, obsLink: link.starting, pending, recording, stopping, take, maybe, calledOff, left, begins
 - `src/obs.mjs`, obsLink: restoreTo, unsure, counted, and the list `left`
 
 **States**
@@ -99,13 +105,14 @@ These can overlap: the next take can be starting while the one before is stoppin
 | recording | recording true, take holds the name (null when OBS itself started it) |
 | stopping | stopping true: a stop is held until OBS says it stopped |
 | maybe | maybe holds the name: the start got no answer |
-| let go | the name is in the list `left`: the link was turned off or started over, or a next take took the place of an unanswered one, and OBS has not said it stopped |
+| begins | begins true: OBS says it is starting a recording that was not asked for here |
+| let go | the name and the OBS address are in the list `left`: the link was turned off or started over, or a next take took the place of an unanswered one, and OBS has not said it stopped |
 
 **Must always hold**
 
 - One take at a time.
 - A take that was counted is told to the page as ended exactly once.
-- A take let go is told as ended only when OBS says it does not record.
+- A take let go is told as ended only when the OBS at its own address says it does not record.
 - OBS gets its own file name back after the take starts.
 - A recording started in OBS itself is never treated as our take.
 
@@ -114,6 +121,9 @@ These can overlap: the next take can be starting while the one before is stoppin
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
 | idle | Record | starting | link is on | `src/obs.mjs` start |
+| idle | OBS says it begins a recording not asked for here | begins | none | `src/obs.mjs` watchBegins |
+| begins | OBS says it records | recording | take is null | `src/obs.mjs` recordChanged |
+| begins | OBS gives up, or, asked after the usual wait, does not record or does not answer | idle | none | `src/obs.mjs` recordChanged, watchBegins |
 | stopping | Record | stopping and starting | the start waits for the stop | `src/obs.mjs` start |
 | starting | OBS says yes | taken, not begun | not recording already | `src/obs.mjs` start |
 | starting | OBS says it records, before its answer | recording | none | `src/obs.mjs` recordChanged |
@@ -127,17 +137,18 @@ These can overlap: the next take can be starting while the one before is stoppin
 | recording, taken or maybe | link turned off | let go | the page is not told yet | `src/obs.mjs` turn |
 | maybe, or starting with no answer | link started over (a new password or address, turned on again) | let go | none | `src/obs.mjs` turn, start |
 | taken, not begun | link started over | idle | told at once as called off; `link.left` stays true until OBS answers, so the script stays | `src/obs.mjs` turn |
-| let go | OBS says it does not record, or that it stopped | idle | told once | `src/obs.mjs` endLeft |
+| recording, taken or maybe | the OBS address changes | let go | the page is not told | `src/obs.mjs` turn |
+| let go | OBS says it does not record, or that it stopped | idle | the same address; told once | `src/obs.mjs` endLeft |
 
 ## Following the video chosen in Studio
 
 Opens the script of the video chosen in Studio, and waits while you are reading or recording.
 
-Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a save in Studio during a take never takes the place of a file that waits".
+Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a file still read when a video is chosen during a take is cancelled, and one asked for after it wins" and "what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file".
 
 **Kept in**
 
-- `src/open-script.mjs`, linkStudio: active, pending, seen, started
+- `src/open-script.mjs`, linkStudio: active, pending, seen, started, loads, found
 
 **States**
 
@@ -154,7 +165,8 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 
 - The script never changes while a take keeps it, or while the page scrolls.
 - The newest chosen video wins.
-- A script opened by hand, also one that still waits, is never replaced by a save. A video chosen after it takes the place of one that still waits.
+- A video the person chooses cancels every script asked for before it, also a file still being read. The exception is a choice made in the Studio app while a script opened by hand is open: that is ignored, as at any other time.
+- What Studio sends by itself (a save, or the video it finds after a lost connection) never cancels a file or link.
 
 **Moves**
 
@@ -162,8 +174,8 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | --- | --- | --- | --- | --- |
 | following | another video chosen | loading | reader not busy | `src/open-script.mjs` load |
 | following | another video chosen while busy | waiting | none | `src/open-script.mjs` load |
-| waiting | reader free | loading | same script still open, and no file or link waits | `src/open-script.mjs` idle |
-| waiting | reader free, and a newer file or link waits | following | none | `src/open-script.mjs` idle |
+| waiting | reader free | loading | same script still open, and no file or link was asked for since | `src/open-script.mjs` idle |
+| waiting | reader free, and a newer file or link waits or is being read | following | none | `src/open-script.mjs` idle |
 | loading | text read | following | newest request, not busy | `src/open-script.mjs` load |
 | loading | reader became busy | waiting | newest request | `src/open-script.mjs` load |
 
@@ -258,6 +270,7 @@ Type: implicit. Risk: medium. Tests: `test/browser/record-light.mjs`; `test/brow
 | --- | --- |
 | asked | entry with counted false |
 | counted | entry with counted true: the take number is used |
+| not confirmed | entry with counted true, left at another OBS address: the list says "Not confirmed by OBS" and its star is free |
 | ended | entry removed |
 
 **Must always hold**
@@ -272,6 +285,8 @@ Type: implicit. Risk: medium. Tests: `test/browser/record-light.mjs`; `test/brow
 | asked | OBS was asked to record | counted | none | `src/app.js` countTake |
 | asked | start refused | ended | not counted | `src/app.js` toggleTake |
 | counted | OBS link says ended | ended | none | `src/app.js` takeEnded |
+| counted | the link moves to another OBS address | not confirmed | none | `src/obs.mjs` elsewhere |
+| not confirmed | the link is back at the take's own address | counted | none | `src/obs.mjs` elsewhere |
 
 ## CamFrame camera link
 

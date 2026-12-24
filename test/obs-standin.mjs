@@ -81,6 +81,10 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
     lateStop() {
       broadcast({ op: 5, d: { eventType: "RecordStateChanged", eventIntent: 64, eventData: { outputActive: false, outputState: "OBS_WEBSOCKET_OUTPUT_STOPPED", outputPath: null } } });
     },
+    /** Says it is starting a recording and nothing else yet, as in the moment before it records. */
+    sayStarting() {
+      broadcast({ op: 5, d: { eventType: "RecordStateChanged", eventIntent: 64, eventData: { outputActive: false, outputState: "OBS_WEBSOCKET_OUTPUT_STARTING", outputPath: null } } });
+    },
     clients: () => sockets.size,
     stop: () => new Promise((done) => { obs.drop(); server.close(() => done()); }),
   };
