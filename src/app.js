@@ -2604,6 +2604,7 @@ function showLink(si, li, fromUser, opens = fromUser) {
   // A link chosen by hand (its button, a key 1 to 9, Missed's Open) is the newest choice: the run stops
   // and the main screen keeps it; the pages left open on the next Connect.
   if (fromUser && opens && prepRun) endPrep(false);
+  if (fromUser) scripts.unsettle(); // a scroll just before the click sends no page over it
   if (!fromUser && prepRun) return; // the pages are pre-opening on the main screen; the run puts the reading line's back after
   const script = scripts.now;
   const s = script.sections[si];
