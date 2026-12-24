@@ -4544,6 +4544,19 @@ export async function run({ browser, base, mode, dist, out }) {
   await m.waitForTimeout(1000);
   assert.equal(await m.locator(".inlink").first().getAttribute("data-shown"), "true", "still on the main screen after settling");
   await noOverflow(m, "mobile link inside a sentence");
+  // A tap right after a scroll is the newest choice: the page the scroll was about to send does not replace it.
+  await m.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await m.waitForFunction(() => window.__screen.visits.at(-1) === "https://www.wordfence.com");
+  await m.evaluate(() => new Promise((done) => {
+    scrollTo(0, 0);
+    requestAnimationFrame(() => requestAnimationFrame(() => { document.querySelector(".inlink").click(); done(); }));
+  }));
+  await m.waitForTimeout(1000); // longer than the 700 ms after which a scroll sends its page
+  assert.equal(await m.evaluate(() => window.__screen.visits.at(-1)), "https://developer.mozilla.org/en-US/", "the tapped link stays after an earlier scroll");
+  await m.evaluate(() => {
+    const el = document.querySelector(".inlink");
+    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.34 - 40);
+  });
   await shot(m, "text-link-shown-mobile");
   ok("mobile 390px: start screen card and its manual-copy box fit; the demo; a one-row centred control bar of eight buttons with 44px targets; Open and Look popovers above their buttons and on screen (tap outside closes); no sideways scroll; voice question and hint fit", `bar ${Math.round(mobileDock.width)}px`);
   await mobile.close();

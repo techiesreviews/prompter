@@ -181,8 +181,10 @@ function fakeChrome() {
     scripting: {
       result: true,
       fail: false,
+      loaded: Promise.resolve(), // the browser runs a script once the page has loaded
       async executeScript(opts) {
         calls.push(["scripting", opts.target.tabId, opts.files || opts.args]);
+        await chrome.scripting.loaded;
         if (chrome.scripting.fail) throw new Error("Cannot access contents of the page");
         return [{ result: opts.files ? undefined : chrome.scripting.result }];
       },
@@ -562,6 +564,20 @@ function contentTab(sendMessage) {
   const helper = (m) => fromHelper(m);
   return { heard, posted, page, helper, window };
 }
+
+test("a spotlight on a page that keeps loading does not hold up a switch to another page", async () => {
+  const chrome = fakeChrome();
+  startHelper(chrome);
+  await chrome.ask({ type: "open-screen" });
+  await chrome.ask({ type: "show", url: "https://a.example/" });
+  chrome.granted.add("https://a.example/*");
+  let finish;
+  chrome.scripting.loaded = new Promise((done) => { finish = done; });
+  const spot = chrome.ask({ type: "spot", url: "https://a.example/", words: "pricing", on: true });
+  assert.equal((await chrome.ask({ type: "show", url: "https://b.example/" })).ok, true);
+  finish();
+  assert.deepEqual(await spot, { ok: true }, "the spotlight still answers once its page is ready");
+});
 
 test("the tab's part passes on a spotlight's words and a script's sites, and tells the page when a question was answered", async () => {
   const tab = contentTab(async () => ({ ok: true }));

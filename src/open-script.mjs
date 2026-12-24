@@ -200,12 +200,17 @@ export function linkStudio(suite, client, scripts, busy, open) {
     }
   }
 
-  // The switcher repeats ready before every batch of changes. Only the first is a startup request.
+  // The switcher repeats ready before every batch of changes. Only the first is a startup request, and one
+  // after a lost connection (`reconnected`) means saves may have been missed.
+  let started = false;
   suite.addEventListener("techies:helperready", ({ detail }) => {
+    if (started && !detail.reconnected) return;
     follow();
-    if (scripts.now.studioId) load(scripts.now.studioId); // it may have been saved while this page was closed
-    else if (!scripts.now.text && !active) load(detail.activeId);
-  }, { once: true });
+    // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
+    if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
+    else if (!started && !scripts.now.text && !active) load(detail.activeId);
+    started = true;
+  });
   suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); load(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (scripts.now.text && !scripts.now.studioId) return;

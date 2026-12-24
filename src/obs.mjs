@@ -1020,7 +1020,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       try {
         await (inTurn ? send() : named(async () => {
           const now = await request("GetProfileParameter", FILENAME, true); // held like the put-back itself
-          if (isTakeName(now.parameterValue) && now.parameterValue !== sentName) { restoreTo = null; return; } // another tab's take
+          // Not this tab's take name any more: another tab's take, a name the person set, or a put-back whose answer got lost.
+          if (now.parameterValue !== sentName) { restoreTo = null; return; }
           await send();
         }));
       } catch { /* tried again at the next connect or take */ }

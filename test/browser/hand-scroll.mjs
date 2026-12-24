@@ -906,6 +906,31 @@ export async function run({ browser, base, out }) {
       assert.equal(await cur(page), await atLine(page), "a scroll by hand afterwards is still the reader's");
     } finally { await context.close(); }
   }
+  // The same, while the voice is still bringing an earlier line: the change cuts that move off, and the browser still
+  // reports its last step. That is not the reader either, and the page does not stay where that step left it.
+  for (const pause of [30, 80, 150]) {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      await page.evaluate(async (ms) => {
+        window.__speech.say("foxtrot meadows bloom each spring");
+        await new Promise((ok) => setTimeout(ok, ms));
+        document.querySelector('#look-pop input[name="layout"][value="paragraphs"]').click();
+        window.__speech.say("kilo volcanoes sleep for ages");
+      }, pause);
+      const seen = await page.evaluate(async () => {
+        const marks = [];
+        for (let n = 0; n < 12; n++) { await new Promise((ok) => requestAnimationFrame(ok)); marks.push(document.querySelector(".cur")?.textContent); }
+        return [...new Set(marks)];
+      });
+      assert.deepEqual(seen, ["Lima harbours shelter fishing boats."], `${pause} ms into a move: the line being read stays marked`);
+      await settle(page);
+      assert.equal(await cur(page), "Lima harbours shelter fishing boats.", "and after it");
+      const at = await page.evaluate(() => document.querySelector(".cur").getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top);
+      assert.ok(Math.abs(at) <= 6, `${pause} ms into a move: the page brought it to the reading line (${at}px off)`);
+    } finally { await context.close(); }
+  }
   ok("Follow my voice: a line heard in the same moment as a layout change stays marked and is brought to the reading line, also when Text only draws the script again on the way");
 
   // Snap to the line with reduced motion: the same one line, as an instant jump; Follow my voice goes on from there.
