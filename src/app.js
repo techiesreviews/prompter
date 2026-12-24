@@ -2773,9 +2773,7 @@ function prepState(page) {
   return said || "wait";
 }
 // Connect (the main screen popover's button, the cut-off note's button): the pages still to open go first.
-// While OBS records, or may begin any moment, the main screen may be on the recording, so no page pre-opens:
-// a take on its way, one OBS has taken and not begun (pending), one whose start got no answer (maybe), and
-// a take still recording while the link reconnects.
+// While a take runs, or may (takeRuns in src/obs.mjs), the main screen may be on the recording, so no page pre-opens.
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
   // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".

@@ -99,7 +99,7 @@ These can overlap: the next take can be starting while the one before is stoppin
 | recording | recording true, take holds the name (null when OBS itself started it) |
 | stopping | stopping true: a stop is held until OBS says it stopped |
 | maybe | maybe holds the name: the start got no answer |
-| let go | the name is in the list `left`: the link was turned off, or a next take took the place of an unanswered one, and OBS has not said it stopped |
+| let go | the name is in the list `left`: the link was turned off or started over, or a next take took the place of an unanswered one, and OBS has not said it stopped |
 
 **Must always hold**
 
@@ -125,6 +125,8 @@ These can overlap: the next take can be starting while the one before is stoppin
 | stopping | OBS says stopped | idle | none | `src/obs.mjs` stopEnded |
 | taken, not begun | OBS gives up | idle | told as not recorded | `src/obs.mjs` recordChanged |
 | recording, taken or maybe | link turned off | let go | the page is not told yet | `src/obs.mjs` turn |
+| maybe, or starting with no answer | link started over (a new password or address, turned on again) | let go | none | `src/obs.mjs` turn, start |
+| taken, not begun | link started over | idle | told at once as called off; `link.left` stays true until OBS answers, so the script stays | `src/obs.mjs` turn |
 | let go | OBS says it does not record, or that it stopped | idle | told once | `src/obs.mjs` endLeft |
 
 ## Following the video chosen in Studio
@@ -152,7 +154,7 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 
 - The script never changes while a take keeps it, or while the page scrolls.
 - The newest chosen video wins.
-- A script opened by hand, also one that still waits, is never replaced by a save.
+- A script opened by hand, also one that still waits, is never replaced by a save. A video chosen after it takes the place of one that still waits.
 
 **Moves**
 
@@ -375,7 +377,7 @@ Type: implicit. Risk: medium. Tests: test/main-screen.test.mjs, test/helper.test
 
 **Must always hold**
 
-- No page opens early while a take runs.
+- No page opens early while a take runs or may run (`takeRuns` in `src/obs.mjs`).
 - A page of an old script never appears after a new one opened.
 
 **Moves**
@@ -525,6 +527,6 @@ Type: explicit. Risk: low. Tests: test/relay.test.mjs.
 
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
-| none | tab connects | valid | token is young | `src/relay.mjs` meta |
-| valid | Disconnect | revoked | none | `src/relay.mjs` revoke |
+| none | tab connects | valid | token is young | `src/relay.mjs` fetch |
+| valid | Disconnect | revoked | none | `src/relay.mjs` webSocketMessage |
 | valid | time passes | expired | none | `src/relay.mjs` alarm |
