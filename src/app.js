@@ -3313,6 +3313,7 @@ function keepPlace(change, { redraw = false, lineOf = (k) => k } = {}) {
   // Below the last line (the page scrolls into the bottom padding): hold the last line's distance.
   let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
+  const scrolledFrom = window.scrollY;
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
   // others): inside it, a share of its height (rows grow too); above it (in the room between paragraphs), the same distance in pixels to its letters.
   const top = () => keep.getBoundingClientRect().top;
@@ -3355,6 +3356,7 @@ function keepPlace(change, { redraw = false, lineOf = (k) => k } = {}) {
       : r.letters + fromLetters;
     reading.bring(keep, { at: at - top() });
   }
+  ownJump(scrolledFrom);
   followLine();
   if (cur && voiceScrolling && Number(cur.dataset.k) === voiceBrought) voiceBroughtWord = Math.max(voiceBroughtWord, aim);
 }
@@ -3440,6 +3442,15 @@ let voiceBroughtWord = 0; // and the next word to hear in it then
 function endVoiceMove() {
   voiceScrolling = false;
   clearTimeout(voiceScrollTimer);
+}
+// A settings change puts the page in its new place at once, but the browser reports that scroll and its
+// "scrollend" a frame later. A line heard in between has started a new move by then, and those late events
+// are not the reader stopping it: the scroll is already counted here, and that one "scrollend" is let pass.
+let jumpEndDue = false;
+function ownJump(from) {
+  if (window.scrollY === from) return;
+  scrollWas = window.scrollY;
+  jumpEndDue = SCROLLEND;
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
@@ -4116,7 +4127,7 @@ let scrollWas = window.scrollY;
 window.addEventListener("scroll", () => {
   const was = scrollWas;
   scrollWas = window.scrollY;
-  if (!voiceOn) return;
+  if (!voiceOn || scrollWas === was) return; // (already counted: ownJump)
   if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
   handScroll(true);
 }, { passive: true });
@@ -4137,9 +4148,12 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
+  const late = jumpEndDue;
+  jumpEndDue = false;
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
   if (snap.gliding) return; // each frame of a snap glide is a scroll of its own: the glide's end says when it lands
   const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
+  if (late && voiceScrolling && !handScrolling && !ours) return; // the new move goes on, and ends by itself
   endVoiceMove();
   if (ours) { voiceCatchUp(); return; }
   handScrolling = true;
