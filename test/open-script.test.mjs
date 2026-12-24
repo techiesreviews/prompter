@@ -458,14 +458,14 @@ test("while OBS says it records, no time limit runs, and an open start screen ha
 test("a file that waits, and a newer one that opens nothing: the one that waits opens", async () => {
   const t = during({ recording: true });
   t.file("B");
-  const newer = t.asks("file", { text: null, ready: new Promise((go) => { t.read = go; }) });
+  let read;
+  const newer = t.asks("file", { text: null, ready: new Promise((go) => { read = go; }) });
   t.set({ recording: false });
   await settled();
-  t.read();
+  read();
   await newer;
   await settled();
   assert.deepEqual(t.opened, ["A", "B"], "the file that can open does");
-
 });
 
 test("any two requests, in any order, failing, slow or overtaken, with and without a take: the newest that can open does, and nothing stays waiting", async () => {

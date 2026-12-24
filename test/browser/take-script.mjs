@@ -110,6 +110,36 @@ export async function run({ browser, base }) {
     await end();
   }
 
+  { // A video folder with no script in it, and a file read only after a paste took its place.
+    const { page, end } = await start();
+    await record(page);
+    await page.locator(".file-input").setInputFiles(file("second"));
+    await page.evaluate(() => {
+      window.showDirectoryPicker = async () => ({ kind: "directory", name: "gone", async *entries() { throw new Error("gone"); }, async *values() { throw new Error("gone"); }, async getFileHandle() { throw new Error("gone"); }, async getDirectoryHandle() { throw new Error("gone"); } });
+      document.querySelector('#open-menu [data-action="open-folder"]').click();
+    });
+    await page.locator("[role=alert]", { hasText: "Could not read this video folder" }).waitFor({ timeout: 5000 });
+    await stays(page, "first");
+    await stop(page);
+    await shows(page, "second");
+    ok("a file that waits opens when a video folder asked for after it cannot be read");
+
+    await record(page);
+    await page.locator(".file-input").setInputFiles(file("slow"));
+    await paste(page, scriptOf("pasted"));
+    await shows(page, "pasted");
+    await page.evaluate(() => {
+      window.__heard = () => [...document.querySelectorAll('[role="status"], [aria-live]')].some((el) => el.textContent.includes("opens when the take has ended"));
+      window.__read();
+    });
+    await stays(page, "pasted");
+    assert.equal(await page.evaluate(() => window.__heard()), false, "nothing is promised for a file that was dropped");
+    await stop(page);
+    await stays(page, "pasted");
+    ok("a file dropped for a paste says nothing and never opens");
+    await end();
+  }
+
   { // A link, and a broken one.
     const { page, obs, end } = await start();
     const packed = await encodeScript(scriptOf("linked"));
