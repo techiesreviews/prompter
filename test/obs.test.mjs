@@ -9,7 +9,7 @@ import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
   folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd, takeFile, sceneTakes, bestTakesText,
-  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning,
+  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning, takeRuns,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
@@ -1033,6 +1033,46 @@ test("TOOLS-659: a take left recording when the link was turned off ends once, w
   await until(() => !three.l.recording);
   assert.deepEqual(three.ended, [name], "told once");
   three.l.turn(false);
+});
+
+test("TOOLS-659: a take OBS never answered ends once, also when the next take took its place or the password was typed again", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const [one, two] = [1, 2].map((n) => takeName(sceneOf("1 · Hook"), n));
+  const unanswered = async (l) => {
+    await until(() => l.state === "on");
+    obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
+    await l.start(one);
+    obs.answer = null;
+    assert.equal(l.maybe, one);
+  };
+
+  const next = link(obs);
+  await unanswered(next.l);
+  await next.l.start(two);
+  await until(() => next.l.recording);
+  next.l.stop();
+  await until(() => !next.l.recording && next.ended.length === 2);
+  assert.deepEqual(next.ended, [one, two]);
+  next.l.turn(false);
+
+  const again = link(obs);
+  await unanswered(again.l);
+  again.l.turn(true, "");
+  assert.deepEqual([again.ended, takeRuns(again.l)], [[], true], "not known until OBS answers");
+  await until(() => again.l.state === "on");
+  assert.deepEqual([again.ended, again.recorded, takeRuns(again.l)], [[one], [false], false]);
+  again.l.turn(false);
+
+  obs.startLag = null; // OBS takes the start and does not begin
+  const taken = link(obs);
+  await until(() => taken.l.state === "on");
+  await taken.l.start(one);
+  taken.l.turn(true, "");
+  assert.equal(takeRuns(taken.l), true, "OBS may still begin it");
+  await until(() => taken.l.state === "on");
+  assert.deepEqual([taken.ended, takeRuns(taken.l)], [[one], false], "told once");
+  taken.l.turn(false);
 });
 
 test("TOOLS-659: a take OBS had not begun, or never answered, when the link was turned off ends at the reconnect or the stop", async (t) => {

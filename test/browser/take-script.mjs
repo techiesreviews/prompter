@@ -87,6 +87,8 @@ export async function run({ browser, base }) {
     await stays(page, "first");
     await page.evaluate(() => { location.hash = "#s=broken"; });
     await stays(page, "first");
+    await page.evaluate((s) => { location.hash = `#s=${s}`; }, await encodeScript("Plain words with no section."));
+    await stays(page, "first");
     assert.equal(obs.requests("StopRecord").length, 0, "a link that cannot open never stops the take");
     await page.evaluate((s) => { location.hash = `#s=${s}`; }, packed);
     await stays(page, "first");

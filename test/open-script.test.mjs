@@ -260,6 +260,7 @@ function during(take) {
     scrolls(on) { page.scrolls = on; free(); },
     async file(text) { if (!scripts.held() || await scripts.turn()) open(text); },
     choose: (id) => send("techies:videoselect", { id }),
+    chooseInApp: (id) => send("techies:helperevent", { type: "active-changed", videoId: id }),
     save: (id) => send("techies:helperevent", { type: "file-changed", videoId: id, role: "prompter" }),
     back: () => send("techies:helperready", { reconnected: true }),
   };
@@ -306,6 +307,13 @@ test("of a file and a video chosen in Studio during a take, the last one opens",
   video.set({ recording: false });
   await settled();
   assert.deepEqual(video.opened, ["A", "video b"], "the video came last");
+
+  const app = during({ recording: true });
+  app.file("B");
+  app.chooseInApp("b");
+  app.set({ recording: false });
+  await settled();
+  assert.deepEqual(app.opened, ["A", "video b"], "the video chosen in another app came last");
 });
 
 test("a save in Studio during a take never takes the place of a file that waits", async () => {

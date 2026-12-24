@@ -258,24 +258,23 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (started && !detail.reconnected) return;
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
-    if (scripts.waiting) return;
+    if (scripts.waiting) { started = true; return; }
     if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
     else if (!started && !scripts.now.text && !active) load(detail.activeId);
     started = true;
   });
-  suite.addEventListener("techies:videoselect", ({ detail }) => {
-    follow();
+  function choose(id) {
     if (scripts.waiting) scripts.ask(); // chosen after the script that waits for the take to end: this one is wanted now
-    load(detail.id);
-  });
+    load(id);
+  }
+  suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); choose(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
-    // A script opened by hand, also one that waits for the take to end, is never replaced.
-    if (scripts.waiting || (scripts.now.text && !scripts.now.studioId)) return;
+    if (scripts.now.text && !scripts.now.studioId) return;
     follow();
     const wanted = pending?.id ?? active;
     if (event.type === "active-changed") {
-      if (event.videoId !== wanted) load(event.videoId);
-    } else if (event.type === "file-changed" && wanted && event.videoId === wanted &&
+      if (event.videoId !== wanted || scripts.waiting) choose(event.videoId);
+    } else if (!scripts.waiting && event.type === "file-changed" && wanted && event.videoId === wanted &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
       load(wanted);
     }
