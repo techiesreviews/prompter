@@ -19,8 +19,8 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   // Studio Helper and CamFrame on this computer (127.0.0.1 only).
   assert.deepEqual(html.match(/fetch\([^,)]*/g), [
     "fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`",
-    "fetch(`${base}/api/health`", "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`",
-    "fetch(`${base}/api/events/poll`", "fetch(`${this._helperBaseUrl(",
+    "fetch(`${base}/api/health`", "fetch(`${base}/api/events/poll`",
+    "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`", "fetch(`${this._helperBaseUrl(",
   ]);
   assert.deepEqual(html.match(/fetchImpl\([^,)]*/g), ["fetchImpl(`${root}${path}`"]);
   for (const key of ["DEFAULT_HELPER_URL", "DEFAULT_SUITE_HELPER_URL"]) {

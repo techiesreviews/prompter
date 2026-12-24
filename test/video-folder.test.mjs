@@ -173,3 +173,31 @@ test("after a reload a script opened by hand is never replaced by Studio", async
   await p.choose("A");
   assert.equal(p.scripts.now.text, "Pasted");
 });
+
+test("after a lost connection the open script catches up on a save it missed", async () => {
+  const texts = { A: "A1", B: "B1" };
+  const p = linked(texts);
+  await p.emit("helperready", { activeId: "A" });
+  texts.A = "A2";
+  await p.emit("helperready", { activeId: "A" });
+  assert.equal(p.scripts.now.text, "A1", "an ordinary repeat reads nothing");
+  await p.emit("helperready", { activeId: "A", reconnected: true });
+  assert.equal(p.scripts.now.text, "A2");
+});
+
+test("a lost connection during a take keeps the video chosen before it", async () => {
+  const p = linked({ A: "A1", B: "B1" });
+  await p.emit("helperready", { activeId: "A" });
+  p.at.taking = true;
+  await p.choose("B");
+  await p.emit("helperready", { activeId: "B", reconnected: true });
+  await p.endTake();
+  assert.equal(p.scripts.now.text, "B1");
+});
+
+test("a lost connection leaves a script that is not from Studio alone", async () => {
+  const p = linked({ A: "A1" }, { text: "my own" });
+  await p.emit("helperready", { activeId: "A" });
+  await p.emit("helperready", { activeId: "A", reconnected: true });
+  assert.equal(p.scripts.now.text, "my own");
+});
