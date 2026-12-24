@@ -7,6 +7,7 @@ What things are called: `GLOSSARY.md` (use those words in screens, docs and mess
 ## Rules
 
 - Agent Kit (the shared kit, `scripts/agents/kit`) for all coding: `kit doctor` first, `kit unit` on every change, `kit specs` (browser checks) and `kit size` for page changes. This project's notes on the kit (its commands, release steps): `docs/agents/kitchen-extras.md`. Delegated work must carry this requirement.
+- A change to a state or a move (a take, the open script, a link, what scrolls) also updates `docs/state-machines.md` and names its test there.
 - Scripts stay on the user's device. Never add server-side storage (KV, D1, R2, Durable Object storage, Cache API for scripts) or logging of request bodies. Keep `observability` off. Scripts travel in the URL fragment `#s=`; the only other way is the user's own agent through the live relay below, in memory only.
 - Two exceptions, both Durable Objects that keep no script and log nothing:
   - The `/mcp` rate limiter in `src/limiter.mjs`: one object per hashed client (salted SHA-256 of the IP, never the raw IP) that counts requests in memory only. It must never use `ctx.storage`, receive a request body, or log.
