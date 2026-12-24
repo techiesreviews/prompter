@@ -194,6 +194,11 @@ const hold = takeHold({
   free: () => scriptFree(),
   clock: window,
 });
+/** A file, link or folder that opens nothing: what was asked for before it may open after all. */
+function gaveUp(newest) {
+  newest.undo();
+  scriptFree();
+}
 /** The open script may be free to go: what waited for that opens (a file, a link, Studio's change). */
 function scriptFree() {
   scripts.idle();
@@ -397,7 +402,7 @@ async function route() {
     const newest = scripts.ask();
     let text;
     // A link that opens nothing never ends a take: the script stays.
-    const noScript = () => { if (!scripts.held()) showStart(); };
+    const noScript = () => { if (scripts.held()) gaveUp(newest); else showStart(); };
     try { text = await decodeScript(data || ""); } catch (error) {
       if (!newest()) return;
       noScript();
@@ -4052,7 +4057,10 @@ async function loadFile(file) {
   if (!newest()) return; // a newer file, link, script or the start screen came while it was read
   // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
   if (await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, "") })) showAlert("");
-  else showAlert(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
+  else {
+    showAlert(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
+    gaveUp(newest);
+  }
 }
 
 window.addEventListener("scroll", () => reading.ask(), { passive: true });
@@ -4441,12 +4449,15 @@ async function openVideoFolder() {
     const folder = await suiteOpenBrowserVideoFolder(picked);
     const text = await videoScript(folder.readRole);
     if (!newest()) return;
-    if (text == null) return showAlert("No prompter.md or script.md found in this video folder.");
-    if (new Blob([text]).size > MAX_DECODED_BYTES) return showAlert("That file is too large for a script.");
+    const fail = (why) => { showAlert(why); gaveUp(newest); };
+    if (text == null) return fail("No prompter.md or script.md found in this video folder.");
+    if (new Blob([text]).size > MAX_DECODED_BYTES) return fail("That file is too large for a script.");
     if (await openScript(text, { name: folder.name, label: "Opened video folder" })) showAlert("");
-    else showAlert("No sections found in the video folder’s script.");
+    else fail("No sections found in the video folder’s script.");
   } catch (error) {
-    if (newest() && error.name !== "AbortError") showAlert("Could not read this video folder.");
+    if (!newest() || error.name === "AbortError") return;
+    showAlert("Could not read this video folder.");
+    if (newest.undo) gaveUp(newest);
   }
 }
 

@@ -1068,6 +1068,9 @@ test("TOOLS-658: a link just turned on does not know whether OBS records until O
   const shut = link(locked);
   await until(() => shut.l.state === "password");
   assert.equal(shut.l.asking, false, "without the password OBS never answers");
+  shut.l.turn(true, "wrong");
+  await until(() => shut.l.state === "wrong");
+  assert.equal(shut.l.asking, false);
   shut.l.turn(false);
 });
 
@@ -1095,7 +1098,26 @@ test("TOOLS-658: a recording OBS begins by itself counts from its first word unt
   obs.sayStarting();
   await until(() => takeRuns(l), 300);
   await until(() => !takeRuns(l), 3 * FAST.wait); // nor an answer
+
   l.turn(false);
+  obs.answer = null;
+
+  // The connection lost in between: not known until OBS, back again, says so, or counts as not found.
+  const slow = link(obs, { delays: { ...FAST, wait: 150, retry: [300, 300] } }).l;
+  await until(() => slow.state === "on" && !slow.asking);
+  obs.sayStarting();
+  await until(() => takeRuns(slow), 300);
+  obs.drop();
+  await sleep(220);
+  assert.deepEqual([slow.state, takeRuns(slow)], ["reconnecting", true], "OBS may record while the link reconnects");
+  await until(() => !takeRuns(slow), 1000);
+  assert.equal(slow.state, "on");
+  obs.sayStarting();
+  await until(() => takeRuns(slow), 300);
+  await obs.stop();
+  await until(() => !takeRuns(slow));
+  assert.equal(slow.state, "lost", "OBS quit");
+  slow.turn(false);
 });
 
 test("TOOLS-659: only the OBS a take was left at can say it has stopped", async (t) => {

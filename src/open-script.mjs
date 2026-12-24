@@ -84,6 +84,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * that has gone (its link packed, say) changes nothing; `ask()`, called before a script is fetched (a link
  * unpacked, a file read, a video chosen), returns a check that says whether that request is still the newest: false once
  * another request, another script or the start screen came after it, so only the newest request ever opens;
+ * its `undo()` gives the turn back to the request before it, when this one opens nothing;
  * `mark()` returns the same check for something the person did not ask for (Studio saved, say): it cancels no
  * request, nor does a script opened with `quiet`;
  * `settle(fn, ms)` runs `fn` after `ms` unless a newer settle, `unsettle()` or another script comes first.
@@ -99,7 +100,9 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   function ask() {
     const n = ++asked;
-    return () => n === asked;
+    const newest = () => n === asked;
+    newest.undo = () => { if (newest()) asked--; };
+    return newest;
   }
 
   function mark() {
@@ -285,7 +288,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
     follow();
     const wanted = pending?.id ?? active;
     if (event.type === "active-changed") {
-      if (event.videoId === found) { if (found !== wanted) load(found); } else choose(event.videoId);
+      if (event.videoId === wanted) return; // the echo of what was chosen on this page
+      if (event.videoId === found) load(found); else choose(event.videoId);
     } else if (event.type === "file-changed" && wanted && event.videoId === wanted &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
       load(wanted);
@@ -297,9 +301,9 @@ export function linkStudio(suite, client, scripts, busy, open) {
     idle() {
       if (!pending || busy()) return;
       const { id, over, newest } = pending;
-      pending = null;
       const { now } = scripts;
-      if (scripts.waiting || (now === over && !newest())) return; // a script asked for by hand opens instead
+      if (scripts.waiting || (now === over && !newest())) return; // a script asked for by hand opens first, if it can
+      pending = null;
       if (now === over || now.studioId === id || (!now.text && !over.text)) load(id);
     },
   };

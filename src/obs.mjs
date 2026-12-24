@@ -854,6 +854,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       let status = null;
       try { status = await recordStatus(); } catch { /* no answer: not known, and no longer waited for */ }
       if (!link.begins || beginsWait !== mine) return;
+      if (!status && !up() && link.state !== "lost") { watchBegins(); return; } // asked again once OBS is back
       link.begins = false;
       if (status) settle(status);
       changed();
