@@ -72,9 +72,9 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
-| free | the OBS link is turned on, or the page loads with it on | held, not known yet | a script is open | `src/obs.mjs` turn |
+| free | the OBS link is turned on or starts over, or the page loads with it on | held, not known yet | a script is open | `src/obs.mjs` turn |
 | held, not known yet | OBS says it records | held, sure | none | `src/obs.mjs` afterConnect |
-| held, not known yet | OBS says it does not record, a try fails, OBS wants a password, or ten seconds pass | free | no take is known | `src/obs.mjs` afterConnect, miss, turn |
+| held, not known yet | OBS says it does not record, a try fails, OBS wants a password or refuses it, or ten seconds pass | free | no take is known | `src/obs.mjs` afterConnect, miss, turn |
 | free | a take starts, here, in OBS itself or in another window | held, in doubt | a script is open | `src/obs.mjs` takeRuns |
 | held, in doubt | OBS says it records | held, sure | connected | `src/open-script.mjs` takeHold |
 | held, sure | stop asked, or connection lost | held, in doubt | none | `src/open-script.mjs` takeHold |
@@ -123,7 +123,7 @@ These can overlap: the next take can be starting while the one before is stoppin
 | idle | Record | starting | link is on | `src/obs.mjs` start |
 | idle | OBS says it begins a recording not asked for here | begins | none | `src/obs.mjs` watchBegins |
 | begins | OBS says it records | recording | take is null | `src/obs.mjs` recordChanged |
-| begins | OBS gives up, or, asked after the usual wait, does not record or does not answer | idle | none | `src/obs.mjs` recordChanged, watchBegins |
+| begins | OBS gives up, or, asked after the usual wait, does not record or does not answer | idle | asked again after a lost connection, until OBS counts as not found | `src/obs.mjs` recordChanged, watchBegins |
 | stopping | Record | stopping and starting | the start waits for the stop | `src/obs.mjs` start |
 | starting | OBS says yes | taken, not begun | not recording already | `src/obs.mjs` start |
 | starting | OBS says it records, before its answer | recording | none | `src/obs.mjs` recordChanged |
@@ -174,7 +174,7 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | --- | --- | --- | --- | --- |
 | following | another video chosen | loading | reader not busy | `src/open-script.mjs` load |
 | following | another video chosen while busy | waiting | none | `src/open-script.mjs` load |
-| waiting | reader free | loading | same script still open, and no file or link was asked for since | `src/open-script.mjs` idle |
+| waiting | reader free | loading | same script still open, and no file or link asked for since can still open | `src/open-script.mjs` idle |
 | waiting | reader free, and a newer file or link waits or is being read | following | none | `src/open-script.mjs` idle |
 | loading | text read | following | newest request, not busy | `src/open-script.mjs` load |
 | loading | reader became busy | waiting | newest request | `src/open-script.mjs` load |

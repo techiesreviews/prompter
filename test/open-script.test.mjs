@@ -255,7 +255,7 @@ function during(take) {
   open("A", "a");
   hold.look();
   return {
-    page, scripts, opened, timers: pending, later: run,
+    page, scripts, opened, free, timers: pending, later: run,
     set(part) { Object.assign(link, part); hold.look(); free(); },
     scrolls(on) { page.scrolls = on; free(); },
     async file(text) { if (!scripts.held() || await scripts.turn()) open(text); },
@@ -265,6 +265,7 @@ function during(take) {
       const newest = scripts.ask();
       return async () => { if (newest() && (!scripts.held() || await scripts.turn())) open(text); };
     },
+    ready: (id) => send("techies:helperready", { activeId: id }),
     reconnect(id) {
       send("techies:helperready", { reconnected: true, activeId: id });
       send("techies:helperevent", { type: "active-changed", videoId: id });
@@ -345,8 +346,34 @@ test("a file still read when a video is chosen during a take is cancelled, and o
   }
 });
 
+test("a file that opens nothing gives its turn back to the video chosen before it, also when it fails after the take", async () => {
+  for (const late of [false, true]) {
+    const t = during({ recording: true });
+    t.choose("b");
+    const newest = t.scripts.ask();
+    const fail = () => { newest.undo?.(); t.free(); };
+    if (!late) fail();
+    t.set({ recording: false });
+    await settled();
+    if (late) { assert.deepEqual(t.opened, ["A"], "the file may still open"); fail(); }
+    await settled();
+    assert.deepEqual(t.opened, ["A", "video b"]);
+  }
+});
+
+test("Studio's echo of the video already chosen cancels no file asked for after it", async () => {
+  const t = during({ recording: true });
+  t.choose("b");
+  const read = t.slowFile("B");
+  t.chooseInApp("b");
+  read();
+  t.set({ recording: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"]);
+});
+
 test("what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file", async () => {
-  for (const sent of [(t) => t.save("a"), (t) => t.reconnect("b")]) {
+  for (const sent of [(t) => t.save("a"), (t) => t.reconnect("b"), (t) => t.ready("b")]) {
     const waits = during({ recording: true });
     waits.file("B");
     sent(waits);
