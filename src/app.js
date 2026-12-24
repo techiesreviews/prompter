@@ -3447,11 +3447,15 @@ function endVoiceMove() {
 // A settings change puts the page in its new place at once, but the browser reports that scroll and its
 // "scrollend" a frame later. A line heard in between has started a new move by then, and those late events
 // are not the reader stopping it: the scroll is already counted here, and that one "scrollend" is let pass.
-let jumpEndDue = false;
+// A voice's move the jump cut off can still push the page a last step (up to some 80 px): not the reader either.
+const JUMP_END_MS = 500; // it comes within a frame or two; later, a scroll is the reader's again
+let jumpEndBy = -Infinity;
+let jumpTo = 0;
+const jumpDue = () => performance.now() < jumpEndBy;
 function ownJump(from) {
   if (window.scrollY === from) return;
-  scrollWas = window.scrollY;
-  jumpEndDue = SCROLLEND;
+  scrollWas = jumpTo = window.scrollY;
+  if (SCROLLEND) jumpEndBy = performance.now() + JUMP_END_MS;
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
@@ -4130,6 +4134,7 @@ window.addEventListener("scroll", () => {
   scrollWas = window.scrollY;
   if (!voiceOn || scrollWas === was) return; // (already counted: ownJump)
   if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
+  if (jumpDue() && !handScrolling) return; // the cut-off move's last step: put back at its "scrollend"
   handScroll(true);
 }, { passive: true });
 // The page's own scrollbar (its pointer lands on the root, right of the page's width), held until let go:
@@ -4149,12 +4154,19 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
-  const late = jumpEndDue;
-  jumpEndDue = false;
+  const late = jumpDue();
+  jumpEndBy = -Infinity;
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
   if (snap.gliding) return; // each frame of a snap glide is a scroll of its own: the glide's end says when it lands
   const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
-  if (late && voiceScrolling && !handScrolling && !ours) return; // the new move goes on, and ends by itself
+  if (late && voiceOn && !handScrolling && !ours) {
+    if (voiceScrolling && Math.abs(voiceTarget - jumpTo) > 2) return; // a new move goes on, and ends by itself
+    if (window.scrollY === jumpTo) return;
+    const from = window.scrollY;
+    window.scrollTo({ top: jumpTo });
+    ownJump(from);
+    return;
+  }
   endVoiceMove();
   if (ours) { voiceCatchUp(); return; }
   handScrolling = true;
