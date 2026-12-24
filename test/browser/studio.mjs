@@ -27,13 +27,24 @@ export async function run({ browser, base, out }) {
   const start = async ({ a = scriptOf(lines("video one")), voice = false } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
-    const studio = { active: "a", seq: 0, waiting: null, queue: [] };
+    const studio = { active: "a", events: [], waiting: null };
     const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
-    const flush = () => {
-      if (!studio.waiting || !studio.queue.length) return;
-      const route = studio.waiting;
-      studio.waiting = null;
-      answer(route, { seq: ++studio.seq, events: studio.queue.splice(0) });
+    // As the real helper: every event newer than the asked number, or none when the asked time is over.
+    const reply = (asked) => {
+      if (studio.waiting === asked) studio.waiting = null;
+      clearTimeout(asked.timer);
+      answer(asked.route, { seq: studio.events.length, events: studio.events.slice(asked.since) });
+    };
+    const poll = (route) => {
+      const { since, timeoutMs } = route.request().postDataJSON();
+      const asked = { route, since };
+      if (studio.events.length > since) return reply(asked);
+      asked.timer = setTimeout(reply, timeoutMs, asked);
+      studio.waiting = asked;
+    };
+    const tell = (event) => {
+      studio.events.push(event);
+      if (studio.waiting) reply(studio.waiting);
     };
     await context.route(`${HELPER}/**`, (route) => {
       const { pathname } = new URL(route.request().url());
@@ -41,7 +52,7 @@ export async function run({ browser, base, out }) {
       if (pathname === "/api/health") return answer(route, { ok: true });
       if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: `Video ${id}` })), activeId: studio.active });
       if (pathname === "/api/active") return answer(route, { id: studio.active });
-      if (pathname === "/api/events/poll") { studio.waiting = route; return flush(); }
+      if (pathname === "/api/events/poll") return poll(route);
       const [, id, role] = pathname.match(/^\/api\/videos\/([^/]+)\/role\/([^/]+)$/) || [];
       return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
     });
@@ -51,8 +62,8 @@ export async function run({ browser, base, out }) {
     await page.goto(base);
     return {
       page, files, studio, context,
-      save(id, text) { files[id] = text; studio.queue.push({ type: "file-changed", videoId: id, role: "prompter" }); flush(); },
-      choose(id) { studio.active = id; studio.queue.push({ type: "active-changed", videoId: id }); flush(); },
+      save(id, text) { files[id] = text; tell({ type: "file-changed", videoId: id, role: "prompter" }); },
+      choose(id) { studio.active = id; tell({ type: "active-changed", videoId: id }); },
     };
   };
   const shows = (page, words) => page.locator(".script [data-k]", { hasText: words }).first().waitFor({ timeout: 5000 });
