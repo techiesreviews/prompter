@@ -27,7 +27,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/best-mark.mjs"), ["best-mark"]);
   assert.deepEqual(reached("test/browser/preview-label.mjs"), ["preview-label"]);
   assert.deepEqual(reached("src/open-script.mjs"), ["helper", "own-words", "page", "studio"], "the spotlight's state lives in the open script");
-  assert.deepEqual(reached("src/snap.mjs"), ["hand-scroll", "own-words", "page", "paragraphs", "record-light"], "snap to the line moves the page for every scroll by hand, and the record light's rail keeps its own wheel");
+  assert.deepEqual(reached("src/snap.mjs"), ["hand-scroll", "own-words", "page", "paragraphs", "record-light", "studio"], "snap to the line moves the page for every scroll by hand, and the record light's rail keeps its own wheel");
   assert.deepEqual(reached("fonts/inter-latin.woff2"), ["hand-scroll", "own-words", "page", "paragraphs", "reading-wrap", "record-light"]);
   assert.deepEqual(reached("scripts/build.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "reading-wrap", "record-light", "studio"]);
   assert.deepEqual(reached("wrangler.jsonc"), ["page", "record-light"], "the record light suite runs the Worker for the cue box");
@@ -36,7 +36,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("hand-scroll"), `${file}: the hand scroll suite checks Follow my voice after a scroll by hand`);
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite checks that Follow my voice stops there`);
   for (const file of ["src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite opens the Producer's cue over a reminder`);
-  assert.deepEqual(reached("src/own-words.mjs"), ["hand-scroll", "own-words", "page", "record-light"], "every speech result goes through it");
+  assert.deepEqual(reached("src/own-words.mjs"), ["hand-scroll", "own-words", "page", "record-light", "studio"], "every speech result goes through it");
   assert.deepEqual(reached("test/browser/own-words.mjs"), ["own-words"]);
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);
   assert.deepEqual(reached("test/browser/helper.mjs"), ["helper"]);

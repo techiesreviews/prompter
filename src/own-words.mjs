@@ -36,6 +36,23 @@ export function goOnWords(lines, stops, n) {
   return words.length < 2 || (words.length < GO_ON_WORDS && words.every(({ w }) => commonWord(w))) ? [] : words;
 }
 
+/**
+ * The stop that is up, found again in the `stops` of the same script saved again: `{ up, section }`, or null
+ * when none is up or its reminders are gone. Of several with the same words it is the one nearest to spoken
+ * line `next`, where the line after the old stop is now.
+ */
+export function sameStop({ stops: before, up, section }, stops, next) {
+  if (up < 0) return null;
+  const shown = before[up].texts.filter((t) => t.section >= section).map((t) => t.text);
+  let found = null;
+  stops.forEach((stop, n) => {
+    const same = stop.texts.find((t) => shown.includes(t.text));
+    const away = Math.abs(stop.next - next);
+    if (same && (!found || away < found.away)) found = { up: n, section: same.section, away };
+  });
+  return found && { up: found.up, section: found.section };
+}
+
 /** The words of `results` that count, each with its place: `from` its result, `skip` its number in there. */
 function countedWords(voice, results) {
   if (voice.waiting) return [];
