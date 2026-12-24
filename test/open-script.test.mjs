@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { voiceStart } from "../src/follow.mjs";
-import { openScripts, scriptState } from "../src/open-script.mjs";
+import { matchLines, openScripts, scriptState } from "../src/open-script.mjs";
 
 /** Timers that run only when the test calls `run()`. */
 function fakeClock() {
@@ -200,4 +200,17 @@ test("app.js keeps no per-script state loose", () => {
     "voiceLinkKey", "voiceLinkAt", "voiceLines", "voiceSections", "voiceState", "voice", "voiceFinal", "ownWords", "cues", "cueAbove"]
     .filter((name) => new RegExp(`^(let|var|const)\\s(.*[,\\s])?${name}\\s*(=|;|,|$)`, "m").test(app));
   assert.deepEqual(loose, []);
+});
+
+test("a corrected script keeps each line's place", () => {
+  const at = (before, after) => matchLines([...before], [...after]);
+  assert.deepEqual(at("abcd", "abcd"), [0, 1, 2, 3]);
+  assert.deepEqual(at("abcd", "xabcd"), [1, 2, 3, 4], "a line added above");
+  assert.deepEqual(at("abcd", "abXd"), [0, 1, 2, 3], "a reworded line stays the same line");
+  assert.deepEqual(at("abcd", "abd"), [0, 1, 2, 2], "a removed line goes to the next one");
+  assert.deepEqual(at("abcd", "abc"), [0, 1, 2, 2], "a removed last line goes to the one before");
+  assert.deepEqual(at("abcdef", "af"), [0, 0, 0, 1, 1, 1], "the nearest one still there");
+  assert.deepEqual(at("abcde", "xaYbde"), [1, 3, 4, 4, 5], "changes in several spots");
+  assert.deepEqual(at("abc", "xy"), [0, 1, 1], "nothing left");
+  assert.deepEqual(at("ab", ""), [-1, -1]);
 });

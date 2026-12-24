@@ -36,14 +36,14 @@ export const SETTINGS = {
  * Other things kept on this device: the last script opened, the day it was saved, the agent's token, the sites
  * that cut the main screen off (host names only, src/main-screen.mjs), the OBS password the person typed (it
  * never leaves this device), the take memory (takes per scene, the best), the name of the file the last
- * script came from (its takes' folder, TOOLS-499), `folderNames`, the recordings folder names the person typed in place of the agent's, per script (TOOLS-499),
+ * script came from (its takes' folder, TOOLS-499), `lastStudio` the Studio video it came from, `folderNames`, the recordings folder names the person typed in place of the agent's, per script (TOOLS-499),
  * and `obsAddress`, the OBS address the person typed for OBS on another computer or port, as typed (TOOLS-541;
  * none: this computer, 127.0.0.1:4455).
  */
 export const STORED = {
   lastScript: "prompter-last-script", lastSaved: "prompter-last-saved", agent: "prompter-agent", cutSites: "prompter-cut-sites",
   obsPassword: "prompter-obs-password", takes: "prompter-takes", lastName: "prompter-last-name",
-  folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address", retakes: "prompter-retakes",
+  lastStudio: "prompter-last-studio", folderNames: "prompter-folder-names", obsAddress: "prompter-obs-address", retakes: "prompter-retakes",
 };
 
 /**
