@@ -19,6 +19,20 @@ const SILENT_VOICE = () => {
   delete window.webkitSpeechRecognition;
 };
 
+/** A link's script is unpacked only once the test says so (window.__unpack()). */
+const SLOW_UNPACKING = () => {
+  const Real = window.DecompressionStream;
+  const go = new Promise((done) => { window.__unpack = done; });
+  window.DecompressionStream = class {
+    constructor(kind) {
+      const real = new Real(kind);
+      const slow = new TransformStream({ async transform(part, out) { await go; out.enqueue(part); } });
+      this.writable = slow.writable;
+      this.readable = slow.readable.pipeThrough(real);
+    }
+  };
+};
+
 export async function run({ browser, base, out }) {
   const checks = [];
   const screenshots = [];
@@ -235,18 +249,7 @@ export async function run({ browser, base, out }) {
     const { page, choose, context } = await start();
     await shows(page, "Alpha reads");
     await page.waitForFunction(() => location.hash.startsWith("#s="));
-    await context.addInitScript(() => {
-      const Real = window.DecompressionStream;
-      const go = new Promise((done) => { window.__unpack = done; });
-      window.DecompressionStream = class {
-        constructor(kind) {
-          const real = new Real(kind);
-          const slow = new TransformStream({ async transform(part, out) { await go; out.enqueue(part); } });
-          this.writable = slow.writable;
-          this.readable = slow.readable.pipeThrough(real);
-        }
-      };
-    });
+    await context.addInitScript(SLOW_UNPACKING);
     const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
     await page.reload();
     await helper;
@@ -256,6 +259,24 @@ export async function run({ browser, base, out }) {
     await page.evaluate(() => window.__unpack());
     await never(page, "video one");
     ok("a video chosen while a reloaded link still unpacks opens, and the link does not come back over it");
+    await context.close();
+  }
+
+  for (const broken of [false, true]) { // The video Studio has active, while the reloaded link still unpacks.
+    const { page, studio, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
+    await context.addInitScript(SLOW_UNPACKING);
+    studio.active = "b";
+    if (broken) await page.evaluate(() => history.replaceState(null, "", "#s=AAAA"));
+    const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
+    await page.reload();
+    await helper;
+    await never(page, "video two");
+    await page.evaluate(() => window.__unpack());
+    await shows(page, broken ? "Alpha reads one calm line of video two" : "Alpha reads one calm line of video one");
+    if (!broken) await never(page, "video two");
+    ok(broken ? "after a reloaded link that is broken, the video active in Studio opens" : "a reloaded link opens before the video active in Studio, which stays away");
     await context.close();
   }
 

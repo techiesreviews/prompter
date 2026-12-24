@@ -123,7 +123,7 @@ These can overlap: the next take can be starting while the one before is stoppin
 | idle | Record | starting | link is on | `src/obs.mjs` start |
 | idle | OBS says it begins a recording not asked for here | begins | none | `src/obs.mjs` watchBegins |
 | begins | OBS says it records | recording | take is null | `src/obs.mjs` recordChanged |
-| begins | OBS gives up, or, asked after the usual wait, does not record or does not answer | idle | asked again after a lost connection, until OBS counts as not found | `src/obs.mjs` recordChanged, watchBegins |
+| begins | OBS gives up, or, asked after the usual wait, does not record or does not answer | idle | asked again after a lost connection, until OBS counts as not found or wants a password | `src/obs.mjs` recordChanged, watchBegins |
 | stopping | Record | stopping and starting | the start waits for the stop | `src/obs.mjs` start |
 | starting | OBS says yes | taken, not begun | not recording already | `src/obs.mjs` start |
 | starting | OBS says it records, before its answer | recording | none | `src/obs.mjs` recordChanged |

@@ -1146,6 +1146,20 @@ test("TOOLS-659: only the OBS a take was left at can say it has stopped", async 
   }
 });
 
+test("TOOLS-658: a recording OBS began by itself is no longer waited for once OBS, back again, wants a password", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on" && !l.asking);
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  obs.password = "made-up";
+  obs.drop();
+  await until(() => l.state === "password");
+  await until(() => !takeRuns(l), 3 * FAST.wait);
+  l.turn(false);
+});
+
 test("TOOLS-659: a take OBS never answered ends once, also when the next take took its place or the password was typed again", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
@@ -1167,11 +1181,15 @@ test("TOOLS-659: a take OBS never answered ends once, also when the next take to
   assert.deepEqual(next.ended, [one, two]);
   next.l.turn(false);
 
-  const again = link(obs);
+  let again = null;
+  const onWith = []; // the takes told as ended, each time the page hears that the link is on
+  again = link(obs, { changed: () => { if (again?.l.state === "on") onWith.push(again.ended.length); } });
   await unanswered(again.l);
+  onWith.length = 0;
   again.l.turn(true, "");
   assert.deepEqual([again.ended, takeRuns(again.l)], [[], true], "not known until OBS answers");
   await until(() => again.l.state === "on");
+  assert.ok(onWith.length && onWith.every((n) => n === 1), `never on before the take is told as ended: ${onWith}`);
   assert.deepEqual([again.ended, again.recorded, takeRuns(again.l)], [[one], [false], false]);
   again.l.turn(false);
 
