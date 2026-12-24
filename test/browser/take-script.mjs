@@ -147,7 +147,7 @@ export async function run({ browser, base }) {
       socket.send(JSON.stringify({ type: "call", id: String(n), tool: "show_script", args: { markdown: scriptOf("agent's"), title: "From the agent", preset } }));
       for (const until = Date.now() + 5000; answers.length === n;) {
         assert.ok(Date.now() < until, "the agent gets an answer");
-        await page.waitForTimeout(20);
+        await page.waitForTimeout(20); // a poll: the answer goes to the stand-in relay, never on the page
       }
       return answers[n];
     };
