@@ -409,6 +409,15 @@ export function obsReason(link, access) {
 }
 
 /**
+ * Whether a take is under way in OBS, or may be: the page's one rule for it. A start on its way, one OBS took
+ * and has not begun (`pending`), one it never answered (`maybe`), a recording (also while the link reconnects:
+ * OBS may still record) and a stop OBS has not confirmed all count. With the link off nothing is known, and nothing counts.
+ */
+export function takeRuns(link) {
+  return link.on && Boolean(link.recording || link.starting || link.pending || link.maybe || link.stopping);
+}
+
+/**
  * The names of Chrome's local network permissions an OBS address needs (Chrome 142 and later): on this
  * computer, "apps on this device" (loopback-network); elsewhere on the network, local-network. The
  * older single name, local-network-access, covers both.
