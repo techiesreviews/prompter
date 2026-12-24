@@ -1,6 +1,7 @@
 // The script on the prompter stays during a take, whichever way another one comes in: a file that reads
 // slowly, a link, the person's agent. It waits for the end of the take, or the agent is told to try again.
 // A script the person pastes and opens during a take opens at once. (Studio's switches: studio.mjs.)
+// The take list, after OBS was turned off during a take, is here too.
 // A stand-in OBS (test/obs-standin.mjs) on a port of its own; never a real OBS.
 import assert from "node:assert/strict";
 import { encodeScript } from "../../src/core.mjs";
@@ -113,6 +114,25 @@ export async function run({ browser, base }) {
     await page.evaluate(() => document.querySelector("#obs-pop .obs").click());
     await shows(page, "third");
     ok("turning OBS off lets a waiting script open");
+    await end();
+  }
+
+  { // The take list, after OBS was turned off during a take.
+    const { page, obs, end } = await start();
+    const turnObs = () => page.evaluate(() => document.querySelector("#obs-pop .obs").click());
+    const take = page.locator("#files-pop .star").first();
+    await record(page);
+    await turnObs();
+    await page.locator("#saves-btn").evaluate((el) => el.click());
+    await page.locator("#files-pop:popover-open").waitFor();
+    assert.equal(await take.isDisabled(), true, "nobody said OBS stopped");
+    await turnObs();
+    await light(page, "recording");
+    assert.equal(await take.isDisabled(), true, "OBS still records it");
+    obs.press(false);
+    await page.locator("#files-pop .star:enabled").first().waitFor({ timeout: 5000 });
+    assert.equal(await page.getByText("OBS still writing").count(), 0);
+    ok("a take left recording when OBS was turned off can get its star once OBS is back and has stopped");
     await end();
   }
 

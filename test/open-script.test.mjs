@@ -229,7 +229,7 @@ const NO_TAKE = { on: true, state: "on", recording: false, starting: "", pending
 
 test("a take runs while OBS starts, records or stops one, and while it is not certain; never with OBS off", () => {
   assert.equal(takeRuns(NO_TAKE), false);
-  for (const part of [{ starting: "t" }, { pending: "t" }, { recording: true }, { recording: true, state: "lost" }, { maybe: "t" }, { stopping: true, state: "connecting" }]) {
+  for (const part of [{ starting: "t" }, { pending: "t" }, { recording: true }, { recording: true, state: "lost" }, { maybe: "t" }, { stopping: true, state: "connecting" }, { left: true, state: "connecting" }]) {
     assert.equal(takeRuns({ ...NO_TAKE, ...part }), true, JSON.stringify(part));
     assert.equal(takeRuns({ ...NO_TAKE, ...part, on: false, state: "off" }), false, `OBS off: ${JSON.stringify(part)}`);
   }
