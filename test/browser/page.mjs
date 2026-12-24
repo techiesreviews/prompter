@@ -3666,6 +3666,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
   await PW.locator(".section").first().waitFor();
   await endWin.close(); // by hand, as above
+  await PW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut"); // its note closes an open popover
   await PW.evaluate(() => { window.__said.length = 0; });
   const [wordsWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await PW.waitForTimeout(600);
@@ -3676,6 +3677,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\n\n### **1 · MORE RULES · 01:00**\n\n- More rules: ${cut2}/cuts\n\nAnother site that cuts.\n`, "lex", base));
   await PW.locator(".section").first().waitFor();
   await wordsWin.close();
+  await PW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut"); // its note closes an open popover
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; });
   const before = wins.length;
   await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
