@@ -87,3 +87,89 @@ test("Studio skips updates during a read, including a read that starts while the
   await setImmediate();
   assert.equal(scripts.now.text, "Pasted");
 });
+
+/** A Prompter linked to a Studio whose saved texts are `texts[videoId]`. */
+function linked(texts, script = {}) {
+  const suite = new EventTarget();
+  const scripts = openScripts();
+  if (script.text) scripts.open(script);
+  const at = { taking: false };
+  const client = { readRole: async (id, role) => (role === "prompter" && texts[id] ? { text: texts[id] } : null) };
+  const studio = linkStudio(suite, client, scripts, () => at.taking, (text, studioId) => scripts.open({ text, studioId }));
+  const emit = async (type, detail) => {
+    suite.dispatchEvent(new CustomEvent("techies:" + type, { detail }));
+    await setImmediate();
+  };
+  return {
+    scripts, at, emit,
+    save: (videoId) => emit("helperevent", { type: "file-changed", videoId, role: "prompter" }),
+    choose: (videoId) => emit("helperevent", { type: "active-changed", videoId }),
+    async endTake() { at.taking = false; studio.idle(); await setImmediate(); },
+  };
+}
+
+test("a video chosen in Studio during a take opens when the take ends, and its saves come through", async () => {
+  const texts = { A: "A1", B: "B1" };
+  const p = linked(texts);
+  await p.emit("helperready", { activeId: "A" });
+  p.at.taking = true;
+  await p.choose("B");
+  assert.equal(p.scripts.now.text, "A1");
+  await p.endTake();
+  assert.equal(p.scripts.now.text, "B1");
+  texts.B = "B2";
+  await p.save("B");
+  assert.equal(p.scripts.now.text, "B2");
+});
+
+test("choosing the first video again during a take leaves its script open", async () => {
+  const p = linked({ A: "A1", B: "B1" });
+  await p.emit("helperready", { activeId: "A" });
+  p.at.taking = true;
+  await p.choose("B");
+  await p.choose("A");
+  await p.endTake();
+  assert.equal(p.scripts.now.text, "A1");
+});
+
+test("a save during a take is picked up when the take ends, once", async () => {
+  const texts = { A: "A1" };
+  const p = linked(texts);
+  await p.emit("helperready", { activeId: "A" });
+  p.at.taking = true;
+  texts.A = "A2";
+  await p.save("A");
+  await p.endTake();
+  assert.equal(p.scripts.now.text, "A2");
+  const { now } = p.scripts;
+  await p.endTake();
+  assert.equal(p.scripts.now, now);
+});
+
+test("a script opened by hand during a take is not replaced when the take ends", async () => {
+  const p = linked({ A: "A1", B: "B1" });
+  await p.emit("helperready", { activeId: "A" });
+  p.at.taking = true;
+  await p.choose("B");
+  p.scripts.open({ text: "Pasted" });
+  await p.endTake();
+  assert.equal(p.scripts.now.text, "Pasted");
+});
+
+test("after a reload a Studio script catches up and follows later saves", async () => {
+  const texts = { A: "A2", B: "B1" };
+  const p = linked(texts, { text: "A1", studioId: "A" });
+  await p.emit("helperready", { activeId: "B" });
+  assert.equal(p.scripts.now.text, "A2");
+  texts.A = "A3";
+  await p.save("A");
+  assert.equal(p.scripts.now.text, "A3");
+});
+
+test("after a reload a script opened by hand is never replaced by Studio", async () => {
+  const p = linked({ A: "A1" }, { text: "Pasted" });
+  await p.emit("helperready", { activeId: "A" });
+  await p.save("A");
+  await p.choose("A");
+  assert.equal(p.scripts.now.text, "Pasted");
+});
