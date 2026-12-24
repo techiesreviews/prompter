@@ -1,0 +1,530 @@
+# State machines
+
+Every part of this app that moves through a fixed set of states: what the states are, what must always hold, and which moves exist. The last column of each table names the file and the function that makes the move.
+
+An **explicit** machine is defined in one place in the code. An **implicit** one is spread over flags, timers or files, so nothing in the code stops a wrong move.
+
+Keep this file up to date: a change that adds, removes or guards a move also changes its table here, and names the test that covers it.
+
+## Overview
+
+13 machines: 4 explicit, 9 implicit.
+
+| Machine | Type | Risk | What it does |
+| --- | --- | --- | --- |
+| The script stays during a take | explicit | high | Keeps the open script on the prompter while OBS starts, records or stops a take, and opens what waited afterwards. |
+| Recording a take in OBS | implicit | high | Follows one recording from pressing Record to OBS having stopped, also when OBS answers late, not at all, or the connection drops. |
+| Following the video chosen in Studio | implicit | high | Opens the script of the video chosen in Studio, and waits while you are reading or recording. |
+| Take list on the page | implicit | medium | Remembers which takes were made for each scene, which are still being written, and which one has the star. |
+| Opening a script | explicit | high | Makes sure the last script asked for is the one on the prompter. |
+| OBS connection | implicit | high | Finds OBS, signs in and comes back by itself after a lost connection. |
+| CamFrame camera link | implicit | medium | Checks whether the camera app runs, sends it camera changes, and saves the two layouts once. |
+| Agent link (page side) | implicit | low | Shows whether an agent or the Producer has introduced itself on this page's pairing. The same machine exists in script-editor and producer. |
+| Relay pairing (server side) | explicit | low | The server's record of a page's connection. The same machine exists in producer, and a similar one in script-editor. |
+| Cue box from the Producer | implicit | medium | Holds up to three cues, shows one over the script, and remembers which were used or skipped. |
+| Main screen window | implicit | medium | Tracks the second window that shows pages to viewers: not open, open, or closed and cut off. |
+| Auto-scroll and voice scroll | implicit | medium | Decides what moves the text: the timer, your voice, your hand, or nothing while a cue or your own words are up. |
+| Speech recognition keeper | explicit | medium | Restarts the browser's speech service when it stops, and gives up after 15 seconds of failures. |
+
+## The script stays during a take
+
+One rule for every way a script can open. `takeRuns` in `src/obs.mjs` says whether a take is under way or may be. `takeHold` in `src/open-script.mjs` says whether it keeps the open script.
+
+Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take runs while OBS starts, records or stops one" to the end; `test/browser/take-script.mjs` (files, links, pasting, OBS off, the agent); `test/browser/studio.mjs`, "a video chosen after OBS said yes, before it records, opens only when the take has ended".
+
+**Kept in**
+
+- `src/open-script.mjs`, takeHold: timer, over
+- `src/open-script.mjs`, openScripts: wanted, waiters
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| free | no take runs, or the start screen is up: a script opens at once |
+| held, sure | OBS says it records |
+| held, in doubt | a take is starting or stopping, OBS is out of reach, or it does not answer |
+| let go | the doubt has lasted ten minutes (`DOUBT_MS`) |
+
+**Must always hold**
+
+- Nothing but the person's own paste replaces the open script while it is held.
+- Only the newest script still wanted opens afterwards.
+- A script that waits always opens in the end.
+- While OBS says it records, and while the page scrolls or follows the voice, no time limit lets the script go.
+
+**What each way does while the script is held**
+
+| Way in | What happens |
+| --- | --- |
+| File, dropped file, video folder | waits |
+| Link in the address, Back or Forward to a script | waits; a link that cannot open leaves the script and the take alone |
+| Video chosen or saved in Studio | waits; a save never takes the place of a file or link that waits |
+| Agent or Producer (`show_script`) | refused before anything changes, with "Try again after the take" |
+| Paste a script | opens at once: the person did it by hand |
+| Demo, Continue | only on the start screen, where nothing is held |
+| Back to the start | asks OBS to stop a take started here, then shows the start screen |
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| free | a take starts | held, in doubt | a script is open | `src/obs.mjs` takeRuns |
+| held, in doubt | OBS says it records | held, sure | connected | `src/open-script.mjs` takeHold |
+| held, sure | stop asked, or connection lost | held, in doubt | none | `src/open-script.mjs` takeHold |
+| held, in doubt | ten minutes pass | let go | the page does not scroll or follow the voice | `src/open-script.mjs` takeHold |
+| let go | OBS says it records | held, sure | none | `src/open-script.mjs` takeHold |
+| held | OBS says it stopped, or OBS is turned off | free | none | `src/app.js` scriptFree |
+
+## Recording a take in OBS
+
+Follows one recording from pressing Record to OBS having stopped, also when OBS answers late, not at all, or the connection drops.
+
+Type: implicit. Risk: high. Tests: `test/obs.test.mjs`. For a take the link let go: the two tests that start with "TOOLS-659".
+
+**Kept in**
+
+- `src/obs.mjs`, obsLink: link.starting, pending, recording, stopping, take, maybe, calledOff, left
+- `src/obs.mjs`, obsLink: restoreTo, unsure, counted, and the list `left`
+
+**States**
+
+These can overlap: the next take can be starting while the one before is stopping, and OBS can say it records before it answers the start.
+
+| State | Meaning |
+| --- | --- |
+| idle | none of the fields set |
+| starting | starting holds the take name: OBS is being asked, or the take waits for the stop before it |
+| taken, not begun | pending holds the name: OBS said yes and has not said it records |
+| recording | recording true, take holds the name (null when OBS itself started it) |
+| stopping | stopping true: a stop is held until OBS says it stopped |
+| maybe | maybe holds the name: the start got no answer |
+| let go | the name is in the list `left`: the link was turned off, or a next take took the place of an unanswered one, and OBS has not said it stopped |
+
+**Must always hold**
+
+- One take at a time.
+- A take that was counted is told to the page as ended exactly once.
+- A take let go is told as ended only when OBS says it does not record.
+- OBS gets its own file name back after the take starts.
+- A recording started in OBS itself is never treated as our take.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| idle | Record | starting | link is on | `src/obs.mjs` start |
+| stopping | Record | stopping and starting | the start waits for the stop | `src/obs.mjs` start |
+| starting | OBS says yes | taken, not begun | not recording already | `src/obs.mjs` start |
+| starting | OBS says it records, before its answer | recording | none | `src/obs.mjs` recordChanged |
+| taken, not begun | OBS says it records | recording | none | `src/obs.mjs` recordChanged |
+| starting | no answer | maybe | none | `src/obs.mjs` start |
+| maybe | OBS records | recording | none | `src/obs.mjs` settle, recordChanged |
+| maybe | next take starts | let go | none | `src/obs.mjs` start |
+| recording | Stop | stopping | none | `src/obs.mjs` stop |
+| stopping | OBS says stopped | idle | none | `src/obs.mjs` stopEnded |
+| taken, not begun | OBS gives up | idle | told as not recorded | `src/obs.mjs` recordChanged |
+| recording, taken or maybe | link turned off | let go | the page is not told yet | `src/obs.mjs` turn |
+| let go | OBS says it does not record, or that it stopped | idle | told once | `src/obs.mjs` endLeft |
+
+## Following the video chosen in Studio
+
+Opens the script of the video chosen in Studio, and waits while you are reading or recording.
+
+Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a save in Studio during a take never takes the place of a file that waits".
+
+**Kept in**
+
+- `src/open-script.mjs`, linkStudio: active, pending, seen, started
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| not following | active is empty |
+| following | active holds a video id |
+| waiting | pending holds a video that came while the reader was busy |
+| loading | ask() token taken, file being read |
+
+Busy means the page scrolls, follows the voice, or the script is held (The script stays during a take).
+
+**Must always hold**
+
+- The script never changes while a take keeps it, or while the page scrolls.
+- The newest chosen video wins.
+- A script opened by hand, also one that still waits, is never replaced by a save.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| following | another video chosen | loading | reader not busy | `src/open-script.mjs` load |
+| following | another video chosen while busy | waiting | none | `src/open-script.mjs` load |
+| waiting | reader free | loading | same script still open, and no file or link waits | `src/open-script.mjs` idle |
+| waiting | reader free, and a newer file or link waits | following | none | `src/open-script.mjs` idle |
+| loading | text read | following | newest request, not busy | `src/open-script.mjs` load |
+| loading | reader became busy | waiting | newest request | `src/open-script.mjs` load |
+
+## OBS connection
+
+Finds OBS, signs in and comes back by itself after a lost connection.
+
+Type: implicit. Risk: high. Tests: test/obs.test.mjs.
+
+**Kept in**
+
+- `src/obs.mjs`, link.on, state, misses
+- `src/obs.mjs`, sock
+- `src/obs.mjs`, ready
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| off | on false |
+| connecting | state connecting |
+| on | state on, ready equals sock |
+| reconnecting | one or two misses |
+| lost | three misses, tries every 10 seconds |
+| password | OBS asks for a password |
+| wrong | password refused |
+
+**Must always hold**
+
+- Requests go only to a signed-in connection.
+- After a reconnect OBS is asked what it is doing before the page says anything.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| off | turn on | connecting | none | `src/obs.mjs` turn |
+| connecting | signed in | on | none | `src/obs.mjs` afterConnect |
+| on | connection closes | reconnecting | none | `src/obs.mjs` miss |
+| reconnecting | third miss | lost | none | `src/obs.mjs` obsAfterMiss |
+| lost | OBS answers | on | none | `src/obs.mjs` afterConnect |
+| on | turn off | off | none | `src/obs.mjs` turn |
+
+## Opening a script
+
+Makes sure the last script asked for is the one on the prompter.
+
+Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`.
+
+**Kept in**
+
+- `src/open-script.mjs`, openScripts: now, asked, wanted, waiters
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| empty | scriptState with no text |
+| asking | an ask() token is out |
+| waiting | a turn() is out: the script is ready and a take keeps the open one |
+| open | now holds the script |
+
+**Must always hold**
+
+- An older request never replaces a newer script.
+- Timers of an old script do nothing.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| empty or open | file, link, folder or Studio | asking | none | `src/open-script.mjs` ask |
+| asking | text ready | open | token still newest, script not held | `src/app.js` openScript |
+| asking | text ready during a take | waiting | token still newest | `src/open-script.mjs` turn |
+| waiting | the take has ended | open | still the newest | `src/open-script.mjs` idle |
+| waiting | a newer script, or the start screen | dropped | none | `src/open-script.mjs` replace |
+| open | close | empty | none | `src/open-script.mjs` close |
+
+## Take list on the page
+
+Remembers which takes were made for each scene, which are still being written, and which one has the star.
+
+Type: implicit. Risk: medium. Tests: `test/browser/record-light.mjs`; `test/browser/take-script.mjs`, "a take left recording when OBS was turned off can get its star once OBS is back and has stopped"; `test/obs.test.mjs` for the link's messages.
+
+**Kept in**
+
+- `src/app.js`, takeOf
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| asked | entry with counted false |
+| counted | entry with counted true: the take number is used |
+| ended | entry removed |
+
+**Must always hold**
+
+- Every counted take is removed when it ends, also when OBS was turned off meanwhile: then once OBS is back and says so.
+- In the takes list, a take still being written cannot get a star; every finished take can.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| asked | OBS was asked to record | counted | none | `src/app.js` countTake |
+| asked | start refused | ended | not counted | `src/app.js` toggleTake |
+| counted | OBS link says ended | ended | none | `src/app.js` takeEnded |
+
+## CamFrame camera link
+
+Checks whether the camera app runs, sends it camera changes, and saves the two layouts once.
+
+Type: implicit. Risk: medium. Tests: test/camframe-link.test.mjs and test/camframe.test.mjs.
+
+**Kept in**
+
+- `src/camframe.mjs`, link { on, state, misses, session }
+- `src/camframe.mjs`, seq
+- `src/camframe.mjs`, cueSeq
+- `src/camframe.mjs`, layouts
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| off | on false |
+| looking | turned on, nothing heard yet |
+| on | last check answered |
+| reconnecting | one or two misses |
+| lost | three misses |
+| saving layouts | layouts.busy equals session |
+
+**Must always hold**
+
+- An older answer never replaces a newer one.
+- A camera change for a script line that passed is dropped.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| off | turn on | looking | none | `src/camframe.mjs` turn |
+| looking | answer | on | newest check | `src/camframe.mjs` camframeAfterCheck |
+| on | missed check | reconnecting | none | `src/camframe.mjs` camframeAfterCheck |
+| reconnecting | third miss | lost | none | `src/camframe.mjs` camframeAfterCheck |
+| on | turn off | off | none | `src/camframe.mjs` turn |
+
+## Cue box from the Producer
+
+Holds up to three cues, shows one over the script, and remembers which were used or skipped.
+
+Type: implicit. Risk: medium. Tests: test/suggestions.test.mjs.
+
+**Kept in**
+
+- `src/suggestions.mjs`, items
+- `src/suggestions.mjs`, opened
+- `src/suggestions.mjs`, aside
+- `src/app.js`, askShowing
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| empty | no items |
+| waiting | items, box closed |
+| showing | askShowing true |
+| set aside | aside true in a live show |
+
+**Must always hold**
+
+- The cue being read is not swapped for a new one.
+- A used or skipped cue does not come back.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| empty | push | waiting | none | `src/suggestions.mjs` push |
+| waiting | open, or live show | showing | none | `src/suggestions.mjs` boxOpen |
+| showing | Used | waiting | none | `src/suggestions.mjs` use |
+| showing | Skip | showing | more items | `src/suggestions.mjs` skip |
+| showing | Close | set aside | live show | `src/suggestions.mjs` close |
+| set aside | new cue | showing | none | `src/suggestions.mjs` push |
+
+## Main screen window
+
+Tracks the second window that shows pages to viewers: not open, open, or closed and cut off.
+
+Type: implicit. Risk: medium. Tests: test/main-screen.test.mjs, test/helper.test.mjs and browser tests.
+
+**Kept in**
+
+- `src/app.js`, mainWin
+- `src/app.js`, helperScreen
+- `src/app.js`, helperOpening
+- `src/app.js`, helperSeq
+- `src/app.js`, connectBtn.dataset.on (true, false, cut)
+- `src/app.js`, prepRun
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| not open | dataset.on false |
+| opening | helperOpening true |
+| open | dataset.on true |
+| cut off | dataset.on cut |
+| opening pages early | prepRun set |
+
+**Must always hold**
+
+- No page opens early while a take runs.
+- A page of an old script never appears after a new one opened.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| not open | Connect | open | window allowed | `src/app.js` connect |
+| open | window gone | cut off | none | `src/app.js` connect |
+| cut off | Connect | open | none | `src/app.js` connect |
+| open | Connect and pre-open | opening pages early | no take runs | `src/app.js` connectAndPreopen |
+| opening pages early | take starts or new script | open | none | `src/app.js` dropPrep |
+
+## Auto-scroll and voice scroll
+
+Decides what moves the text: the timer, your voice, your hand, or nothing while a cue or your own words are up.
+
+Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.mjs and browser tests.
+
+**Kept in**
+
+- `src/app.js`, autoOn
+- `src/app.js`, voiceOn
+- `src/app.js`, askShowing
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| still | autoOn and voiceOn false |
+| auto | autoOn true |
+| auto, waiting | autoOn true while a cue box or own words are up |
+| voice | voiceOn true |
+| voice, held | voiceOn true while a hand scroll or cue box holds it |
+
+**Must always hold**
+
+- Only one thing moves the text at a time.
+- After a cue closes the text goes on from where it was.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| still | Play | auto | none | `src/app.js` setAuto |
+| auto | cue box opens | auto, waiting | none | `src/app.js` runAuto |
+| still | voice on | voice | none | `src/app.js` startVoice |
+| voice | hand scroll or cue box | voice, held | none | `src/app.js` voiceCatchUp |
+| voice | voice off or fatal error | still | none | `src/app.js` stopVoice |
+
+## Speech recognition keeper
+
+Restarts the browser's speech service when it stops, and gives up after 15 seconds of failures.
+
+Type: explicit. Risk: medium. Tests: test/speech.test.mjs.
+
+**Kept in**
+
+- `src/speech.mjs`, s { on, rec, gen, fails, failingSince, reconnecting, local }
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| off | on false |
+| listening | rec set |
+| restarting | reconnecting true |
+| given up | on false after a fatal error |
+
+**Must always hold**
+
+- A retired session's late words are dropped.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| off | start | listening | none | `src/speech.mjs` start |
+| listening | session ends | restarting | none | `src/speech.mjs` ended |
+| restarting | new session | listening | none | `src/speech.mjs` spawn |
+| restarting | fails too long | given up | none | `src/speech.mjs` give |
+| listening | stop | off | none | `src/speech.mjs` stop |
+
+## Agent link (page side)
+
+Shows whether an agent or the Producer has introduced itself on this page's pairing. The same machine exists in script-editor and producer.
+
+Type: implicit. Risk: low. Tests: test/relay-link.test.mjs and test/link.test.mjs.
+
+**Kept in**
+
+- `src/relay-link.mjs`, link { token, producer, ws, state, retry, failed }
+- `src/relay-link.mjs`, tokenWait
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| off | no token |
+| waiting | token, no agent heard |
+| on | an agent has introduced itself or made a call on this pairing; it stays on while the agent is quiet |
+| elsewhere | another tab took the link |
+| failed | failed true: no token could be fetched |
+
+**Must always hold**
+
+- One token at a time.
+- A replaced token is revoked.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| off | Wait for MCP | waiting | token fetched | `src/relay-link.mjs` waitForAgent |
+| off | Producer hands over a token | waiting | only from the page that opened this tab | `src/relay-link.mjs` adopt |
+| waiting | agent heard | on | none | `src/relay-link.mjs` onMessage |
+| on | another tab | elsewhere | none | `src/relay-link.mjs` connect |
+| elsewhere | Use here | waiting | none | `src/relay-link.mjs` useHere |
+| on | Disconnect or expiry | off | none | `src/relay-link.mjs` forget |
+| on | connection drops | on | reconnects by itself | `src/relay-link.mjs` connect |
+
+## Relay pairing (server side)
+
+The server's record of a page's connection. The same machine exists in producer, and a similar one in script-editor.
+
+Type: explicit. Risk: low. Tests: test/relay.test.mjs.
+
+**Kept in**
+
+- `src/relay.mjs`, stored meta { createdAt, expiresAt, revoked, agent }
+- `src/relay.mjs`, pending calls
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| none | no meta |
+| valid | meta, not revoked, not expired |
+| revoked | revoked true until its alarm |
+| expired | time passed |
+
+**Must always hold**
+
+- A revoked token never works again.
+- Only the newest tab gets calls.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| none | tab connects | valid | token is young | `src/relay.mjs` meta |
+| valid | Disconnect | revoked | none | `src/relay.mjs` revoke |
+| valid | time passes | expired | none | `src/relay.mjs` alarm |
