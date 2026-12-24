@@ -3666,6 +3666,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await PW.goto(await makeLink("### **INTRO · 00:00**\n\nJust words.\nNothing to open.\n", "lex", base));
   await PW.locator(".section").first().waitFor();
   await endWin.close(); // by hand, as above
+  await PW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   await PW.evaluate(() => { window.__said.length = 0; });
   const [wordsWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await PW.waitForTimeout(600);
@@ -3675,7 +3676,12 @@ export async function run({ browser, base, mode, dist, out }) {
   // its site is remembered so the next run leaves it for its own window.
   await PW.goto(await makeLink(`### **INTRO · 00:00**\n\n- Plain: ${site}/plain\n\nHello there.\n\n### **1 · MORE RULES · 01:00**\n\n- More rules: ${cut2}/cuts\n\nAnother site that cuts.\n`, "lex", base));
   await PW.locator(".section").first().waitFor();
+  // The page at the reading line goes to the open main screen first, and well before the close (as above):
+  // a page sent after the close would open a new main screen by itself, before Connect here.
+  await wordsWin.waitForURL(`${site}/plain`, { timeout: 5000 });
+  await PW.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 31000; });
   await wordsWin.close();
+  await PW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; });
   const before = wins.length;
   await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);

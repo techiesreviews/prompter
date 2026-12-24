@@ -182,7 +182,8 @@ const obsHere = () => obsAddress(store.get(STORED.obsAddress)) || obsAddress("")
 // Chrome's local network permission for OBS's address: "denied" once the person (or a policy) said no, else ""
 // (watchObsAccess). OBS not found while it is denied reads as the browser blocking it.
 let obsAccessNow = "";
-const obs = obsLink({ url: obsHere().url, clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
+let studio = null; // Studio's link (linkStudio), made at the end of this file
+const obs = obsLink({ url: obsHere().url, clock: window, changed: () => { drawRecord(); sayTake(); if (prepRun && takeRuns()) endPrep(); takeSites(); studio?.idle(); }, began: (name) => countTake(name), ended: (name, recorded) => takeEnded(name, recorded) });
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
@@ -215,11 +216,14 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   const video = videoKey(parsed.map((s) => s.title));
   const given = videoName(name);
   const lastText = given ? "" : store.get(LAST_KEY);
-  const known = given ? "" : (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
+  const before = studioId && !isEmpty() && scripts.now.studioId === studioId ? scripts.now : null; // Studio saved this script again
+  const known = given ? "" : before?.name || (!isEmpty() && video === videoHere() && scripts.now.name) || nameOf(takesBook(), video)
     || (lastText && videoKey(parse(lastText).map((s) => s.title)) === video ? store.get(STORED.lastName) || "" : "");
   dropPrep();
   dropSpot();
-  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known) });
+  // Saved again, the page on the main screen stays as it is.
+  const onScreen = before && { shownUrl: before.shownUrl, ownShown: before.ownShown, ownUrl: before.ownUrl };
+  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen });
   showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -227,25 +231,33 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     // the script and date it had; kept but its date not, Continue shows no date.
     const oldDate = store.get(LAST_SAVED_KEY);
     const oldName = store.get(STORED.lastName);
+    const oldStudio = store.get(STORED.lastStudio);
     store.del(LAST_SAVED_KEY);
     store.del(STORED.lastName);
+    store.del(STORED.lastStudio);
     const kept = store.set(LAST_KEY, text);
     notKept = kept ? null : firstPart(text); // named as Continue names a remembered script
     if (kept) {
       store.set(LAST_SAVED_KEY, script.saved || "");
       if (script.name) store.set(STORED.lastName, script.name); // the takes' folder stays the same on Continue
+      if (studioId) store.set(STORED.lastStudio, studioId); // Studio's later saves still come through after a reload
     } else {
       if (oldDate !== null) store.set(LAST_SAVED_KEY, oldDate);
       if (oldName !== null) store.set(STORED.lastName, oldName);
+      if (oldStudio !== null) store.set(STORED.lastStudio, oldStudio);
     }
   }
   root.dataset.view = "script";
   $(".empty").hidden = true;
-  window.scrollTo(0, 0);
-  render();
-  drawOwn();
+  if (before) redrawSaved(before);
+  else {
+    window.scrollTo(0, 0);
+    render();
+    drawOwn();
+  }
   runAuto();
   setStatus(label);
+  queueMicrotask(() => studio?.idle()); // a change from Studio that waited for this script to open
   sendFavourites();
   drawAsk(); // a cue that showed by itself over the start screen waits behind the pill now
   if (helperScreen) askSites(true); // a script opened while connected: the main screen asks about its new sites too
@@ -272,6 +284,47 @@ const DEMO_NAME = "Prompter demo";
 function openDemo() {
   if (location.hash !== "#demo") history[isEmpty() ? "pushState" : "replaceState"](null, "", "#demo");
   return openScript(DEMO_SCRIPT, { fromLink: true, remember: false, name: DEMO_NAME });
+}
+
+// Studio saved the open script again: the line at the reading line stays there, a question that waits stays up,
+// and the retake marks stay on their lines.
+function redrawSaved(before) {
+  const script = scripts.now;
+  const sources = () => [...main.querySelectorAll("[data-k]")].map((el) => Number(el.dataset.source));
+  const words = (lines) => lines.map((line) => line.join(" "));
+  const oldSources = sources();
+  let to = [];
+  anchorQuiet = true;
+  try {
+    keepPlace(() => {
+      render();
+      to = matchLines(words(before.voiceLines), words(script.voiceLines));
+      const own = before.ownWords;
+      const next = own.stops[own.up]?.next;
+      Object.assign(script.ownWords, sameStop(own, script.ownWords.stops, to.slice(next).find((k) => k >= 0) ?? script.voiceLines.length));
+      script.ownWords.ended = own.ended;
+      drawOwn();
+      if (script.shownUrl || script.ownUrl) markShown();
+    }, { redraw: true, lineOf: (k) => to[k] });
+  } finally { anchorQuiet = false; }
+  if (ownUp()) refitOwn();
+  if (script.anchorDue !== null) script.anchorDue = window.scrollY;
+
+  const key = videoKey([before.text]);
+  const book = retakeBook();
+  if (!book.some((mark) => mark?.script === key)) return;
+  const newSources = sources();
+  for (const mark of book) {
+    if (mark?.script !== key) continue;
+    mark.script = videoKey([script.text]);
+    // The mark's `text` and `word` stay: they are what was said in that take, also when the line was reworded.
+    const k = to[oldSources.indexOf(mark.line)];
+    if (newSources[k] === undefined) continue;
+    mark.line = newSources[k];
+    mark.section = script.sections[script.voiceSections[k]].title;
+  }
+  saveRetakes(book);
+  showRetakes();
 }
 
 /** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
@@ -331,7 +384,9 @@ async function route() {
     if (parse(text).length) {
       preset = prefs.save("preset", p);
     }
-    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved, name }))) {
+    // After a reload the address holds the script this browser kept last: one from Studio still follows Studio.
+    const studioId = text === store.get(LAST_KEY) ? store.get(STORED.lastStudio) || "" : "";
+    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved, name, studioId }))) {
       showStart();
       showAlert("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
     }
@@ -3094,6 +3149,7 @@ function setAuto(on) {
   autoOn = on;
   autoBtn.setAttribute("aria-pressed", String(on));
   runAuto();
+  studio?.idle();
 }
 let autoTipTimer = 0;
 // While Follow my voice is on, play is greyed out and its tip says why (no status pops up). While the
@@ -3238,7 +3294,8 @@ function rowBoxes(el) {
 // Only while Follow my voice's own move is in progress (until its scrollend, the reader's own scroll or section jump, or 2 s if none comes)
 // does the row of the next word to say go to the reading line instead.
 // Text only redraws the script. Find the paused question again, or the spoken line by its data-k.
-function keepPlace(change, { redraw = false } = {}) {
+// A script saved again in Studio may have moved its lines: `lineOf` gives the new data-k of an old one.
+function keepPlace(change, { redraw = false, lineOf = (k) => k } = {}) {
   if (ownUp()) {
     change();
     refitOwn();
@@ -3256,6 +3313,7 @@ function keepPlace(change, { redraw = false } = {}) {
   // Below the last line (the page scrolls into the bottom padding): hold the last line's distance.
   let keep = cur || onRow || lines.find((el) => el.getBoundingClientRect().bottom > y) || lines.at(-1);
   if (!keep) { change(); followLine(); return; }
+  const scrolledFrom = window.scrollY;
   // The row of that line at the reading line (a line in a paragraph may wrap, or share a row with
   // others): inside it, a share of its height (rows grow too); above it (in the room between paragraphs), the same distance in pixels to its letters.
   const top = () => keep.getBoundingClientRect().top;
@@ -3278,7 +3336,8 @@ function keepPlace(change, { redraw = false } = {}) {
   const fromLetters = y - row.letters;
   change();
   if (redraw) {
-    keep = main.querySelector(`[data-k="${keep.dataset.k}"]`);
+    keep = main.querySelector(`[data-k="${lineOf(keep.dataset.k)}"]`);
+    if (!keep) { followLine(); return; }
     if (cur) cur = keep;
   }
   // (The voice path scrolls at once, not smoothly: this is a settings change, not a move on. The move now
@@ -3297,6 +3356,7 @@ function keepPlace(change, { redraw = false } = {}) {
       : r.letters + fromLetters;
     reading.bring(keep, { at: at - top() });
   }
+  ownJump(scrolledFrom);
   followLine();
   if (cur && voiceScrolling && Number(cur.dataset.k) === voiceBrought) voiceBroughtWord = Math.max(voiceBroughtWord, aim);
 }
@@ -3382,6 +3442,15 @@ let voiceBroughtWord = 0; // and the next word to hear in it then
 function endVoiceMove() {
   voiceScrolling = false;
   clearTimeout(voiceScrollTimer);
+}
+// A settings change puts the page in its new place at once, but the browser reports that scroll and its
+// "scrollend" a frame later. A line heard in between has started a new move by then, and those late events
+// are not the reader stopping it: the scroll is already counted here, and that one "scrollend" is let pass.
+let jumpEndDue = false;
+function ownJump(from) {
+  if (window.scrollY === from) return;
+  scrollWas = window.scrollY;
+  jumpEndDue = SCROLLEND;
 }
 function voiceCatchUp() {
   const cur = main.querySelector(".cur");
@@ -3639,6 +3708,7 @@ function stopVoice(message = "") {
     resumeAuto = false;
     setAuto(true); // while the cue box shows, the scrolling waits for it
   }
+  queueMicrotask(() => studio?.idle());
 }
 
 // Retake marks stay on this device. Key by the actual script, since two unrelated scripts
@@ -3655,6 +3725,12 @@ function retakeBook() {
 function scriptRetakes() {
   const key = videoKey([scripts.now.text]);
   return retakeBook().filter((mark) => mark?.script === key);
+}
+function saveRetakes(book) {
+  const saved = store.set(STORED.retakes, JSON.stringify(book));
+  if (!saved && !unsavedRetakes) setStatus("Retakes can’t be saved on this device. Please download them before closing this tab.");
+  unsavedRetakes = saved ? null : book;
+  $('[data-action="retakes"]').title = saved ? "" : "Only in this tab. Download before closing.";
 }
 function showRetakes() {
   const button = $('[data-action="retakes"]');
@@ -3689,10 +3765,7 @@ function retake(results, place) {
   book.push({ script: videoKey([script.text]), project: projectHere(), section: script.sections[script.voiceSections[line]].title,
     line: Number(el.dataset.source), word: start.word + 1, text: el.textContent, time: new Date(now).toISOString(),
     take: recording ? obs.take : null, recordingMs: recording ? Math.max(0, now - obs.since) : null });
-  const saved = store.set(STORED.retakes, JSON.stringify(book));
-  if (!saved && !unsavedRetakes) setStatus("Retakes can’t be saved on this device. Please download them before closing this tab.");
-  unsavedRetakes = saved ? null : book;
-  $('[data-action="retakes"]').title = saved ? "" : "Only in this tab. Download before closing.";
+  saveRetakes(book);
   showRetakes();
   // Forget both the bad take and the command, including any label they might have opened.
   script.voice = voiceFrom(script.voice, line, results);
@@ -3940,14 +4013,6 @@ async function submitPaste() {
   setStatus("Opened pasted script"); // after the window: its own status line goes away with it
 }
 
-// A file's last-saved time as the day on this device (YYYY-MM-DD). Null when the browser gives none, or only
-// "now" (some pickers and cloud files do when they do not know), because the date is never guessed.
-function localDay(ms) {
-  const d = new Date(ms);
-  if (!ms || Number.isNaN(d.getTime()) || Math.abs(Date.now() - ms) < 5000) return null;
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
 async function loadFile(file) {
   if (!file) return;
   if (file.size > MAX_DECODED_BYTES) { showAlert("That file is too large for a script."); return; }
@@ -4062,7 +4127,7 @@ let scrollWas = window.scrollY;
 window.addEventListener("scroll", () => {
   const was = scrollWas;
   scrollWas = window.scrollY;
-  if (!voiceOn) return;
+  if (!voiceOn || scrollWas === was) return; // (already counted: ownJump)
   if (voiceScrolling && !handScrolling && Math.abs(voiceTarget - scrollWas) <= Math.abs(voiceTarget - was)) return;
   handScroll(true);
 }, { passive: true });
@@ -4083,9 +4148,12 @@ window.addEventListener("pointermove", (e) => {
 }, { passive: true, capture: true });
 window.addEventListener("blur", handLetGo); // the window itself (not captured, so no element's blur)
 window.addEventListener("scrollend", () => {
+  const late = jumpEndDue;
+  jumpEndDue = false;
   if (handHeld) return; // the thumb is still held: the place comes when it is let go
   if (snap.gliding) return; // each frame of a snap glide is a scroll of its own: the glide's end says when it lands
   const ours = voiceScrolling && !handScrolling && Math.abs(window.scrollY - voiceTarget) <= 2;
+  if (late && voiceScrolling && !handScrolling && !ours) return; // the new move goes on, and ends by itself
   endVoiceMove();
   if (ours) { voiceCatchUp(); return; }
   handScrolling = true;
@@ -4229,7 +4297,7 @@ document.addEventListener("click", (e) => {
   else if (action === "copy-link") copyLink(button);
   else if (action === "start") { showAlert(""); history.pushState(null, "", plainAddress()); showStart(); }
   else if (action === "demo") { showAlert(""); openDemo(); }
-  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "" }); }
+  else if (action === "continue") { showAlert(""); openScript(store.get(LAST_KEY) || "", { label: "Your last script", saved: store.get(LAST_SAVED_KEY), name: store.get(STORED.lastName) || "", studioId: store.get(STORED.lastStudio) || "" }); }
   else if (action === "mcp") pressMcp(button);
   else if (action === "dismiss") showAlert("");
   else if (action === "connect") connectAndPreopen();
@@ -4342,7 +4410,7 @@ async function openVideoFolder() {
   }
 }
 
-linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
+studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
   () => autoOn || voiceOn || obs.recording || obs.starting || (isEmpty() && Boolean(location.hash)),
   (text, studioId) => {
     if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId });

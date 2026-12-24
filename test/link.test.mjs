@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { check, decodeScript, encodeScript, EXAMPLE_SCRIPT, formatSavedDate, getPreset, linkExtras, makeLink, MAX_DECODED_BYTES, PRESETS, readHash, savedDate, SITE } from "../src/core.mjs";
+import { check, decodeScript, encodeScript, EXAMPLE_SCRIPT, formatSavedDate, getPreset, linkExtras, localDay, makeLink, MAX_DECODED_BYTES, PRESETS, readHash, savedDate, SITE } from "../src/core.mjs";
 
 test("#s= encode/decode round trip keeps text exactly, including unicode", async () => {
   for (const text of [EXAMPLE_SCRIPT, "", "### **ÜBER · 01:00**\nHéllo 👋 — “quotes” · 中文\r\nend", "x".repeat(70_000)]) {
@@ -94,6 +94,18 @@ test("savedDate accepts only a real calendar date as YYYY-MM-DD", () => {
   for (const bad of ["2026-02-30", "2026-13-01", "2026-00-10", "2026-11-1", "10-11-2026", "2026-11-10T10:00:00Z", " 2026-11-10", "yesterday", "", null, undefined, 20261110]) {
     assert.equal(savedDate(bad), null, String(bad));
   }
+});
+
+test("localDay gives a file's saved time as the day on this device, and never a guessed one", () => {
+  const now = new Date(2026, 11, 21, 12).getTime();
+  assert.equal(localDay(new Date(2026, 10, 10, 12).getTime(), now), "2026-11-10");
+  assert.equal(localDay(new Date(2024, 1, 29, 23, 59).getTime(), now), "2024-02-29");
+  assert.equal(localDay(new Date(2026, 0, 5, 0, 1).getTime(), now), "2026-01-05", "month and day get a leading zero");
+  assert.equal(savedDate(localDay(new Date(2025, 6, 4, 8).getTime(), now)), "2025-07-04", "Continue accepts the day it gives");
+  for (const none of [0, undefined, null, NaN, Infinity]) assert.equal(localDay(none, now), null, String(none));
+  assert.equal(localDay(now - 4000, now), null, "a time this close to now is the browser's guess, not the file's");
+  assert.equal(localDay(now + 4000, now), null);
+  assert.equal(localDay(now - 6000, now), "2026-12-21");
 });
 
 test("formatSavedDate names the month in English, the same everywhere", () => {

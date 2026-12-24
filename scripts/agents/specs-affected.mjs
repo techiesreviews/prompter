@@ -28,6 +28,8 @@ export const REACHES = {
   "own-words": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|open-script\.mjs|speech\.mjs|obs\.mjs|suggestions\.mjs|wire\.mjs|relay-link\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/obs-standin\.mjs$|test\/browser\/(own-words|page)\.mjs$)/, RUNNER),
   // The Preview line on the test address's start screen: built in by scripts/build.mjs, gone once a script is open.
   "preview-label": either(/^(src\/(page\.html|app\.js)$|scripts\/build\.mjs$|test\/browser\/preview-label\.mjs$)/, RUNNER),
+  // Studio's saves and video switches, from a stand-in Studio Helper: the place, the retake marks and the script kept.
+  studio: either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|obs\.mjs|open-script\.mjs|prompter-suite\.mjs)$|scripts\/build\.mjs$|test\/browser\/studio\.mjs$)/, RUNNER),
   "*": either(/^(src\/(?!.*\.md$)|test\/browser\/)/, RUNNER),
 };
 

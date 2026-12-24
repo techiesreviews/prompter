@@ -1,0 +1,209 @@
+// A script that comes from Studio (TOOLS-651): saving it again keeps the reader's place and the retake marks,
+// a change made during a take waits until it ends, and a script opened by hand is never replaced.
+// The Studio Helper on 127.0.0.1:47830 is a stand-in made with page routes.
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { videoKey } from "../../src/obs.mjs";
+
+const HELPER = "http://127.0.0.1:47830";
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+const WORDS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel", "India", "Juliet", "Kilo", "Lima", "Mike", "November", "Oscar", "Papa", "Quebec", "Romeo", "Sierra", "Tango"];
+const lines = (video) => WORDS.map((word) => `${word} reads one calm line of ${video}.`);
+const scriptOf = (list) => `### **INTRO · 00:00**\n\n${list.join("\n\n")}\n`;
+
+/** Voice following without a microphone: it listens and hears nothing. */
+const SILENT_VOICE = () => {
+  localStorage.setItem("prompter-voice-ok", "yes");
+  window.SpeechRecognition = class { start() {} stop() { this.onend?.(); } abort() {} };
+  delete window.webkitSpeechRecognition;
+};
+
+export async function run({ browser, base, out }) {
+  const checks = [];
+  const screenshots = [];
+  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
+
+  /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
+  const start = async ({ a = scriptOf(lines("video one")), voice = false } = {}) => {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
+    const files = { a, b: scriptOf(lines("video two")) };
+    const studio = { active: "a", seq: 0, waiting: null, queue: [] };
+    const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
+    const flush = () => {
+      if (!studio.waiting || !studio.queue.length) return;
+      const route = studio.waiting;
+      studio.waiting = null;
+      answer(route, { seq: ++studio.seq, events: studio.queue.splice(0) });
+    };
+    await context.route(`${HELPER}/**`, (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (route.request().method() === "OPTIONS") return answer(route, {});
+      if (pathname === "/api/health") return answer(route, { ok: true });
+      if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: `Video ${id}` })), activeId: studio.active });
+      if (pathname === "/api/active") return answer(route, { id: studio.active });
+      if (pathname === "/api/events/poll") { studio.waiting = route; return flush(); }
+      const [, id, role] = pathname.match(/^\/api\/videos\/([^/]+)\/role\/([^/]+)$/) || [];
+      return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
+    });
+    if (voice) await context.addInitScript(SILENT_VOICE);
+    const page = await context.newPage();
+    page.on("pageerror", (e) => { throw e; });
+    await page.goto(base);
+    return {
+      page, files, studio, context,
+      save(id, text) { files[id] = text; studio.queue.push({ type: "file-changed", videoId: id, role: "prompter" }); flush(); },
+      choose(id) { studio.active = id; studio.queue.push({ type: "active-changed", videoId: id }); flush(); },
+    };
+  };
+  const shows = (page, words) => page.locator(".script [data-k]", { hasText: words }).first().waitFor({ timeout: 5000 });
+  const never = async (page, words) => {
+    await page.waitForTimeout(700); // long enough for the stand-in's answer to arrive and be drawn
+    assert.equal(await page.locator(".script [data-k]", { hasText: words }).count(), 0, `"${words}" must not be shown`);
+  };
+  /** Puts the line on the reading line, as a reader who scrolled there. */
+  const readAt = async (page, words) => {
+    await page.evaluate((w) => {
+      const el = [...document.querySelectorAll(".script [data-k], .script .own")].find((l) => l.textContent.includes(w));
+      window.scrollBy(0, el.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
+    }, words);
+    await settled(page);
+  };
+  // The page has stopped scrolling: the same place for 15 frames in a row.
+  const settled = (page) => page.evaluate(() => new Promise((done) => {
+    let last = -1, same = 0;
+    const look = () => {
+      same = window.scrollY === last ? same + 1 : 0;
+      last = window.scrollY;
+      if (same >= 15) done(); else requestAnimationFrame(look);
+    };
+    look();
+  }));
+  const at = (page) => page.evaluate(() => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    const el = [...document.querySelectorAll(".script [data-k]")].findLast((l) => l.getBoundingClientRect().top <= y + 6);
+    return { text: el?.textContent.trim() || "", top: Math.round((el?.getBoundingClientRect().top ?? 0) - y) };
+  });
+
+  { // The place, with the script open and nobody reading aloud.
+    const { page, save, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.evaluate(() => document.fonts.ready);
+    await readAt(page, "Lima");
+    const before = await at(page);
+    assert.match(before.text, /^Lima/);
+    const more = lines("video one").toSpliced(1, 0, "A new opening line was added.", "And one more after it.");
+    save("a", scriptOf(more));
+    await shows(page, "A new opening line");
+    await settled(page);
+    const after = await at(page);
+    assert.match(after.text, /^Lima/);
+    assert.ok(Math.abs(after.top - before.top) <= 4, `the line stays where it was (${before.top} → ${after.top})`);
+    const file = join(out, "studio-place-kept.png");
+    await page.screenshot({ path: file });
+    screenshots.push(file);
+    ok("a saved correction above the reader keeps the same line at the reading line");
+
+    save("a", scriptOf(more.filter((line) => !line.startsWith("Lima"))));
+    await page.locator(".script [data-k]", { hasText: "Lima" }).first().waitFor({ state: "detached" });
+    await settled(page);
+    assert.match((await at(page)).text, /^(Kilo|Mike)/);
+    ok("when the current line is removed, the reader lands on a line beside it");
+    await context.close();
+  }
+
+  { // Retake marks.
+    const { page, files, save, context } = await start();
+    await shows(page, "Alpha reads");
+    const mark = await page.evaluate(() => Number([...document.querySelectorAll(".script [data-k]")].find((l) => l.textContent.includes("Hotel")).dataset.source));
+    await page.evaluate((book) => localStorage.setItem("prompter-retakes", JSON.stringify(book)), [{ script: videoKey([files.a]), line: mark, text: "Hotel" }]);
+    save("a", scriptOf(["A new opening line was added.", ...lines("video one")]));
+    await shows(page, "A new opening line");
+    const moved = await page.evaluate(() => {
+      const [saved] = JSON.parse(localStorage.getItem("prompter-retakes"));
+      return { hidden: document.querySelector('[data-action="retakes"]').hidden, text: document.querySelector(`.script [data-source="${saved.line}"]`)?.textContent || "" };
+    });
+    assert.equal(moved.hidden, false, "Download retakes is still there");
+    assert.match(moved.text, /Hotel/);
+    ok("a retake mark stays with its line after a saved correction");
+    await context.close();
+  }
+
+  { // During a take: auto-scroll stands for it here.
+    const { page, save, choose, context } = await start();
+    await shows(page, "Alpha reads");
+    const auto = page.locator(".auto");
+    await auto.click();
+    assert.equal(await auto.getAttribute("aria-pressed"), "true");
+    save("a", scriptOf(["A new opening line was added.", ...lines("video one")]));
+    await never(page, "A new opening line");
+    await auto.click();
+    await shows(page, "A new opening line");
+    ok("a save during a take waits, and shows when the take ends");
+
+    await auto.click();
+    choose("b");
+    await never(page, "video two");
+    await auto.click();
+    await shows(page, "Alpha reads one calm line of video two");
+    save("b", scriptOf(["Video two got a new line.", ...lines("video two")]));
+    await shows(page, "Video two got a new line");
+    ok("another video chosen during a take opens when it ends, and its later saves come through");
+    await context.close();
+  }
+
+  { // After a reload.
+    const { page, studio, save, context } = await start();
+    await shows(page, "Alpha reads");
+    studio.active = "";
+    studio.waiting = null;
+    await page.reload();
+    await shows(page, "Alpha reads");
+    save("a", scriptOf(["Saved after the reload.", ...lines("video one")]));
+    await shows(page, "Saved after the reload");
+    ok("after a reload, Studio's later saves still come through");
+    await context.close();
+  }
+
+  { // A [Your words: …] question that waits, with the voice turned off again so that a save comes through.
+    const [first, second, ...rest] = lines("video one");
+    const own = "[Your words: why I switched]";
+    const { page, save, context } = await start({ a: scriptOf([first, second, own, ...rest]), voice: true });
+    await shows(page, "Alpha reads");
+    await page.evaluate(() => document.fonts.ready);
+    await readAt(page, "why I switched");
+    const asked = page.locator("[data-own-words] .own[aria-current]");
+    await page.locator("#voice-btn").click();
+    await asked.waitFor({ timeout: 5000 });
+    await page.locator('#voice-btn[data-state="on"]').evaluate((el) => el.click());
+    await page.locator('#voice-btn:not([data-state="on"])').waitFor({ state: "attached" });
+    save("a", scriptOf(["A new line above.", first, second, own, ...rest]));
+    await shows(page, "A new line above");
+    assert.match(await asked.textContent(), /why I switched/);
+    ok("a question that waits stays up when Studio saves the script");
+    save("a", scriptOf(["The question is gone.", first, second, ...rest]));
+    await shows(page, "The question is gone");
+    assert.equal(await page.locator(".own[aria-current]").count(), 0);
+    assert.equal(await page.locator("html[data-own-words]").count(), 0);
+    ok("a question Studio took out of the script goes away");
+    await context.close();
+  }
+
+  { // A script opened by hand, over one from Studio.
+    const { page, save, choose, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.locator(".open-btn").click();
+    await page.locator('#open-menu [data-action="paste"]').click();
+    await page.locator("#paste-text").fill(scriptOf(["My own pasted line stays here."]));
+    await page.locator('[data-action="open-paste"]').click();
+    await shows(page, "My own pasted line");
+    save("a", scriptOf(["Studio wants to come in."]));
+    save("b", scriptOf(["Studio wants to come in."]));
+    choose("b");
+    await never(page, "Studio wants to come in");
+    await shows(page, "My own pasted line");
+    ok("a script opened by hand is never replaced by Studio");
+    await context.close();
+  }
+
+  return { checks, screenshots };
+}

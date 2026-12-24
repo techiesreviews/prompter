@@ -430,6 +430,28 @@ export function retakeLines(items, line) {
   return items.slice(first, at + 1).filter(spokenKind).map((it) => it.line);
 }
 
+/** Words that usually open a new sentence, so a name like "U.S. Army" isn't split. */
+const SENTENCE_OPENER = /^(?:the|a|an|today|tomorrow|yesterday|i|we|you|he|she|it|they|my|our|your|his|her|their|its|this|that|these|those|there|here|so|but|and|or|now|then|when|while|if|in|on|at|for|from|with|without|after|before|because|since|until|what|why|how|who|where|which|let|first|second|next|last|finally|later|also|as|no|yes|not|nobody|nothing|everyone|everybody|everything|someone|something|people|all|both|each|every|some|many|most|one|two|three|another|is|are|was|were|do|does|did|don|can|could|will|would|should|have|has|please|thanks|thank|welcome|remember|bring|check|make|use|click|go|see|look|try|start|stop|take|keep|put|add|read|watch|wait|just|maybe|still|only|even|once|again|instead|however)(?![\p{L}\p{N}])/iu;
+
+/** What follows "9 a.m." in the same sentence: a day, a month or a time zone. */
+const AFTER_TIME = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december|eastern|central|mountain|pacific|utc|gmt|bst|cet|cest|[ecmp][sd]?t)(?![\p{L}\p{N}])/iu;
+
+/**
+ * Whether the dot of an abbreviation right before a word is not a sentence end.
+ * "Dr." and "e.g." never end one. The others can, before a capital letter: "etc."
+ * always, "a.m." unless a day, month or time zone follows, and "U.S.", "Jr." and "St."
+ * before a word that usually opens a sentence. That last one is a best guess: a name
+ * ("the U.S. Sarah stayed") or a digit after the dot counts as the same sentence.
+ */
+function abbreviationHolds(before, after) {
+  const found = /(?:\b(?<never>mr|mrs|ms|dr|prof|vs|e\.g|i\.e|p\.s)\.|\b(?<etc>etc)\.|\b(?<time>[ap]\.m)\.|\b(?:sr|jr|st)\.|(?:\b[a-z]\.){2,})[“‘”’"'»›」』)）\]]*\s*$/iu.exec(before);
+  if (!found) return false;
+  const { never, etc, time } = found.groups;
+  if (never || !/^\p{Lu}/u.test(after)) return true;
+  if (etc) return false;
+  return time ? AFTER_TIME.test(after) : !SENTENCE_OPENER.test(after);
+}
+
 /**
  * The first word of the sentence containing the last spoken word. A sentence may run
  * across several lines in one paragraph, or begin halfway through a line. Test only
@@ -447,7 +469,7 @@ export function retakeSentence(texts, line, heard) {
       if (k === line && word >= heard) break;
       if (!span) continue;
       const before = previousText + text.slice(0, span[0]);
-      const abbreviation = /(?:\b(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|e\.g|i\.e)\.|(?:\b[a-z]\.){2,})[“‘”’"'»›」』)）\]]*\s*$/iu.test(before);
+      const abbreviation = abbreviationHolds(before, text.slice(span[0]));
       if (!abbreviation && /[.!?…][“‘”’"'»›」』)）\]]*\s|[。！？؟।]/u.test(between + text.slice(end, span[0]))) start = { line: k, word };
       between = "";
       end = span[1];

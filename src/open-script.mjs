@@ -2,6 +2,7 @@
 // opens (or the start screen shows), so nothing from the script before is still there: its sections, the
 // section and link at the reading line, the link waiting to go on the main screen, the voice's place and
 // the links it opened, the camera cues, the Text only switches. The page reads and writes that object; it keeps no loose copy.
+// One exception: Studio saving the open script again hands over what is on the main screen (openScript in app.js).
 // scripts/build.mjs inlines this file into the page after src/own-words.mjs and drops the import lines
 // below, so keep it free of any other import and use only `export function`/`export const` forms.
 import { voiceStart } from "./follow.mjs";
@@ -41,7 +42,7 @@ import { ownWordsState } from "./own-words.mjs";
  *   before it goes on) and `spotLit` (the words now spotlit on the main screen, their page and the turn
  *   they went on in, { url, words, turn }; null when none).
  */
-export function scriptState({ text = "", saved = null, sections = [], name = "", studioId = "" } = {}) {
+export function scriptState({ text = "", saved = null, sections = [], name = "", studioId = "", shownUrl = "", ownShown = new Set(), ownUrl = "" } = {}) {
   return {
     text,
     saved,
@@ -53,9 +54,9 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
     anchorKey: "",
     settleTimer: 0,
     anchorDue: null,
-    shownUrl: "",
-    ownShown: new Set(),
-    ownUrl: "",
+    shownUrl,
+    ownShown,
+    ownUrl,
     voiceLines: [],
     voiceSections: [],
     voice: voiceStart(-1),
@@ -120,20 +121,78 @@ export function openScripts({ clock = globalThis } = {}) {
   };
 }
 
+/** For each old line, the index of the new line that stands in its place (-1 when there are no new lines).
+ *  A line that is gone goes to the reworded line in the same spot, else to the nearest line still there. */
+export function matchLines(before, after) {
+  if (!after.length) return before.map(() => -1);
+  const to = before.map(() => -1);
+  let start = 0;
+  let endA = before.length;
+  let endB = after.length;
+  while (start < endA && start < endB && before[start] === after[start]) { to[start] = start; start++; }
+  while (endA > start && endB > start && before[endA - 1] === after[endB - 1]) to[--endA] = --endB;
+  const rows = endA - start;
+  const cols = endB - start;
+  if (rows && cols && rows * cols <= 4e6) { // the longest run of lines both have, in order
+    const width = cols + 1;
+    const best = new Uint32Array((rows + 1) * width);
+    for (let a = rows - 1; a >= 0; a--) {
+      for (let b = cols - 1; b >= 0; b--) {
+        best[a * width + b] = before[start + a] === after[start + b]
+          ? best[(a + 1) * width + b + 1] + 1
+          : Math.max(best[(a + 1) * width + b], best[a * width + b + 1]);
+      }
+    }
+    for (let a = 0, b = 0; a < rows && b < cols;) {
+      if (before[start + a] === after[start + b]) to[start + a++] = start + b++;
+      else if (best[(a + 1) * width + b] >= best[a * width + b + 1]) a++;
+      else b++;
+    }
+  }
+  for (let k = 0; k < before.length;) {
+    if (to[k] >= 0) { k++; continue; }
+    let next = k;
+    while (next < before.length && to[next] < 0) next++;
+    const low = k ? to[k - 1] : -1;
+    const high = next < before.length ? to[next] : after.length;
+    const reworded = high - low === next - k + 1;
+    const first = k;
+    for (; k < next; k++) {
+      if (reworded) to[k] = low + 1 + k - first;
+      else if (low < 0 && high === after.length) to[k] = Math.min(k, after.length - 1);
+      else if (high < after.length && (low < 0 || next - k <= k - first + 1)) to[k] = high;
+      else to[k] = low;
+    }
+  }
+  return to;
+}
+
 // Both sources return null for a missing role. Never substitute script.md for an empty prompter.
 export function videoScript(read) {
   return read("prompter").then((text) => text ?? read("script"));
 }
 
 export function linkStudio(suite, client, scripts, busy, open) {
-  let active = "";
+  let active = ""; // the Studio video followed here
+  let pending = null; // a change that came while the reader was busy: { id, over: the script open then }
+  let seen = null; // the last script state looked at, so Continue and a reload are followed too
+
+  function follow() {
+    if (scripts.now === seen) return;
+    seen = scripts.now;
+    if (seen.studioId) active = seen.studioId;
+  }
+
   async function load(id) {
+    if (!id) return;
+    if (busy()) { pending = { id, over: scripts.now }; return; }
+    pending = null;
     active = id;
-    if (!id || busy()) return;
     const newest = scripts.ask();
     try {
       const text = await videoScript(async (role) => (await client.readRole(id, role))?.text);
-      if (!text || id !== active || !newest() || busy()) return;
+      if (!text || id !== active || !newest()) return;
+      if (busy()) { pending ??= { id, over: scripts.now }; return; }
       if (scripts.now.studioId === id && scripts.now.text === text) return;
       await open(text, id);
     } catch {
@@ -143,17 +202,31 @@ export function linkStudio(suite, client, scripts, busy, open) {
 
   // The switcher repeats ready before every batch of changes. Only the first is a startup request.
   suite.addEventListener("techies:helperready", ({ detail }) => {
-    if (!scripts.now.text && !active) load(detail.activeId);
+    follow();
+    if (scripts.now.studioId) load(scripts.now.studioId); // it may have been saved while this page was closed
+    else if (!scripts.now.text && !active) load(detail.activeId);
   }, { once: true });
-  suite.addEventListener("techies:videoselect", ({ detail }) => load(detail.id));
+  suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); load(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (scripts.now.text && !scripts.now.studioId) return;
+    follow();
+    const wanted = pending?.id ?? active;
     if (event.type === "active-changed") {
-      if (event.videoId !== active) load(event.videoId);
-    } else if (event.type === "file-changed" && active && event.videoId === active &&
-        (!scripts.now.text || scripts.now.studioId === active) &&
+      if (event.videoId !== wanted) load(event.videoId);
+    } else if (event.type === "file-changed" && wanted && event.videoId === wanted &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
-      load(active);
+      load(wanted);
     }
   });
+
+  return {
+    /** Call when the reader may have become free: opens what Studio changed during the take. */
+    idle() {
+      if (!pending || busy()) return;
+      const { id, over } = pending;
+      pending = null;
+      const { now } = scripts;
+      if (now === over || now.studioId === id || (!now.text && !over.text)) load(id);
+    },
+  };
 }

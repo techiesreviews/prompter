@@ -872,6 +872,42 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // A line heard in the same moment as a layout change: the browser reports the page's jump to its new place
+  // after the voice has started its move. That late report is not the reader stopping the move, so the line
+  // stays marked, also when the script is drawn again (Text only) before the move ends.
+  for (const redraw of [false, true]) {
+    const { context, page } = await start();
+    try {
+      await readTo(page, 4);
+      await settle(page);
+      const from = await page.evaluate(() => scrollY);
+      const jumped = await page.evaluate((words) => {
+        document.querySelector('#look-pop input[name="layout"][value="paragraphs"]').click();
+        window.__speech.say(words);
+        return scrollY;
+      }, "kilo volcanoes sleep for ages");
+      assert.notEqual(jumped, from, "the layout change moved the page at once");
+      const seen = await page.evaluate(async (again) => {
+        const marks = [];
+        const frame = () => new Promise((ok) => requestAnimationFrame(ok));
+        for (let n = 0; n < 6; n++) { await frame(); marks.push(document.querySelector(".cur")?.textContent); }
+        if (again) document.querySelector('#look-pop input[name="show"][value="text"]').click();
+        for (let n = 0; n < 6; n++) { await frame(); marks.push(document.querySelector(".cur")?.textContent); }
+        return [...new Set(marks)];
+      }, redraw);
+      assert.deepEqual(seen, ["Lima harbours shelter fishing boats."], "the line being read stays marked through the voice's move");
+      await settle(page);
+      assert.equal(await cur(page), "Lima harbours shelter fishing boats.", "and after it");
+      const at = await page.evaluate(() => document.querySelector(".cur").getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top);
+      assert.ok(Math.abs(at) <= 6, `the move brought it to the reading line (${at}px off)`);
+      // The reader still takes over from there.
+      await page.mouse.wheel(0, -240);
+      await settle(page);
+      assert.equal(await cur(page), await atLine(page), "a scroll by hand afterwards is still the reader's");
+    } finally { await context.close(); }
+  }
+  ok("Follow my voice: a line heard in the same moment as a layout change stays marked and is brought to the reading line, also when Text only draws the script again on the way");
+
   // Snap to the line with reduced motion: the same one line, as an instant jump; Follow my voice goes on from there.
   {
     const { context, page } = await start({ reducedMotion: "reduce" });
