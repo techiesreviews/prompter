@@ -84,7 +84,7 @@ Choose a video folder on this device. Prompter looks in `05 Script and notes` or
 
 ### Studio Helper
 
-An optional app on LexTop that shares the active video across Techies apps. Prompter picks up saved changes to `prompter.md` while you’re paused. Opening your own script stops those updates until you choose a video again.
+An optional app on LexTop that shares the active video across Techies apps. Prompter picks up saved changes to `prompter.md` while you’re paused. A change during a take opens when the take ends. A correction keeps your place and the retake marks, and updates still come through after you reload the page. Opening your own script stops those updates until you choose a video again.
 
 **Continue**:
 The start screen button that reopens the last script on this device, with the day it was saved when known.
