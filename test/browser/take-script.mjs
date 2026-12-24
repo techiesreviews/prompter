@@ -14,7 +14,11 @@ const file = (name) => ({ name: `${name}.md`, mimeType: "text/markdown", buffer:
 const SLOW_FILES = () => {
   const text = File.prototype.text;
   const go = new Promise((done) => { window.__read = done; });
-  File.prototype.text = async function () { if (this.name.startsWith("slow")) await go; return text.call(this); };
+  File.prototype.text = async function () {
+    if (this.name.startsWith("slow")) await go;
+    if (this.name.includes("gone")) throw new DOMException("moved", "NotFoundError");
+    return text.call(this);
+  };
 };
 
 export async function run({ browser, base }) {
@@ -91,6 +95,21 @@ export async function run({ browser, base }) {
     await end();
   }
 
+  // A file that waits, and a newer one that opens nothing, read only once the take has ended.
+  for (const [newer, why, says] of [[{ ...file("slow-empty"), buffer: Buffer.from("Plain words with no section.") }, "has no sections", "No sections found"], [file("slow-gone"), "cannot be read", "could not be read"]]) {
+    const { page, end } = await start();
+    await record(page);
+    await page.locator(".file-input").setInputFiles(file("second"));
+    await page.locator(".file-input").setInputFiles(newer);
+    await stop(page);
+    await stays(page, "first");
+    await page.evaluate(() => window.__read());
+    await shows(page, "second");
+    await page.locator("[role=alert]", { hasText: says }).waitFor({ timeout: 5000 });
+    ok(`a file that waits opens when a newer one ${why}, and the page says why that one did not`);
+    await end();
+  }
+
   { // A link, and a broken one.
     const { page, obs, end } = await start();
     const packed = await encodeScript(scriptOf("linked"));
@@ -107,6 +126,16 @@ export async function run({ browser, base }) {
     await stop(page);
     await shows(page, "linked");
     ok("a link opened during a take waits for its end, and a broken one leaves the take and the script alone");
+
+    await record(page);
+    await page.evaluate((s) => { location.hash = `#s=${s}`; }, await encodeScript(scriptOf("second")));
+    await stays(page, "linked");
+    await page.evaluate(() => { location.hash = "#s=broken"; });
+    await stays(page, "linked");
+    await stop(page);
+    await shows(page, "second");
+    await page.waitForFunction(() => location.hash.length > 20);
+    ok("a link that waits opens after the take when a newer one is broken, and the address is its own again");
     await end();
   }
 

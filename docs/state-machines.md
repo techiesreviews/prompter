@@ -36,7 +36,7 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 
 - `src/open-script.mjs`, takeHold: timer, over
 - `src/obs.mjs`, obsLink: link.asking, link.begins
-- `src/open-script.mjs`, openScripts: wanted, waiters
+- `src/open-script.mjs`, openScripts: requests, waiters
 
 **States**
 
@@ -61,7 +61,7 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 | Way in | What happens |
 | --- | --- |
 | File, dropped file, video folder | waits |
-| Link in the address, Back or Forward to a script | waits; a link that cannot open leaves the script and the take alone |
+| Link in the address, Back or Forward to a script | waits; a link that cannot open leaves the script and the take alone, and what waited before it still opens |
 | Video chosen or saved in Studio | waits; a save never takes the place of a file or link that waits |
 | Agent or Producer (`show_script`) | refused before anything changes, with "Try again after the take" |
 | Paste a script | opens at once: the person did it by hand |
@@ -144,11 +144,11 @@ These can overlap: the next take can be starting while the one before is stoppin
 
 Opens the script of the video chosen in Studio, and waits while you are reading or recording.
 
-Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a file still read when a video is chosen during a take is cancelled, and one asked for after it wins" and "what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file".
+Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a file still read when a video is chosen during a take is cancelled, and one asked for after it wins" and "what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file" and "any two requests, in any order".
 
 **Kept in**
 
-- `src/open-script.mjs`, linkStudio: active, pending, seen, started, loads, found
+- `src/open-script.mjs`, linkStudio: active, pending, seen, started, loads, found; a chosen video is also a request in openScripts
 
 **States**
 
@@ -156,8 +156,8 @@ Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.
 | --- | --- |
 | not following | active is empty |
 | following | active holds a video id |
-| waiting | pending holds a video that came while the reader was busy |
-| loading | ask() token taken, file being read |
+| waiting | a chosen video's request waits for its turn(), or pending holds what Studio sent by itself while it could not open |
+| loading | the video's script is being read |
 
 Busy means the page scrolls, follows the voice, or the script is held (The script stays during a take).
 
@@ -166,18 +166,25 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 - The script never changes while a take keeps it, or while the page scrolls.
 - The newest chosen video wins.
 - A video the person chooses cancels every script asked for before it, also a file still being read. The exception is a choice made in the Studio app while a script opened by hand is open: that is ignored, as at any other time.
-- What Studio sends by itself (a save, or the video it finds after a lost connection) never cancels a file or link.
+- What Studio sends by itself (a save, the video it has active at the start, or finds after a lost connection) never cancels a file or link: it waits until every request has ended.
+- A page that loads with a script link holds Studio back only while that link is being unpacked. A video chosen meanwhile overtakes the link (`test/browser/studio.mjs`, "a video chosen while a reloaded link still unpacks opens").
+- A chosen video with no script of its own changes nothing: what was asked for before it opens, and saves of the video on screen still come through.
 
 **Moves**
 
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
-| following | another video chosen | loading | reader not busy | `src/open-script.mjs` load |
-| following | another video chosen while busy | waiting | none | `src/open-script.mjs` load |
-| waiting | reader free | loading | same script still open, and no file or link asked for since can still open | `src/open-script.mjs` idle |
-| waiting | reader free, and a newer file or link waits or is being read | following | none | `src/open-script.mjs` idle |
-| loading | text read | following | newest request, not busy | `src/open-script.mjs` load |
-| loading | reader became busy | waiting | newest request | `src/open-script.mjs` load |
+| following | another video chosen | loading | reader not busy | `src/open-script.mjs` choose |
+| following | another video chosen while busy | waiting | none | `src/open-script.mjs` choose |
+| following | Studio sends a save | loading | reader not busy, no request out | `src/open-script.mjs` load |
+| following | Studio sends a save while busy or while a request is out | waiting | none | `src/open-script.mjs` load |
+| waiting, chosen | reader free | loading | no newer request can still open | `src/open-script.mjs` turn |
+| waiting, chosen | a newer request opens | following | none | `src/open-script.mjs` turn |
+| waiting, sent by Studio | reader free and every request ended | loading | the same script or the same video is still open | `src/open-script.mjs` idle |
+| waiting, sent by Studio | another script opened | following | none | `src/open-script.mjs` idle |
+| loading | text read | following | newest request, not busy | `src/open-script.mjs` choose, load |
+| loading | reader became busy, or a newer request came | waiting | none; a chosen video is read again afterwards | `src/open-script.mjs` choose, load |
+| loading | no script, or Studio does not answer | following | a chosen video gives its turn back (undo) | `src/open-script.mjs` choose, load |
 
 ## OBS connection
 
@@ -223,36 +230,43 @@ Type: implicit. Risk: high. Tests: test/obs.test.mjs.
 
 Makes sure the last script asked for is the one on the prompter.
 
-Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`.
+Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`; "any two requests, in any order" there tries every pair of file, link, chosen video, save and agent, working or failing, in both orders of reading, with and without a take.
 
 **Kept in**
 
-- `src/open-script.mjs`, openScripts: now, asked, wanted, waiters
+- `src/open-script.mjs`, openScripts: now, requests (those that may still open, oldest first), waiters
 
 **States**
+
+The open script and each request have their own state.
 
 | State | Meaning |
 | --- | --- |
 | empty | scriptState with no text |
-| asking | an ask() token is out |
-| waiting | a turn() is out: the script is ready and a take keeps the open one |
 | open | now holds the script |
+| asked | a request is in the list: its script is being fetched |
+| waiting | a turn() is out: the script is ready, and a take or a newer request comes first |
+| ended | the request is no longer in the list |
 
 **Must always hold**
 
 - An older request never replaces a newer script.
+- When a request opens nothing, the newest one before it that can open does.
+- Every request ends: it opens, gives its turn back, or is dropped. None stays in the list.
 - Timers of an old script do nothing.
 
 **Moves**
 
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
-| empty or open | file, link, folder or Studio | asking | none | `src/open-script.mjs` ask |
-| asking | text ready | open | token still newest, script not held | `src/app.js` openScript |
-| asking | text ready during a take | waiting | token still newest | `src/open-script.mjs` turn |
-| waiting | the take has ended | open | still the newest | `src/open-script.mjs` idle |
-| waiting | a newer script, or the start screen | dropped | none | `src/open-script.mjs` replace |
-| open | close | empty | none | `src/open-script.mjs` close |
+| none | file, link, folder or a video chosen in Studio | asked | none | `src/open-script.mjs` ask |
+| asked | text ready | ended, and the script opens | the newest request, script not held | `src/app.js` openScript |
+| asked | text ready during a take, or while a newer request is still being fetched | waiting | none | `src/open-script.mjs` turn |
+| waiting | the take has ended, or the newer request opened nothing | ended, and the script opens | the newest request, script not held | `src/open-script.mjs` turn |
+| asked | nothing to open: no sections, a broken link, a file that cannot be read | ended | the one before is the newest again | `src/app.js` gaveUp, `src/open-script.mjs` undo |
+| asked or waiting | a newer request opens, a paste, or back to the start | ended | none | `src/open-script.mjs` replace |
+| open | a broken link | empty | it is the newest request, and no take keeps the script or kept it when the link was opened; older requests stay | `src/app.js` route |
+| open | back to the start | empty | none | `src/open-script.mjs` close |
 
 ## Take list on the page
 

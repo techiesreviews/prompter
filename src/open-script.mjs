@@ -81,56 +81,60 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * Read: `now`, the open script's state (an empty one on the start screen). Do: `open({ text, saved,
  * sections })` replaces it with a fresh state and returns that; `close()` replaces it with an empty one (the
  * start screen); `current(state)` says whether a state is still the open one, so a late answer for a script
- * that has gone (its link packed, say) changes nothing; `ask()`, called before a script is fetched (a link
- * unpacked, a file read, a video chosen), returns a check that says whether that request is still the newest: false once
- * another request, another script or the start screen came after it, so only the newest request ever opens;
- * its `undo()` gives the turn back to the request before it, when this one opens nothing;
- * `mark()` returns the same check for something the person did not ask for (Studio saved, say): it cancels no
- * request, nor does a script opened with `quiet`;
+ * that has gone (its link packed, say) changes nothing;
  * `settle(fn, ms)` runs `fn` after `ms` unless a newer settle, `unsettle()` or another script comes first.
- * `held()` says whether the open script must stay (a take, see takeHold): a script that comes then asks for
- * its `turn()`, which waits until `idle()` finds nothing held and says whether it is still the one wanted.
- * `waiting` says whether such a script waits.
+ *
+ * `ask()`, called before a script is fetched (a link unpacked, a file read, a video chosen), gives that request.
+ * Calling it says whether it is the newest that can still open. Each request ends in one of three ways:
+ *   - its script opens: `open(fields, { request })`, or `request.done()` when that script is already there. The
+ *     requests before it are dropped;
+ *   - it opens nothing: `request.undo()`, and the one before it is the newest again;
+ *   - it is dropped: a newer one opened, or a script or the start screen came with no request of its own.
+ * `turn(request, busy)` waits until the request may open and says so, or false when it is dropped. It waits while
+ * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
+ * Call `idle()` when one of those two may have ended. `asking` says whether any request is out.
+ * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
  */
 export function openScripts({ clock = globalThis, held = () => false } = {}) {
   // Plain calls: a browser's timers refuse to run on any other object.
   const { setTimeout: later, clearTimeout: cancel } = clock;
   let now = scriptState();
-  let asked = 0; // counts requests to open and every open or close, so an older request knows it was overtaken
-
-  function ask() {
-    const n = ++asked;
-    const newest = () => n === asked;
-    newest.undo = () => { if (newest()) asked--; };
-    return newest;
-  }
-
-  function mark() {
-    const n = asked;
-    return () => n === asked;
-  }
-
-  let wanted = () => false; // whether the script that waits last is still the newest asked for
+  let asked = 0; // counts the requests
+  let requests = []; // those that may still open, oldest first
   let waiters = [];
-  async function turn() {
-    const newest = ask();
-    wanted = newest;
-    while (newest() && held()) await new Promise((go) => { waiters.push(go); });
-    return newest();
-  }
 
-  /** Call when the open script may have become free to go: the script that waits opens. */
+  /** Every waiting turn looks again. */
   function idle() {
-    if (held()) return;
     const go = waiters;
     waiters = [];
     for (const next of go) next();
   }
 
-  function replace(next, quiet = false) {
-    if (!quiet) asked++;
+  function keep(which) {
+    requests = requests.filter(which);
+    idle();
+  }
+
+  function ask() {
+    const n = ++asked;
+    const request = () => requests.at(-1) === request;
+    request.n = n;
+    request.done = () => keep((other) => other.n > n);
+    request.undo = () => keep((other) => other !== request);
+    requests.push(request);
+    return request;
+  }
+
+  const mayOpen = (request, busy) => request() && !held() && !busy();
+  async function turn(request, busy = () => false) {
+    while (requests.includes(request) && !mayOpen(request, busy)) await new Promise((go) => { waiters.push(go); });
+    return requests.includes(request);
+  }
+
+  function replace(next, { quiet = false, request = null } = {}) {
     cancel(now.settleTimer);
     now = next;
+    if (request) request.done(); else if (!quiet) keep(() => false);
     return now;
   }
 
@@ -142,15 +146,14 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   return {
     get now() { return now; },
-    open: (fields, { quiet = false } = {}) => replace(scriptState(fields), quiet),
-    close: () => replace(scriptState()),
+    open: (fields, how) => replace(scriptState(fields), how),
+    close: (how) => replace(scriptState(), how),
     current: (script) => script === now,
     ask,
-    mark,
     held,
     turn,
     idle,
-    get waiting() { return wanted(); },
+    get asking() { return requests.length > 0; },
     settle,
     unsettle: () => { cancel(now.settleTimer); },
   };
@@ -235,11 +238,21 @@ export function videoScript(read) {
   return read("prompter").then((text) => text ?? read("script"));
 }
 
+/**
+ * Follows the video chosen in Studio. A video the person chooses is a request like a file or a link. What Studio
+ * sends by itself (a save, the video it has active at the start or finds after a lost connection) asks for nothing:
+ * it waits until every request has ended, and opens only when the script it was for is still there.
+ * `busy()`: the page scrolls, or a take keeps the script. `open(text, id, request)`: with no request for a save.
+ */
 export function linkStudio(suite, client, scripts, busy, open) {
   let active = ""; // the Studio video followed here
-  let pending = null; // a change that came while the reader was busy: { id, over: the script open then, newest }
-  let loads = 0; // counts the reads here, so an older one that ends late changes nothing
+  let pending = null; // what Studio sent by itself while it could not open: { id, over: the script open then }
+  let loads = 0; // counts what Studio sent by itself, so an older read that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
+
+  const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
+  const shown = (id, text) => scripts.now.studioId === id && scripts.now.text === text;
+  const fits = (id, over) => scripts.now === over || scripts.now.studioId === id || (!scripts.now.text && !over.text);
 
   function follow() {
     if (scripts.now === seen) return;
@@ -247,23 +260,49 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (seen.studioId) active = seen.studioId;
   }
 
-  // A video the person chose cancels what was asked for before it; what Studio sends by itself cancels nothing.
-  const choose = (id) => load(id, scripts.ask());
-  async function load(id, newest = scripts.mark()) {
+  async function choose(id) {
     if (!id) return;
-    if (busy()) { pending = { id, over: scripts.now, newest }; return; }
-    pending = null;
     active = id;
-    const mine = ++loads;
+    const request = scripts.ask();
     try {
-      const text = await videoScript(async (role) => (await client.readRole(id, role))?.text);
-      if (!text || mine !== loads || !newest()) return;
-      if (busy()) { pending ??= { id, over: scripts.now, newest }; return; }
-      if (scripts.now.studioId === id && scripts.now.text === text) return;
-      await open(text, id);
+      // Read once it may open, and again when it had to wait or was saved meanwhile: always the newest text.
+      while (await scripts.turn(request, busy)) {
+        const from = loads;
+        const text = await read(id);
+        if (!text) break;
+        if (!request() || busy() || from !== loads) continue;
+        if (shown(id, text)) request.done(); else await open(text, id, request);
+        break;
+      }
     } catch {
       // The local helper may have gone away. Keep the current script.
     }
+    request.undo(); // it opened nothing: what was asked for before it may
+    idle();
+  }
+
+  async function load(id) {
+    if (!id) return;
+    const mine = ++loads;
+    const over = scripts.now;
+    if (busy() || scripts.asking) { pending = { id, over }; return; }
+    pending = null;
+    try {
+      const text = await read(id);
+      if (!text || mine !== loads || !fits(id, over)) return;
+      if (busy() || scripts.asking) { pending = { id, over }; return; }
+      if (!shown(id, text)) await open(text, id);
+    } catch {
+      // The local helper may have gone away. Keep the current script.
+    }
+  }
+
+  /** Call when the reader may have become free, or a request has ended: opens what Studio sent meanwhile. */
+  function idle() {
+    if (!pending || busy() || scripts.asking) return;
+    const { id, over } = pending;
+    pending = null;
+    if (fits(id, over)) load(id);
   }
 
   // The switcher repeats ready before every batch of changes. Only the first is a startup request, and one
@@ -279,32 +318,23 @@ export function linkStudio(suite, client, scripts, busy, open) {
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
     if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
-    else if (!started && !scripts.now.text && !active) load(detail.activeId);
+    else if (!started && !scripts.now.text && !active) load(active = detail.activeId);
     started = true;
   });
   suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); choose(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (scripts.now.text && !scripts.now.studioId) return;
     follow();
-    const wanted = pending?.id ?? active;
+    const id = event.videoId;
     if (event.type === "active-changed") {
-      if (event.videoId === wanted) return; // the echo of what was chosen on this page
-      if (event.videoId === found) load(found); else choose(event.videoId);
-    } else if (event.type === "file-changed" && wanted && event.videoId === wanted &&
+      if (id === active) return; // the echo of what was chosen on this page
+      if (id === found) load(active = found); else choose(id);
+    } else if (event.type === "file-changed" && id && (id === active || id === scripts.now.studioId) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
-      load(wanted);
+      // The script on screen saved, while another video found by Studio waits to open: that one goes first.
+      if (!pending || pending.id === id || id === active) load(id);
     }
   });
 
-  return {
-    /** Call when the reader may have become free: opens what Studio changed during the take. */
-    idle() {
-      if (!pending || busy()) return;
-      const { id, over, newest } = pending;
-      const { now } = scripts;
-      if (scripts.waiting || (now === over && !newest())) return; // a script asked for by hand opens first, if it can
-      pending = null;
-      if (now === over || now.studioId === id || (!now.text && !over.text)) load(id);
-    },
-  };
+  return { idle() { scripts.idle(); idle(); } };
 }

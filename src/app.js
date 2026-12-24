@@ -195,14 +195,13 @@ const hold = takeHold({
   clock: window,
 });
 /** A file, link or folder that opens nothing: what was asked for before it may open after all. */
-function gaveUp(newest) {
-  newest.undo();
+function gaveUp(request) {
+  request.undo();
   scriptFree();
 }
 /** The open script may be free to go: what waited for that opens (a file, a link, Studio's change). */
 function scriptFree() {
-  scripts.idle();
-  studio?.idle();
+  if (studio) studio.idle(); else scripts.idle(); // Studio's looks at every waiting script first
 }
 // A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
 const takeOf = new Map();
@@ -223,15 +222,17 @@ const plainAddress = () => location.pathname + location.search;
  * `remember` keeps it as this browser's last script, with the day it was saved (`saved`, YYYY-MM-DD: from the
  * link, the file or the agent; null when not known) for the start screen. `preset` goes with the script.
  * During a take the script waits for its end, unless the person put it in `byHand`; a newer one takes its
- * place. `quiet`: Studio's link opens it, so a file or link still being read opens after it.
+ * place. `request`: what scripts.ask() gave before the script was fetched. While a newer one is still being
+ * fetched this one waits, and opens when that one opens nothing. `quiet`: Studio saved it, nobody asked for it.
  * Returns false if empty.
  */
-async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "", studioId = "", preset: itsPreset, byHand = false, quiet = false } = {}) {
+async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "", studioId = "", preset: itsPreset, byHand = false, quiet = false, request = null } = {}) {
   const parsed = parse(text);
   if (!parsed.length) return false;
-  if (!byHand && scripts.held()) {
-    setStatus(obs.asking ? "The new script opens once OBS has said that it does not record." : "The new script opens when the take has ended.");
-    if (!(await scripts.turn())) return true;
+  if (!byHand && !quiet) {
+    request ??= scripts.ask();
+    if (scripts.held()) setStatus(obs.asking ? "The new script opens once OBS has said that it does not record." : "The new script opens when the take has ended.");
+    if ((scripts.held() || !request()) && !(await scripts.turn(request))) return true;
   }
   if (itsPreset !== undefined) preset = prefs.save("preset", itsPreset);
   if (voiceOn) stopVoice();
@@ -251,7 +252,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   dropSpot();
   // Saved again, the page on the main screen stays as it is.
   const onScreen = before && { shownUrl: before.shownUrl, ownShown: before.ownShown, ownUrl: before.ownUrl };
-  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen }, { quiet });
+  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen }, { quiet, request });
   showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -289,7 +290,8 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   sendFavourites();
   drawAsk(); // a cue that showed by itself over the start screen waits behind the pill now
   if (helperScreen) askSites(true); // a script opened while connected: the main screen asks about its new sites too
-  if (!fromLink) {
+  // A link that waited while a newer one failed is no longer the one in the address.
+  if (!(typeof fromLink === "function" ? fromLink() : fromLink)) {
     script.pushOwed = fromStart;
     let url;
     try {
@@ -355,8 +357,9 @@ function redrawSaved(before) {
   showRetakes();
 }
 
-/** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. */
-function showStart() {
+/** The start screen: open, paste, ask your AI or try the demo. Opens nothing by itself. `quiet`: a link could not
+ *  be opened, so a script that is still being fetched may open over it. */
+function showStart({ quiet = false } = {}) {
   stopTake();
   if (voiceOn) stopVoice();
   setAuto(false);
@@ -365,7 +368,7 @@ function showStart() {
   dropSpot();
   // A drag of the reading line ends here; the line goes back to where it was.
   if (lineDrag && handle.hasPointerCapture(lineDrag.id)) handle.releasePointerCapture(lineDrag.id);
-  scripts.close();
+  scripts.close({ quiet });
   main.innerHTML = "";
   drawOwn();
   camframe.dropCue();
@@ -399,23 +402,26 @@ async function route() {
   if (hash.startsWith("#s=") || hash.includes("&s=")) {
     const { data, preset: p, saved, name } = readHash(hash);
     // Unpacking takes a moment: a newer link (Back, then Forward), script or start screen that comes first wins.
-    const newest = scripts.ask();
+    const request = scripts.ask();
+    const inTake = scripts.held();
+    const noScript = (why) => {
+      const newest = request();
+      // A link that opens nothing never ends a take: the script stays.
+      if (newest && !inTake && !scripts.held()) showStart({ quiet: true });
+      if (newest) showAlert(why);
+      gaveUp(request);
+    };
     let text;
-    // A link that opens nothing never ends a take: the script stays.
-    const noScript = () => { if (scripts.held()) gaveUp(newest); else showStart(); };
     try { text = await decodeScript(data || ""); } catch (error) {
-      if (!newest()) return;
-      noScript();
-      showAlert(`This link could not be opened: ${error.message}`);
+      noScript(`This link could not be opened: ${error.message}`);
       return;
     }
-    if (!newest()) return;
     // After a reload the address holds the script this browser kept last: one from Studio still follows Studio.
     const studioId = text === store.get(LAST_KEY) ? store.get(STORED.lastStudio) || "" : "";
     // Only a link that opens a script brings its preset; a link without &p= was made for the default one.
-    if (!(await openScript(text, { fromLink: true, label: "Opened from link", saved, name, studioId, preset: p }))) {
-      noScript();
-      showAlert("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
+    const how = { label: "Opened from link", saved, name, studioId, preset: p, request };
+    if (!(await openScript(text, { fromLink: () => location.hash === hash, ...how }))) {
+      noScript("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
     }
     return;
   }
@@ -4052,14 +4058,17 @@ async function loadFile(file) {
   if (!file) return;
   if (file.size > MAX_DECODED_BYTES) { showAlert("That file is too large for a script."); return; }
   const saved = localDay(file.lastModified); // read now: a slow file (cloud) can take a while to read
-  const newest = scripts.ask();
-  const text = await file.text();
-  if (!newest()) return; // a newer file, link, script or the start screen came while it was read
+  const request = scripts.ask();
+  showAlert("");
+  const fail = (why) => {
+    if (request()) showAlert(why); // else a newer file, link, script or the start screen came while it was read
+    gaveUp(request);
+  };
+  let text;
+  try { text = await file.text(); } catch { return fail(`${file.name} could not be read.`); }
   // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
-  if (await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, "") })) showAlert("");
-  else {
-    showAlert(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
-    gaveUp(newest);
+  if (!(await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, ""), request }))) {
+    fail(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
   }
 }
 
@@ -4442,27 +4451,28 @@ if (typeof window.showDirectoryPicker === "function") {
 }
 
 async function openVideoFolder() {
-  let newest = () => true;
+  let request = null;
+  const fail = (why) => {
+    if (!request || request()) showAlert(why);
+    if (request) gaveUp(request);
+  };
   try {
     const picked = await window.showDirectoryPicker();
-    newest = scripts.ask(); // from here: a picker closed without a folder cancels nothing
+    request = scripts.ask(); // from here: a picker closed without a folder cancels nothing
+    showAlert("");
     const folder = await suiteOpenBrowserVideoFolder(picked);
     const text = await videoScript(folder.readRole);
-    if (!newest()) return;
-    const fail = (why) => { showAlert(why); gaveUp(newest); };
     if (text == null) return fail("No prompter.md or script.md found in this video folder.");
     if (new Blob([text]).size > MAX_DECODED_BYTES) return fail("That file is too large for a script.");
-    if (await openScript(text, { name: folder.name, label: "Opened video folder" })) showAlert("");
-    else fail("No sections found in the video folder’s script.");
+    if (!(await openScript(text, { name: folder.name, label: "Opened video folder", request }))) fail("No sections found in the video folder’s script.");
   } catch (error) {
-    if (!newest() || error.name === "AbortError") return;
-    showAlert("Could not read this video folder.");
-    if (newest.undo) gaveUp(newest);
+    if (error.name === "AbortError") { if (request) gaveUp(request); return; }
+    fail("Could not read this video folder.");
   }
 }
 
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
-  () => autoOn || voiceOn || scripts.held() || (isEmpty() && Boolean(location.hash)),
-  (text, studioId) => {
-    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId, quiet: true });
+  () => autoOn || voiceOn || scripts.held(),
+  (text, studioId, request) => {
+    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId, request, quiet: !request });
   });
