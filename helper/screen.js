@@ -186,20 +186,26 @@ export function startHelper(chrome, now = () => Date.now()) {
       const tab = await chrome.tabs.get(tabId).catch(() => null); // safe to drop: a closed tab is reported as Missed just below
       if (!tab) return { ok: false, error: "missed" };
       if (tab.status === "complete" && !tab.url) return { ok: false, error: "other site" };
-      try {
-        await chrome.scripting.executeScript({ target: { tabId }, files: ["spot.js"] });
-        // The page checks the deadline once more, so a spotlight that arrives after its lines does nothing.
-        const [run] = await chrome.scripting.executeScript({
-          target: { tabId },
-          func: (words, on, until, turn) => globalThis.techiesSpot?.spot(words, on, until, turn) ?? false,
-          args: [m.words, m.on === true, Number.isFinite(m.until) ? m.until : null, Number.isFinite(m.turn) ? m.turn : null],
-        });
-        return run?.result === true ? { ok: true } : { ok: false, error: "missed" };
-      } catch {
-        return { ok: false, error: "missed" }; // the tab was closed, or went to another site while loading
-      }
+      // The browser runs this only once the page has loaded, so the next ask does not wait for it (inTurn).
+      // Two spotlights on one page still run in the order asked.
+      return { page: spotOn(tabId, m) };
     },
   };
+
+  async function spotOn(tabId, m) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["spot.js"] });
+      // The page checks the deadline once more, so a spotlight that arrives after its lines does nothing.
+      const [run] = await chrome.scripting.executeScript({
+        target: { tabId },
+        func: (words, on, until, turn) => globalThis.techiesSpot?.spot(words, on, until, turn) ?? false,
+        args: [m.words, m.on === true, Number.isFinite(m.until) ? m.until : null, Number.isFinite(m.turn) ? m.turn : null],
+      });
+      return run?.result === true ? { ok: true } : { ok: false, error: "missed" };
+    } catch {
+      return { ok: false, error: "missed" }; // the tab was closed, or went to another site while loading
+    }
+  }
 
   // The person's answer from the main screen's waiting page (waiting.js), after Allow (and the
   // browser's own question) or Block. Only the helper's own page can answer; the Prompter cannot.
@@ -224,10 +230,11 @@ export function startHelper(chrome, now = () => Date.now()) {
   // turn comes after the Prompter stopped waiting for it (`until`, the same computer's clock) is not
   // shown: the Prompter has said Missed, and the screen stays where it was. The waiting page still
   // comes, late or not, as it only ever hides a page, and so do turning a spotlight off and a take
-  // withdrawing its site questions.
+  // withdrawing its site questions. An answer that waits for a page (`page`) comes when that page is ready,
+  // after its turn: one slow page never holds up a switch to another.
   let queue = Promise.resolve();
   const inTurn = (work, reply) => {
-    const run = () => work().then(reply, () => reply({ ok: false, error: "could not switch" }));
+    const run = () => work().then((answer) => { if (answer?.page) answer.page.then(reply); else reply(answer); }, () => reply({ ok: false, error: "could not switch" }));
     queue = queue.then(run, run);
     return true; // answers later
   };
