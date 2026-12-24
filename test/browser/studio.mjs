@@ -178,7 +178,7 @@ export async function run({ browser, base, out }) {
       await page.keyboard.press("r");
       for (const end = Date.now() + 3000; !obs.requests("StartRecord").length;) {
         assert.ok(Date.now() < end, "OBS is asked to record");
-        await page.waitForTimeout(20);
+        await page.waitForTimeout(20); // a poll: the page shows nothing when the stand-in is asked
       }
       await light("starting");
       choose("b");
