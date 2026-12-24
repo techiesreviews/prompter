@@ -655,7 +655,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         // Back with a recording from before the drop: OBS may have stopped it meanwhile, so the link
         // stays reconnecting (never shown as recording) until OBS has said how things are (afterConnect);
         // a fresh connect (a password typed again while OBS records) stays connecting the same way.
-        set({ state: link.recording ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0 });
+        // The same for a take let go before (`left`): OBS may still record it.
+        set({ state: link.recording || link.left ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0 });
         afterConnect().then(tidyName);
         sendWhenBack();
       } else if (msg.op === OP.response) {
