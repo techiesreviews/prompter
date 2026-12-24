@@ -231,6 +231,34 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
 
+  { // A reload of a script's link that takes long to unpack, with no OBS.
+    const { page, choose, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
+    await context.addInitScript(() => {
+      const Real = window.DecompressionStream;
+      const go = new Promise((done) => { window.__unpack = done; });
+      window.DecompressionStream = class {
+        constructor(kind) {
+          const real = new Real(kind);
+          const slow = new TransformStream({ async transform(part, out) { await go; out.enqueue(part); } });
+          this.writable = slow.writable;
+          this.readable = slow.readable.pipeThrough(real);
+        }
+      };
+    });
+    const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
+    await page.reload();
+    await helper;
+    await never(page, "Alpha reads");
+    choose("b");
+    await shows(page, "Alpha reads one calm line of video two");
+    await page.evaluate(() => window.__unpack());
+    await never(page, "video one");
+    ok("a video chosen while a reloaded link still unpacks opens, and the link does not come back over it");
+    await context.close();
+  }
+
   { // A [Your words: …] question that waits, with the voice turned off again so that a save comes through.
     const [first, second, ...rest] = lines("video one");
     const own = "[Your words: why I switched]";

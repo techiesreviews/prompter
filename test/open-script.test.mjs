@@ -236,7 +236,7 @@ test("a take runs while OBS starts, records or stops one, and while it is not ce
 });
 
 /** The page's open script, its hold and Studio's link, with an OBS link whose state the test sets. */
-function during(take) {
+function during(take, read = async (id) => `video ${id}`) {
   const { clock, pending, run } = fakeClock();
   const link = { ...NO_TAKE, ...take };
   const page = { scrolls: false };
@@ -250,20 +250,38 @@ function during(take) {
   });
   const suite = new EventTarget();
   const send = (type, detail) => suite.dispatchEvent(Object.assign(new Event(type), { detail }));
-  const open = (text, studioId = "") => { opened.push(text); scripts.open({ text, studioId }, { quiet: Boolean(studioId) }); };
-  studio = linkStudio(suite, { readRole: async (id) => ({ text: `video ${id}` }) }, scripts, () => page.scrolls || scripts.held(), open);
+  const open = (text, studioId = "", request = null) => {
+    opened.push(text);
+    scripts.open({ text, studioId }, { quiet: Boolean(studioId) && !request, request });
+    queueMicrotask(() => studio.idle());
+  };
+  studio = linkStudio(suite, { readRole: async (id) => ({ text: await read(id) }) }, scripts, () => page.scrolls || scripts.held(), open);
   open("A", "a");
   hold.look();
-  return {
+  const texts = { z: "video z", b: "video b" }; // for a test that reads them, and changes one
+  const t = {
+    texts,
+    /** What app.js does with a file, a link or the agent's script: `text` null opens nothing. */
+    async asks(kind, { text, ready }) {
+      if (kind === "agent") { if (text && !scripts.held()) open(text); return; }
+      const request = scripts.ask();
+      const inTake = scripts.held();
+      await ready;
+      if (text) { if (await scripts.turn(request)) open(text, "", request); return; }
+      if (kind === "link" && request() && !inTake && !scripts.held()) scripts.close({ quiet: true });
+      request.undo();
+      free();
+    },
     page, scripts, opened, free, timers: pending, later: run,
     set(part) { Object.assign(link, part); hold.look(); free(); },
     scrolls(on) { page.scrolls = on; free(); },
-    async file(text) { if (!scripts.held() || await scripts.turn()) open(text); },
+    file: (text) => t.asks("file", { text }),
     choose: (id) => send("techies:videoselect", { id }),
     /** A file asked for now and read later: gives the end of its reading. */
     slowFile(text) {
-      const newest = scripts.ask();
-      return async () => { if (newest() && (!scripts.held() || await scripts.turn())) open(text); };
+      let read;
+      const done = t.asks("file", { text, ready: new Promise((go) => { read = go; }) });
+      return () => { read(); return done; };
     },
     ready: (id) => send("techies:helperready", { activeId: id }),
     reconnect(id) {
@@ -274,6 +292,7 @@ function during(take) {
     save: (id) => send("techies:helperevent", { type: "file-changed", videoId: id, role: "prompter" }),
     back: () => send("techies:helperready", { reconnected: true }),
   };
+  return t;
 }
 const settled = () => new Promise((done) => { setImmediate(done); });
 
@@ -351,7 +370,7 @@ test("a file that opens nothing gives its turn back to the video chosen before i
     const t = during({ recording: true });
     t.choose("b");
     const newest = t.scripts.ask();
-    const fail = () => { newest.undo?.(); t.free(); };
+    const fail = () => { newest.undo(); t.free(); };
     if (!late) fail();
     t.set({ recording: false });
     await settled();
@@ -434,4 +453,89 @@ test("while OBS says it records, no time limit runs, and an open start screen ha
   t.scripts.close();
   await t.file("B");
   assert.deepEqual(t.opened, ["A", "B"], "opened on the start screen while OBS records");
+});
+
+test("a file that waits, and a newer one that opens nothing: the one that waits opens", async () => {
+  const t = during({ recording: true });
+  t.file("B");
+  const newer = t.asks("file", { text: null, ready: new Promise((go) => { t.read = go; }) });
+  t.set({ recording: false });
+  await settled();
+  t.read();
+  await newer;
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"], "the file that can open does");
+
+});
+
+test("any two requests, in any order, failing, slow or overtaken, with and without a take: the newest that can open does, and nothing stays waiting", async () => {
+  const KINDS = ["file", "link", "choice", "save", "agent"];
+  const TAKES = ["none", "ends before both are read", "ends between", "ends after", "begins once both are asked for"];
+  const wrong = [];
+  let cases = 0;
+  for (const first of KINDS) for (const second of KINDS) for (const works of [[1, 1], [0, 1], [1, 0], [0, 0]]) for (const order of [[0, 1], [1, 0]]) for (const take of TAKES) {
+    cases++;
+    const asked = [first, second].map((kind, i) => {
+      const one = { kind, id: kind === "save" ? "a" : "bc"[i], text: works[i] ? `${kind} ${i + 1}` : null };
+      one.ready = new Promise((go) => { one.go = go; });
+      return one;
+    });
+    const reads = {}; // what Studio gives for a video: the text and when
+    const t = during({ recording: take.startsWith("ends") }, async (id) => {
+      const from = reads[id];
+      await from?.ready;
+      return from ? from.text : t.texts[id];
+    });
+    for (const one of asked) {
+      if (one.kind === "choice" || one.kind === "save") reads[one.id] = one;
+      if (one.kind === "choice") t.choose(one.id); else if (one.kind === "save") t.save("a"); else t.asks(one.kind, one);
+      await settled();
+    }
+    if (take.startsWith("begins")) t.set({ recording: true });
+    if (take === "ends before both are read") t.set({ recording: false });
+    asked[order[0]].go();
+    await settled();
+    if (take === "ends between") t.set({ recording: false });
+    await settled();
+    asked[order[1]].go();
+    await settled();
+    t.set({ recording: false });
+    await settled();
+    await settled();
+
+    // What must be on screen: "" is the start screen, where a link that cannot open leads when no take runs and
+    // nothing newer was still being read.
+    const overtaken = order[0] === 0 && ["file", "link", "choice"].includes(second);
+    let want = "A";
+    let ready = "";
+    for (const [i, { kind, text }] of asked.entries()) {
+      const opens = text && (kind !== "agent" || !take.startsWith("ends")); // during a take the agent is told no
+      if (kind === "save") { if (want === "A" && asked.findLast((one) => one.kind === "save").text) want = "saved"; }
+      else if (kind === "agent") { if (opens) { want = text; ready = ""; } }
+      else if (opens) ready = text;
+      else if (kind === "link" && take === "none" && (i === 1 || !overtaken)) want = "";
+    }
+    want = ready || (want === "saved" ? asked.findLast((one) => one.kind === "save").text : want);
+    const name = `${first} ${works[0] ? "works" : "fails"}, ${second} ${works[1] ? "works" : "fails"}, ${order[0] ? "second" : "first"} read first, take: ${take}`;
+    const got = t.scripts.now.text;
+    if (got !== want) wrong.push(`${name}: "${got}" is on screen, not "${want}"`);
+
+    // Nothing is left over: a save of the video on screen during a take comes through, and the next video chosen opens.
+    const { studioId } = t.scripts.now;
+    if (studioId) {
+      t.set({ recording: true });
+      delete reads[studioId];
+      t.texts[studioId] = "saved in a take";
+      t.save(studioId);
+      await settled();
+      t.set({ recording: false });
+      await settled();
+      if (t.scripts.now.text !== "saved in a take") wrong.push(`${name}: then a save stays waiting`);
+    }
+    t.choose("z");
+    await settled();
+    if (t.scripts.now.text !== "video z") wrong.push(`${name}: then video z does not open`);
+  }
+  assert.equal(cases, 1000);
+  assert.equal(wrong.length, 0, `${wrong.length} wrong in ${cases} orders:\n${wrong.join("\n")}`);
 });
