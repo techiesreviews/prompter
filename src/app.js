@@ -190,6 +190,7 @@ const hold = takeHold({
   sure: () => obs.state === "on" && obs.recording && !obs.stopping,
   open: () => !isEmpty(),
   reading: () => autoOn || voiceOn,
+  asking: () => obs.asking,
   free: () => scriptFree(),
   clock: window,
 });
@@ -217,13 +218,14 @@ const plainAddress = () => location.pathname + location.search;
  * `remember` keeps it as this browser's last script, with the day it was saved (`saved`, YYYY-MM-DD: from the
  * link, the file or the agent; null when not known) for the start screen. `preset` goes with the script.
  * During a take the script waits for its end, unless the person put it in `byHand`; a newer one takes its
- * place. Returns false if empty.
+ * place. `quiet`: Studio's link opens it, so a file or link still being read opens after it.
+ * Returns false if empty.
  */
-async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "", studioId = "", preset: itsPreset, byHand = false } = {}) {
+async function openScript(text, { fromLink = false, remember = true, label = "", saved = null, name = "", studioId = "", preset: itsPreset, byHand = false, quiet = false } = {}) {
   const parsed = parse(text);
   if (!parsed.length) return false;
   if (!byHand && scripts.held()) {
-    setStatus("The new script opens when the take has ended.");
+    setStatus(obs.asking ? "The new script opens once OBS has said that it does not record." : "The new script opens when the take has ended.");
     if (!(await scripts.turn())) return true;
   }
   if (itsPreset !== undefined) preset = prefs.save("preset", itsPreset);
@@ -244,7 +246,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   dropSpot();
   // Saved again, the page on the main screen stays as it is.
   const onScreen = before && { shownUrl: before.shownUrl, ownShown: before.ownShown, ownUrl: before.ownUrl };
-  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen });
+  const script = scripts.open({ text, studioId, saved: savedDate(saved), sections: parsed, name: given || videoName(known), ...onScreen }, { quiet });
   showRetakes();
   drawScreen(); // the Main screen popover lists this script's pages
   if (remember) {
@@ -891,7 +893,7 @@ const liveLink = relayLink({
       if (text.length > MAX_SCRIPT_CHARS) return { error: `The script is longer than ${MAX_SCRIPT_CHARS} characters.` };
       const found = parse(text).length;
       if (!found) return { error: "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**" };
-      if (scripts.held()) return { error: "Not opened: OBS is recording a take, or starting or stopping one, and the script on the prompter stays until it has ended. Try again after the take." };
+      if (scripts.held()) return { error: "Not opened: OBS is recording, starting or stopping a take, or has not said yet whether it is. The script on the prompter stays until the take has ended. Try again in a moment, or after the take." };
       preset = prefs.save("preset", args.preset);
       showAlert("");
       // The video's title (TOOLS-499) names its takes' folder, as a file's name would.
@@ -1776,8 +1778,13 @@ function filesScenes(project = projectHere(), book = takesBook(), video = videoH
   return sceneTakes(scripts.now.sections, project, book, video);
 }
 
-// A take OBS is still recording.
-const takeBusy = (project, base, take) => [...takeOf.values()].some((t) => t.project === project && t.scene === base && t.take === take && (t.counted !== false));
+// What the files list says of a take that has not ended: OBS may still write it, or it was left at another OBS
+// address, so nobody here can say (its star is free then).
+const STILL_WRITING = "OBS still writing…";
+function takeSays(project, base, take) {
+  const [name] = [...takeOf].find(([, t]) => t.project === project && t.scene === base && t.take === take && t.counted !== false) || [];
+  return !name ? "" : obs.elsewhere(name) ? "Not confirmed by OBS" : STILL_WRITING;
+}
 
 function drawFiles() {
   const project = projectHere();
@@ -1811,10 +1818,11 @@ function drawFiles() {
     for (const t of rows) {
       const key = `${s.folder}:${t}`;
       const best = t === s.best;
-      const st = takeBusy(project, s.scene.base, t) ? "OBS still writing…" : "";
+      const st = takeSays(project, s.scene.base, t);
+      const busy = st === STILL_WRITING;
       const file = esc(takeFile(s.scene.base, t));
-      out.push(`<div class="f${best ? " best" : ""}${st ? " busy" : ""}${flashed.has(key) ? " flash" : ""}${filesFresh === key ? " new" : ""}">`
-        + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${st ? " disabled" : ""} aria-label="${best ? `Take ${t} is the best of ${esc(sceneSay(s.scene))}` : `Make take ${t} the best of ${esc(sceneSay(s.scene))}`}">${best ? "★" : "☆"}</button>`
+      out.push(`<div class="f${best ? " best" : ""}${busy ? " busy" : ""}${flashed.has(key) ? " flash" : ""}${filesFresh === key ? " new" : ""}">`
+        + `<button class="star" type="button" data-s="${s.i}" data-t="${t}" aria-pressed="${best}"${busy ? " disabled" : ""} aria-label="${best ? `Take ${t} is the best of ${esc(sceneSay(s.scene))}` : `Make take ${t} the best of ${esc(sceneSay(s.scene))}`}">${best ? "★" : "☆"}</button>`
         + `<span class="nm">${best ? `<b>${BEST_MARK}</b>` : ""}${file}</span><span class="st">${st}</span></div>`);
     }
   }
@@ -4426,9 +4434,11 @@ if (typeof window.showDirectoryPicker === "function") {
 }
 
 async function openVideoFolder() {
-  const newest = scripts.ask();
+  let newest = () => true;
   try {
-    const folder = await suiteOpenBrowserVideoFolder(await window.showDirectoryPicker());
+    const picked = await window.showDirectoryPicker();
+    newest = scripts.ask(); // from here: a picker closed without a folder cancels nothing
+    const folder = await suiteOpenBrowserVideoFolder(picked);
     const text = await videoScript(folder.readRole);
     if (!newest()) return;
     if (text == null) return showAlert("No prompter.md or script.md found in this video folder.");
@@ -4443,5 +4453,5 @@ async function openVideoFolder() {
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
   () => autoOn || voiceOn || scripts.held() || (isEmpty() && Boolean(location.hash)),
   (text, studioId) => {
-    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId });
+    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId, quiet: true });
   });

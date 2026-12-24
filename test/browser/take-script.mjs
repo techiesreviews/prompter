@@ -22,7 +22,7 @@ export async function run({ browser, base }) {
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
 
   /** A page with script A open and the OBS link on. */
-  const start = async (ready = async () => {}) => {
+  const start = async () => {
     const obs = await startObsStandin();
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     await context.addInitScript((port) => {
@@ -33,12 +33,24 @@ export async function run({ browser, base }) {
     await context.addInitScript(SLOW_FILES);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
-    await ready(page);
+    let socket;
+    const answers = [];
+    await page.routeWebSocket("**/api/relay", (ws) => { socket = ws; ws.onMessage((m) => { const got = JSON.parse(m); if (got.type === "result") answers.push(got); }); });
+    /** The agent's show_script, on the stand-in relay: gives its answer. */
+    const show = async (preset) => {
+      const n = answers.length;
+      socket.send(JSON.stringify({ type: "call", id: String(n), tool: "show_script", args: { markdown: scriptOf("agent's"), title: "From the agent", preset } }));
+      for (const until = Date.now() + 5000; answers.length === n;) {
+        assert.ok(Date.now() < until, "the agent gets an answer");
+        await page.waitForTimeout(20); // a poll: the answer goes to the stand-in relay, never on the page
+      }
+      return answers[n];
+    };
     await page.goto(base);
     await page.locator(".file-input").setInputFiles(file("first"));
     await shows(page, "first");
     await page.locator('.obs[data-state="on"]').waitFor({ state: "attached", timeout: 8000 });
-    return { obs, page, async end() { await context.close(); await obs.stop(); } };
+    return { obs, page, show, async end() { await context.close(); await obs.stop(); } };
   };
   const shows = (page, name) => page.locator(".script [data-k]", { hasText: `of the ${name} script` }).first().waitFor({ timeout: 5000 });
   const stays = async (page, name) => {
@@ -119,6 +131,92 @@ export async function run({ browser, base }) {
     await end();
   }
 
+  { // The page reloaded while OBS records, and OBS slow to say so.
+    const { page, obs, show, end } = await start();
+    await record(page);
+    obs.answer = (type) => (type === "GetRecordStatus" ? { late: 2500 } : null);
+    await page.reload();
+    await shows(page, "first");
+    await page.locator(".file-input").setInputFiles(file("second"));
+    assert.match((await show("lex")).error || "", /try again/i, "the agent is refused until OBS has said how it is");
+    await stays(page, "first");
+    assert.equal(await page.locator('.rec-light[data-state="recording"]').count(), 0, "OBS has not answered yet");
+    await light(page, "recording");
+    await stays(page, "first");
+    await stop(page);
+    await shows(page, "second");
+    ok("after a reload during a take the script stays, also before OBS has said that it records");
+    await end();
+  }
+
+  { // The page reloaded with the OBS link on and OBS not running.
+    const { page, obs, show, end } = await start();
+    await obs.stop();
+    const packed = await encodeScript(scriptOf("linked"));
+    for (const [name, open] of [
+      ["linked", () => page.evaluate((s) => { location.hash = `#s=${s}`; }, packed)],
+      ["second", () => page.locator(".file-input").setInputFiles(file("second"))],
+      ["agent's", async () => {
+        const answer = await show("lex");
+        if (answer.error) { await light(page, "trouble"); await page.waitForTimeout(500); await show("lex"); } // the agent tries again, as it is told
+      }],
+    ]) {
+      await page.reload();
+      await page.locator(".script [data-k]").first().waitFor();
+      await open();
+      await shows(page, name);
+    }
+    ok("with OBS linked but not running, a link, a file and the agent's script open after a reload");
+    await end();
+  }
+
+  { // A recording begun in OBS itself, or in another window.
+    const { page, obs, show, end } = await start();
+    obs.sayStarting();
+    await page.waitForTimeout(100); // the word has no sign on the page
+    await page.locator(".file-input").setInputFiles(file("second"));
+    assert.match((await show("lex")).error || "", /try again/i);
+    await stays(page, "first");
+    obs.press(true);
+    await light(page, "recording");
+    await stays(page, "first");
+    obs.press(false);
+    await shows(page, "second");
+    ok("a recording begun in OBS itself keeps the script from the moment OBS says it is starting");
+    await end();
+  }
+
+  { // A take left at one OBS address, and the link moved to another.
+    const { page, obs, end } = await start();
+    const other = await startObsStandin();
+    const turnObs = () => page.evaluate(() => document.querySelector("#obs-pop .obs").click());
+    const moveTo = async ({ port }) => {
+      await turnObs();
+      await page.evaluate((p) => localStorage.setItem("prompter-obs-address", `127.0.0.1:${p}`), port);
+      await turnObs();
+      await page.locator('.obs[data-state="on"]').waitFor({ state: "attached", timeout: 8000 });
+    };
+    await record(page);
+    await moveTo(other);
+    await page.locator("#saves-btn").evaluate((el) => el.click());
+    const row = page.locator("#files-pop .f", { has: page.locator(".star") }).first();
+    assert.match(await row.textContent(), /Not confirmed by OBS/, "the other OBS cannot say how that take is");
+    assert.equal(await row.locator(".star").isDisabled(), false);
+    await page.locator(".file-input").setInputFiles(file("second"));
+    await shows(page, "second");
+    await moveTo(obs);
+    await light(page, "recording");
+    await page.locator(".file-input").setInputFiles(file("first"));
+    await stays(page, "second");
+    obs.press(false);
+    await shows(page, "first");
+    await page.locator("#saves-btn").evaluate((el) => { if (!document.querySelector("#files-pop:popover-open")) el.click(); });
+    assert.doesNotMatch(await row.textContent(), /OBS/, "its own OBS said it stopped");
+    ok("a take left at another OBS address is not confirmed, never 'still writing' for ever, and settles once its own OBS answers");
+    await end();
+    await other.stop();
+  }
+
   { // The take list, after OBS was turned off during a take.
     const { page, obs, end } = await start();
     const turnObs = () => page.evaluate(() => document.querySelector("#obs-pop .obs").click());
@@ -139,18 +237,7 @@ export async function run({ browser, base }) {
   }
 
   { // The person's agent, on a stand-in relay.
-    let socket;
-    const answers = [];
-    const { page, end } = await start((p) => p.routeWebSocket("**/api/relay", (ws) => { socket = ws; ws.onMessage((m) => { const got = JSON.parse(m); if (got.type === "result") answers.push(got); }); }));
-    const show = async (preset) => {
-      const n = answers.length;
-      socket.send(JSON.stringify({ type: "call", id: String(n), tool: "show_script", args: { markdown: scriptOf("agent's"), title: "From the agent", preset } }));
-      for (const until = Date.now() + 5000; answers.length === n;) {
-        assert.ok(Date.now() < until, "the agent gets an answer");
-        await page.waitForTimeout(20); // a poll: the answer goes to the stand-in relay, never on the page
-      }
-      return answers[n];
-    };
+    const { page, show, end } = await start();
     const preset = () => page.evaluate(() => localStorage.getItem("prompter-preset"));
     const before = await preset();
     await record(page);

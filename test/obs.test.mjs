@@ -13,7 +13,7 @@ import {
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
-const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60 };
+const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60, first: 700 };
 const until = async (what, ms = 3000) => {
   const end = Date.now() + ms;
   while (!what()) {
@@ -243,7 +243,7 @@ test("OBS without a password: a take sets the name, records, gives OBS its own n
   t.after(() => obs.stop());
   const { l, ended } = link(obs);
   assert.equal(l.state, "connecting");
-  await until(() => l.state === "on");
+  await until(() => l.state === "on" && !l.asking && obs.requests("GetProfileParameter").length === 1);
   assert.equal(l.recording, false);
   const name = takeName(sceneOf("2 · What it really costs"), 3);
   assert.equal(await l.start(name), true);
@@ -1033,6 +1033,95 @@ test("TOOLS-659: a take left recording when the link was turned off ends once, w
   await until(() => !three.l.recording);
   assert.deepEqual(three.ended, [name], "told once");
   three.l.turn(false);
+});
+
+test("TOOLS-658: a link just turned on does not know whether OBS records until OBS says so, a try fails, or a short wait is over", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  obs.answer = (type) => (type === "GetRecordStatus" ? { late: 150 } : null);
+  const { l } = link(obs);
+  assert.equal(l.asking, true);
+  await sleep(100);
+  assert.equal(l.asking, true, "connected is not yet an answer");
+  await until(() => !l.asking, 400);
+  l.turn(false);
+  assert.equal(l.asking, false);
+
+  obs.answer = (type) => (type === "GetRecordStatus" ? { silent: true } : null);
+  l.turn(true, "");
+  await sleep(500);
+  assert.equal(l.asking, true);
+  await until(() => !l.asking, 400); // `first`
+  l.turn(false);
+
+  const server = createServer();
+  await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
+  const { port } = server.address();
+  await new Promise((done) => { server.close(done); });
+  const gone = link({ port });
+  await until(() => !gone.l.asking, 400); // OBS not running: the first try fails at once
+  assert.equal(gone.l.state, "connecting", "it goes on looking for OBS");
+  gone.l.turn(false);
+
+  const locked = await startObsStandin({ password: "made-up" });
+  t.after(() => locked.stop());
+  const shut = link(locked);
+  await until(() => shut.l.state === "password");
+  assert.equal(shut.l.asking, false, "without the password OBS never answers");
+  shut.l.turn(false);
+});
+
+test("TOOLS-658: a recording OBS begins by itself counts from its first word until it records, gives up, or neither comes", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on" && !l.asking);
+  assert.equal(takeRuns(l), false);
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  obs.press(true);
+  await until(() => l.recording);
+  obs.press(false);
+  await until(() => !takeRuns(l));
+
+  obs.giveUp();
+  await sleep(50);
+  assert.equal(takeRuns(l), false, "OBS gave up");
+
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  await until(() => !takeRuns(l), 2 * FAST.wait); // neither came: OBS, asked, does not record
+  obs.answer = (type) => (type === "GetRecordStatus" ? { silent: true } : null);
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  await until(() => !takeRuns(l), 3 * FAST.wait); // nor an answer
+  l.turn(false);
+});
+
+test("TOOLS-659: only the OBS a take was left at can say it has stopped", async (t) => {
+  const [a, b] = [await startObsStandin(), await startObsStandin()];
+  t.after(() => Promise.all([a.stop(), b.stop()]));
+  const at = (obs) => `ws://127.0.0.1:${obs.port}`;
+  for (const off of [true, false]) { // turned off in between, or the address changed at once
+    const name = takeName(sceneOf("1 · Hook"), off ? 1 : 2);
+    const { l, ended } = link(a);
+    await until(() => l.state === "on");
+    await l.start(name);
+    await until(() => l.recording);
+    if (off) l.turn(false);
+    l.turn(true, "", at(b));
+    await until(() => l.state === "on");
+    await sleep(50);
+    assert.deepEqual([a.record.active, ended], [true, []], "the other OBS says nothing about it");
+    assert.deepEqual([takeRuns(l), l.recording, l.elsewhere(name)], [false, false, true]);
+    l.turn(true, "", at(a));
+    await until(() => l.state === "on");
+    assert.deepEqual([ended, l.recording, l.elsewhere(name)], [[], true, false]);
+    a.press(false);
+    await until(() => ended.length);
+    assert.deepEqual([ended, l.elsewhere(name)], [[name], false]);
+    l.turn(false);
+  }
 });
 
 test("TOOLS-659: a take OBS never answered ends once, also when the next take took its place or the password was typed again", async (t) => {

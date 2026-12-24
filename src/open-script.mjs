@@ -82,8 +82,10 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * sections })` replaces it with a fresh state and returns that; `close()` replaces it with an empty one (the
  * start screen); `current(state)` says whether a state is still the open one, so a late answer for a script
  * that has gone (its link packed, say) changes nothing; `ask()`, called before a script is fetched (a link
- * unpacked, a file read), returns a check that says whether that request is still the newest: false once
+ * unpacked, a file read, a video chosen), returns a check that says whether that request is still the newest: false once
  * another request, another script or the start screen came after it, so only the newest request ever opens;
+ * `mark()` returns the same check for something the person did not ask for (Studio saved, say): it cancels no
+ * request, nor does a script opened with `quiet`;
  * `settle(fn, ms)` runs `fn` after `ms` unless a newer settle, `unsettle()` or another script comes first.
  * `held()` says whether the open script must stay (a take, see takeHold): a script that comes then asks for
  * its `turn()`, which waits until `idle()` finds nothing held and says whether it is still the one wanted.
@@ -97,6 +99,11 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   function ask() {
     const n = ++asked;
+    return () => n === asked;
+  }
+
+  function mark() {
+    const n = asked;
     return () => n === asked;
   }
 
@@ -117,8 +124,8 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
     for (const next of go) next();
   }
 
-  function replace(next) {
-    asked++;
+  function replace(next, quiet = false) {
+    if (!quiet) asked++;
     cancel(now.settleTimer);
     now = next;
     return now;
@@ -132,10 +139,11 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   return {
     get now() { return now; },
-    open: (fields) => replace(scriptState(fields)),
+    open: (fields, { quiet = false } = {}) => replace(scriptState(fields), quiet),
     close: () => replace(scriptState()),
     current: (script) => script === now,
     ask,
+    mark,
     held,
     turn,
     idle,
@@ -153,10 +161,11 @@ export const DOUBT_MS = 10 * 60_000;
  * src/obs.mjs); `sure()`: OBS says so now; `open()`: a script is open (the start screen has nothing to keep);
  * `reading()`: the page scrolls or follows the voice. While OBS says it records, the script stays. A take
  * OBS does not confirm (out of reach, no answer, never begun) keeps it for DOUBT_MS, and longer only while
- * the reader reads, so a script that waits always opens in the end. Call `look()` at each change of the OBS
+ * the reader reads, so a script that waits always opens in the end. `asking()`: the link was just turned on and
+ * OBS has not said yet whether it records; that ends by itself within seconds, whatever OBS does. Call `look()` at each change of the OBS
  * link; `free()` is called when the doubt has lasted that long.
  */
-export function takeHold({ runs, sure, open, reading, free, clock = globalThis }) {
+export function takeHold({ runs, sure, open, reading, free, asking = () => false, clock = globalThis }) {
   const { setTimeout: later, clearTimeout: cancel } = clock;
   let timer = 0;
   let over = false; // the doubt has lasted DOUBT_MS
@@ -169,7 +178,7 @@ export function takeHold({ runs, sure, open, reading, free, clock = globalThis }
       over = false;
     }
   }
-  return { look, holds: () => open() && runs() && (sure() || reading() || !over) };
+  return { look, holds: () => open() && (asking() || (runs() && (sure() || reading() || !over))) };
 }
 
 /** For each old line, the index of the new line that stands in its place (-1 when there are no new lines).
@@ -225,7 +234,8 @@ export function videoScript(read) {
 
 export function linkStudio(suite, client, scripts, busy, open) {
   let active = ""; // the Studio video followed here
-  let pending = null; // a change that came while the reader was busy: { id, over: the script open then }
+  let pending = null; // a change that came while the reader was busy: { id, over: the script open then, newest }
+  let loads = 0; // counts the reads here, so an older one that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
 
   function follow() {
@@ -234,16 +244,18 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (seen.studioId) active = seen.studioId;
   }
 
-  async function load(id) {
+  // A video the person chose cancels what was asked for before it; what Studio sends by itself cancels nothing.
+  const choose = (id) => load(id, scripts.ask());
+  async function load(id, newest = scripts.mark()) {
     if (!id) return;
-    if (busy()) { pending = { id, over: scripts.now }; return; }
+    if (busy()) { pending = { id, over: scripts.now, newest }; return; }
     pending = null;
     active = id;
-    const newest = scripts.ask();
+    const mine = ++loads;
     try {
       const text = await videoScript(async (role) => (await client.readRole(id, role))?.text);
-      if (!text || id !== active || !newest()) return;
-      if (busy()) { pending ??= { id, over: scripts.now }; return; }
+      if (!text || mine !== loads || !newest()) return;
+      if (busy()) { pending ??= { id, over: scripts.now, newest }; return; }
       if (scripts.now.studioId === id && scripts.now.text === text) return;
       await open(text, id);
     } catch {
@@ -254,27 +266,27 @@ export function linkStudio(suite, client, scripts, busy, open) {
   // The switcher repeats ready before every batch of changes. Only the first is a startup request, and one
   // after a lost connection (`reconnected`) means saves may have been missed.
   let started = false;
+  let found = null; // the video Studio had active after a lost connection: told next as chosen, but nobody chose it just now
   suite.addEventListener("techies:helperready", ({ detail }) => {
     if (started && !detail.reconnected) return;
+    if (detail.reconnected) {
+      found = detail.activeId;
+      queueMicrotask(() => { found = null; });
+    }
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
-    if (scripts.waiting) { started = true; return; }
     if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
     else if (!started && !scripts.now.text && !active) load(detail.activeId);
     started = true;
   });
-  function choose(id) {
-    if (scripts.waiting) scripts.ask(); // chosen after the script that waits for the take to end: this one is wanted now
-    load(id);
-  }
   suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); choose(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (scripts.now.text && !scripts.now.studioId) return;
     follow();
     const wanted = pending?.id ?? active;
     if (event.type === "active-changed") {
-      if (event.videoId !== wanted || scripts.waiting) choose(event.videoId);
-    } else if (!scripts.waiting && event.type === "file-changed" && wanted && event.videoId === wanted &&
+      if (event.videoId === found) { if (found !== wanted) load(found); } else choose(event.videoId);
+    } else if (event.type === "file-changed" && wanted && event.videoId === wanted &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
       load(wanted);
     }
@@ -284,10 +296,10 @@ export function linkStudio(suite, client, scripts, busy, open) {
     /** Call when the reader may have become free: opens what Studio changed during the take. */
     idle() {
       if (!pending || busy()) return;
-      const { id, over } = pending;
+      const { id, over, newest } = pending;
       pending = null;
-      if (scripts.waiting) return; // a script opened by hand since then opens instead
       const { now } = scripts;
+      if (scripts.waiting || (now === over && !newest())) return; // a script asked for by hand opens instead
       if (now === over || now.studioId === id || (!now.text && !over.text)) load(id);
     },
   };
