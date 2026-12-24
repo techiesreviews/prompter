@@ -21,7 +21,7 @@ export async function run({ browser, base, out }) {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     const files = { a: scriptOf(lines("video one")), b: scriptOf(lines("video two")) };
     const studio = { active: "a", seq: 0, waiting: null, queue: [] };
-    const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
+    const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
     const flush = () => {
       if (!studio.waiting || !studio.queue.length) return;
       const route = studio.waiting;
@@ -58,8 +58,18 @@ export async function run({ browser, base, out }) {
       const el = [...document.querySelectorAll(".script [data-k]")].find((l) => l.textContent.includes(w));
       window.scrollBy(0, el.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
     }, words);
-    await page.waitForTimeout(300);
+    await settled(page);
   };
+  // The page has stopped scrolling: the same place for 15 frames in a row.
+  const settled = (page) => page.evaluate(() => new Promise((done) => {
+    let last = -1, same = 0;
+    const look = () => {
+      same = window.scrollY === last ? same + 1 : 0;
+      last = window.scrollY;
+      if (same >= 15) done(); else requestAnimationFrame(look);
+    };
+    look();
+  }));
   const at = (page) => page.evaluate(() => {
     const y = document.querySelector(".reading-line").getBoundingClientRect().top;
     const el = [...document.querySelectorAll(".script [data-k]")].findLast((l) => l.getBoundingClientRect().top <= y + 6);
@@ -76,7 +86,7 @@ export async function run({ browser, base, out }) {
     const more = lines("video one").toSpliced(1, 0, "A new opening line was added.", "And one more after it.");
     save("a", scriptOf(more));
     await shows(page, "A new opening line");
-    await page.waitForTimeout(300);
+    await settled(page);
     const after = await at(page);
     assert.match(after.text, /^Lima/);
     assert.ok(Math.abs(after.top - before.top) <= 4, `the line stays where it was (${before.top} → ${after.top})`);
@@ -87,7 +97,7 @@ export async function run({ browser, base, out }) {
 
     save("a", scriptOf(more.filter((line) => !line.startsWith("Lima"))));
     await page.locator(".script [data-k]", { hasText: "Lima" }).first().waitFor({ state: "detached" });
-    await page.waitForTimeout(300);
+    await settled(page);
     assert.match((await at(page)).text, /^(Kilo|Mike)/);
     ok("when the current line is removed, the reader lands on a line beside it");
     await context.close();
