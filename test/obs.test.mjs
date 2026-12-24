@@ -601,6 +601,29 @@ test("a take's name left in OBS by a tab closed while the take waited goes back 
   l.turn(false);
 });
 
+test("a name the person sets in OBS stays when the answer to a put-back got lost with the connection", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  obs.record.format = takeName(sceneOf("3 · Left behind"), 2);
+  let done = false;
+  obs.answer = (type) => {
+    if (type !== "SetProfileParameter") return null;
+    obs.record.format = "%CCYY-%MM-%DD %hh-%mm-%ss";
+    done = true;
+    return { silent: true };
+  };
+  const { l } = link(obs);
+  await until(() => done);
+  l.turn(false);
+  obs.answer = null;
+  obs.record.format = "my own %CCYY";
+  l.turn(true);
+  await until(() => l.state === "on");
+  await sleep(100);
+  assert.equal(obs.record.format, "my own %CCYY");
+  l.turn(false);
+});
+
 test("a start OBS never answers fails in time; the take's name stays while OBS may still begin, and a stop calls the take off", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
