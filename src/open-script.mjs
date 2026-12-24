@@ -85,8 +85,11 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * unpacked, a file read), returns a check that says whether that request is still the newest: false once
  * another request, another script or the start screen came after it, so only the newest request ever opens;
  * `settle(fn, ms)` runs `fn` after `ms` unless a newer settle, `unsettle()` or another script comes first.
+ * `held()` says whether the open script must stay (a take, see takeHold): a script that comes then asks for
+ * its `turn()`, which waits until `idle()` finds nothing held and says whether it is still the one wanted.
+ * `waiting` says whether such a script waits.
  */
-export function openScripts({ clock = globalThis } = {}) {
+export function openScripts({ clock = globalThis, held = () => false } = {}) {
   // Plain calls: a browser's timers refuse to run on any other object.
   const { setTimeout: later, clearTimeout: cancel } = clock;
   let now = scriptState();
@@ -95,6 +98,23 @@ export function openScripts({ clock = globalThis } = {}) {
   function ask() {
     const n = ++asked;
     return () => n === asked;
+  }
+
+  let wanted = () => false; // whether the script that waits last is still the newest asked for
+  let waiters = [];
+  async function turn() {
+    const newest = ask();
+    wanted = newest;
+    while (newest() && held()) await new Promise((go) => { waiters.push(go); });
+    return newest();
+  }
+
+  /** Call when the open script may have become free to go: the script that waits opens. */
+  function idle() {
+    if (held()) return;
+    const go = waiters;
+    waiters = [];
+    for (const next of go) next();
   }
 
   function replace(next) {
@@ -116,9 +136,40 @@ export function openScripts({ clock = globalThis } = {}) {
     close: () => replace(scriptState()),
     current: (script) => script === now,
     ask,
+    held,
+    turn,
+    idle,
+    get waiting() { return wanted(); },
     settle,
     unsettle: () => { cancel(now.settleTimer); },
   };
+}
+
+/** How long a take OBS does not confirm keeps the open script. */
+export const DOUBT_MS = 10 * 60_000;
+
+/**
+ * Whether a take keeps the open script on the prompter. `runs()`: a take is under way or may be (takeRuns in
+ * src/obs.mjs); `sure()`: OBS says so now; `open()`: a script is open (the start screen has nothing to keep);
+ * `reading()`: the page scrolls or follows the voice. While OBS says it records, the script stays. A take
+ * OBS does not confirm (out of reach, no answer, never begun) keeps it for DOUBT_MS, and longer only while
+ * the reader reads, so a script that waits always opens in the end. Call `look()` at each change of the OBS
+ * link; `free()` is called when the doubt has lasted that long.
+ */
+export function takeHold({ runs, sure, open, reading, free, clock = globalThis }) {
+  const { setTimeout: later, clearTimeout: cancel } = clock;
+  let timer = 0;
+  let over = false; // the doubt has lasted DOUBT_MS
+  function look() {
+    if (runs() && !sure()) {
+      timer ||= later(() => { over = true; free(); }, DOUBT_MS);
+    } else {
+      cancel(timer);
+      timer = 0;
+      over = false;
+    }
+  }
+  return { look, holds: () => open() && runs() && (sure() || reading() || !over) };
 }
 
 /** For each old line, the index of the new line that stands in its place (-1 when there are no new lines).
@@ -207,13 +258,19 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (started && !detail.reconnected) return;
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
+    if (scripts.waiting) return;
     if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
     else if (!started && !scripts.now.text && !active) load(detail.activeId);
     started = true;
   });
-  suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); load(detail.id); });
+  suite.addEventListener("techies:videoselect", ({ detail }) => {
+    follow();
+    if (scripts.waiting) scripts.ask(); // chosen after the script that waits for the take to end: this one is wanted now
+    load(detail.id);
+  });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
-    if (scripts.now.text && !scripts.now.studioId) return;
+    // A script opened by hand, also one that waits for the take to end, is never replaced.
+    if (scripts.waiting || (scripts.now.text && !scripts.now.studioId)) return;
     follow();
     const wanted = pending?.id ?? active;
     if (event.type === "active-changed") {
@@ -230,6 +287,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
       if (!pending || busy()) return;
       const { id, over } = pending;
       pending = null;
+      if (scripts.waiting) return; // a script opened by hand since then opens instead
       const { now } = scripts;
       if (now === over || now.studioId === id || (!now.text && !over.text)) load(id);
     },

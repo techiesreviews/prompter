@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { videoKey } from "../../src/obs.mjs";
+import { startObsStandin } from "../obs-standin.mjs";
 
 const HELPER = "http://127.0.0.1:47830";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -24,7 +25,7 @@ export async function run({ browser, base, out }) {
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
 
   /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
-  const start = async ({ a = scriptOf(lines("video one")), voice = false } = {}) => {
+  const start = async ({ a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
     const studio = { active: "a", events: [], waiting: null };
@@ -57,6 +58,10 @@ export async function run({ browser, base, out }) {
       return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
     });
     if (voice) await context.addInitScript(SILENT_VOICE);
+    if (obs) await context.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+    }, obs.port);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
     await page.goto(base);
@@ -160,6 +165,35 @@ export async function run({ browser, base, out }) {
     await shows(page, "Video two got a new line");
     ok("another video chosen during a take opens when it ends, and its later saves come through");
     await context.close();
+  }
+
+  { // A real take, in a stand-in OBS that says yes and only records a moment later.
+    const obs = await startObsStandin();
+    obs.startLag = 2000;
+    const { page, choose, context } = await start({ obs });
+    try {
+      await shows(page, "Alpha reads");
+      const light = (state) => page.locator(`.rec-light[data-state="${state}"]`).waitFor({ timeout: 8000 });
+      await page.locator('.obs[data-state="on"]').waitFor({ state: "attached", timeout: 8000 });
+      await page.keyboard.press("r");
+      for (const end = Date.now() + 3000; !obs.requests("StartRecord").length;) {
+        assert.ok(Date.now() < end, "OBS is asked to record");
+        await page.waitForTimeout(20);
+      }
+      await light("starting");
+      choose("b");
+      await never(page, "video two");
+      assert.equal(obs.record.active, false, "still in the gap before OBS records");
+      await light("recording");
+      await never(page, "video two");
+      await page.keyboard.press("r");
+      await shows(page, "Alpha reads one calm line of video two");
+      assert.equal(obs.record.active, false, "the take had ended");
+      ok("a video chosen after OBS said yes, before it records, opens only when the take has ended");
+    } finally {
+      await context.close();
+      await obs.stop();
+    }
   }
 
   { // After a reload.

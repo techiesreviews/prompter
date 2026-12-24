@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { voiceStart } from "../src/follow.mjs";
-import { matchLines, openScripts, scriptState } from "../src/open-script.mjs";
+import { DOUBT_MS, linkStudio, matchLines, openScripts, scriptState, takeHold } from "../src/open-script.mjs";
+import { takeRuns } from "../src/obs.mjs";
 
 /** Timers that run only when the test calls `run()`. */
 function fakeClock() {
@@ -220,4 +221,134 @@ test("a corrected script keeps each line's place", () => {
   const far = matchLines(long("old"), long("new"));
   assert.ok(far.every((k, i) => k >= 0 && (i === 0 || k >= far[i - 1])));
   assert.deepEqual([far[0], far.at(-1)], [0, 3001]);
+});
+
+// ---------- the script stays during a take ----------
+
+const NO_TAKE = { on: true, state: "on", recording: false, starting: "", pending: "", maybe: "", stopping: false };
+
+test("a take runs while OBS starts, records or stops one, and while it is not certain; never with OBS off", () => {
+  assert.equal(takeRuns(NO_TAKE), false);
+  for (const part of [{ starting: "t" }, { pending: "t" }, { recording: true }, { recording: true, state: "lost" }, { maybe: "t" }, { stopping: true, state: "connecting" }]) {
+    assert.equal(takeRuns({ ...NO_TAKE, ...part }), true, JSON.stringify(part));
+    assert.equal(takeRuns({ ...NO_TAKE, ...part, on: false, state: "off" }), false, `OBS off: ${JSON.stringify(part)}`);
+  }
+});
+
+/** The page's open script, its hold and Studio's link, with an OBS link whose state the test sets. */
+function during(take) {
+  const { clock, pending, run } = fakeClock();
+  const link = { ...NO_TAKE, ...take };
+  const page = { scrolls: false };
+  const opened = [];
+  let studio = null;
+  const free = () => { scripts.idle(); studio.idle(); };
+  const scripts = openScripts({ held: () => hold.holds() });
+  const hold = takeHold({
+    runs: () => takeRuns(link), sure: () => link.state === "on" && link.recording && !link.stopping,
+    open: () => Boolean(scripts.now.text), reading: () => page.scrolls, free, clock,
+  });
+  const suite = new EventTarget();
+  const send = (type, detail) => suite.dispatchEvent(Object.assign(new Event(type), { detail }));
+  const open = (text, studioId = "") => { opened.push(text); scripts.open({ text, studioId }); };
+  studio = linkStudio(suite, { readRole: async (id) => ({ text: `video ${id}` }) }, scripts, () => page.scrolls || scripts.held(), open);
+  open("A", "a");
+  hold.look();
+  return {
+    page, scripts, opened, timers: pending, later: run,
+    set(part) { Object.assign(link, part); hold.look(); free(); },
+    scrolls(on) { page.scrolls = on; free(); },
+    async file(text) { if (!scripts.held() || await scripts.turn()) open(text); },
+    choose: (id) => send("techies:videoselect", { id }),
+    save: (id) => send("techies:helperevent", { type: "file-changed", videoId: id, role: "prompter" }),
+    back: () => send("techies:helperready", { reconnected: true }),
+  };
+}
+const settled = () => new Promise((done) => { setImmediate(done); });
+
+test("a script that comes during a take opens once the take has ended, and only the newest", async () => {
+  const t = during({ starting: "t" });
+  t.file("B");
+  t.file("C");
+  for (const part of [{ pending: "t", starting: "" }, { recording: true, pending: "" }, { stopping: true }]) {
+    t.set(part);
+    await settled();
+    assert.deepEqual(t.opened, ["A"], JSON.stringify(part));
+  }
+  t.set({ recording: false, stopping: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "C"]);
+});
+
+test("the next take, asked for while one stops, keeps the script too", async () => {
+  const t = during({ recording: true });
+  t.file("B");
+  t.set({ stopping: true, starting: "t2" });
+  t.set({ stopping: false, recording: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A"]);
+  t.set({ starting: "" });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"]);
+});
+
+test("of a file and a video chosen in Studio during a take, the last one opens", async () => {
+  const file = during({ recording: true });
+  file.choose("b");
+  file.file("B");
+  file.set({ recording: false });
+  await settled();
+  assert.deepEqual(file.opened, ["A", "B"], "the file came last");
+
+  const video = during({ recording: true });
+  video.file("B");
+  video.choose("b");
+  video.set({ recording: false });
+  await settled();
+  assert.deepEqual(video.opened, ["A", "video b"], "the video came last");
+});
+
+test("a save in Studio during a take never takes the place of a file that waits", async () => {
+  const t = during({ recording: true });
+  t.file("B");
+  t.save("a");
+  t.back();
+  t.set({ recording: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"]);
+});
+
+test("a waiting script opens in the end: OBS turned off, or gone, or never answering", async () => {
+  const off = during({ recording: true });
+  off.file("B");
+  off.set({ on: false, state: "off", recording: false });
+  await settled();
+  assert.deepEqual(off.opened, ["A", "B"], "turned off");
+
+  for (const part of [{ recording: true, state: "lost" }, { maybe: "t" }, { pending: "t" }, { recording: true, stopping: true }]) {
+    const t = during({ recording: true });
+    t.choose("b");
+    t.set({ recording: false, ...part });
+    await settled();
+    assert.deepEqual(t.opened, ["A"], `waits at first: ${JSON.stringify(part)}`);
+    assert.equal(t.timers(), 1);
+    t.page.scrolls = true;
+    t.later();
+    await settled();
+    assert.deepEqual(t.opened, ["A"], "never while the reader reads");
+    t.scrolls(false);
+    await settled();
+    assert.deepEqual(t.opened, ["A", "video b"], `opens in the end: ${JSON.stringify(part)}`);
+  }
+  assert.ok(DOUBT_MS >= 5 * 60_000, "long enough for a take to be over");
+});
+
+test("while OBS says it records, no time limit runs, and an open start screen has nothing to keep", async () => {
+  const t = during({ recording: true, state: "reconnecting" });
+  assert.equal(t.timers(), 1);
+  t.set({ state: "on" });
+  assert.equal(t.timers(), 0);
+  t.scripts.close();
+  await t.file("B");
+  assert.deepEqual(t.opened, ["A", "B"], "opened on the start screen while OBS records");
 });

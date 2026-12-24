@@ -28,6 +28,7 @@ file wins.
     (wheel, keys, scrollbar, a clicker), and `record-light.mjs` the OBS link and record light
     against a stand-in OBS (`test/obs-standin.mjs`, with and without a made-up password; never a
     real OBS), `studio.mjs` Studio's saves and video switches against a stand-in Studio Helper,
+    `take-script.mjs` the scripts that come during a take (a slow file, a link, the agent),
     and `best-mark.mjs` the best take's 0- mark against the stand-in OBS and a folder in the
     browser's own private storage (a stand-in folder picker; never a real disk),
     `preview-label.mjs` the test address's version line on the start screen (about 2 s), and
