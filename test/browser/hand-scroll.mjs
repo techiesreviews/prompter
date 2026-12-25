@@ -974,24 +974,33 @@ export async function run({ browser, base, out }) {
 
   // The screen stays on while a script is read (src/stay-awake.mjs): one lock, given back with the script closed.
   {
-    const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-    await context.addInitScript(() => {
-      window.__locks = [];
-      Object.defineProperty(navigator, "wakeLock", { value: { request: async (type) => {
-        const lock = new EventTarget();
-        lock.type = type;
-        lock.on = true;
-        lock.release = async () => { lock.on = false; lock.dispatchEvent(new Event("release")); };
-        window.__locks.push(lock);
-        return lock;
-      } } });
-    });
-    const page = await context.newPage();
-    const locks = () => page.evaluate(() => window.__locks.map((l) => `${l.type} ${l.on ? "on" : "off"}`));
+    // A tab with a stand-in for the browser's wake lock; with `refuse` it says no, as a device that saves battery does.
+    const awakeTab = async (refuse) => {
+      const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+      await context.addInitScript((no) => {
+        window.__locks = [];
+        window.__asked = 0;
+        Object.defineProperty(navigator, "wakeLock", { value: { request: async (type) => {
+          window.__asked++;
+          if (no) throw new DOMException("low battery", "NotAllowedError");
+          const lock = new EventTarget();
+          lock.type = type;
+          lock.on = true;
+          lock.release = async () => { lock.on = false; lock.dispatchEvent(new Event("release")); };
+          window.__locks.push(lock);
+          return lock;
+        } } });
+      }, refuse);
+      return { context, page: await context.newPage() };
+    };
+    const locks = (page) => page.evaluate(() => window.__locks.map((l) => `${l.type} ${l.on ? "on" : "off"}`));
+
+    const pasted = await awakeTab(false);
     try {
+      const { page } = pasted;
       await page.goto(base);
       await page.locator('.empty [data-action="paste"]').click();
-      assert.deepEqual(await locks(), [], "the start screen leaves the screen alone");
+      assert.deepEqual(await locks(page), [], "the start screen leaves the screen alone");
       await page.locator("#paste-text").fill(SCRIPT);
       await page.locator('[data-action="open-paste"]').click();
       await page.locator(".section").nth(3).waitFor();
@@ -999,11 +1008,36 @@ export async function run({ browser, base, out }) {
       await page.mouse.move(683, 500);
       await page.mouse.wheel(0, 400);
       await settle(page);
-      assert.deepEqual(await locks(), ["screen on"], "one lock, however much the reader scrolls");
+      assert.deepEqual(await locks(page), ["screen on"], "one lock, however much the reader scrolls");
       await page.evaluate(() => { document.documentElement.dataset.view = "empty"; });
       await page.waitForFunction(() => !window.__locks[0].on);
       ok("the screen stays on while a script is open, and may switch off again once it is closed");
-    } finally { await context.close(); }
+    } finally { await pasted.context.close(); }
+
+    const linked = await awakeTab(false);
+    try {
+      await linked.page.goto(`${base}#demo`);
+      await linked.page.waitForFunction(() => window.__locks.length > 0);
+      assert.deepEqual(await locks(linked.page), ["screen on"]);
+      ok("a script that opens from its link keeps the screen on without a touch");
+    } finally { await linked.context.close(); }
+
+    const refused = await awakeTab(true);
+    try {
+      const { page } = refused;
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`${base}#demo`);
+      await page.waitForFunction(() => window.__asked > 0);
+      await page.mouse.move(683, 500);
+      await page.mouse.wheel(0, 400);
+      await settle(page);
+      assert.ok(await page.evaluate(() => scrollY) > 0, "the script still scrolls");
+      assert.equal(await page.evaluate(() => window.__asked), 1, "it is not asked again with every scroll");
+      assert.equal(await page.locator(".note-row.alert").isVisible(), false, "no message");
+      assert.deepEqual(errors, []);
+      ok("a device that refuses to keep the screen on: the script works as before, with no message");
+    } finally { await refused.context.close(); }
   }
 
   return { checks, screenshots };

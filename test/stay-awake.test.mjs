@@ -61,6 +61,21 @@ test("a voice, auto-scroll or recording that runs keeps it on without a touch", 
   assert.equal(s.on(), 1);
 });
 
+test("after a long recording the reader gets the full time again before the screen may switch off", async () => {
+  const s = setup();
+  s.busy = true;
+  await s.awake.used();
+  s.now += AWAKE_IDLE_MS * 3;
+  await s.awake.check();
+  s.busy = false;
+  s.now += AWAKE_IDLE_MS - 1;
+  await s.awake.check();
+  assert.equal(s.on(), 1);
+  s.now += 1;
+  await s.awake.check();
+  assert.equal(s.on(), 0);
+});
+
 test("the browser took the lock away with the page hidden: it is asked again on the way back", async () => {
   const s = setup();
   await s.awake.used();
