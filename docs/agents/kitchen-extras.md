@@ -20,7 +20,7 @@ file wins.
 - **Own check commands** (`scripts/agents/project.d/`):
   - `kit specs [suite]`, the browser checks, for any change to the page, the Worker's pages or
     `src/ui/`; `kit pr` runs the suites a change reaches (`--affected`). Each file in
-    `test/browser/` is one suite: `page.mjs` is the whole page (about 30 s, local `wrangler dev`),
+    `test/browser/` is one suite: `page.mjs` is the whole page (in parts that run side by side, local `wrangler dev`),
     `range-field.mjs` the shared slider on its own (about 2 s, no server), and `reading-wrap.mjs`
     long unbroken script text and section titles (a few seconds, local server), `paragraphs.mjs`
     the Lines and Paragraphs layouts, `own-words.mjs` the `[Your words: …]` reminder,
@@ -36,6 +36,12 @@ file wins.
     Missed when a switch fails (about 20 s, local server). Run the small
     suite while working and the whole set before landing. What a suite checks lives in its file,
     not here.
+    The whole set takes about 2.5 minutes: four browsers, each in its own private network with its
+    own local server, run up to three jobs at once (a suite, or a part of one: `page.mjs`,
+    `record-light.mjs`, `hand-scroll.mjs` and `own-words.mjs` export `parts`). Two jobs that may use
+    the same fixed port (OBS 4455, CamFrame 47833) never run at once in one browser: a new suite or
+    part goes in `SPECS_PORTS` and `SPECS_COST` in `scripts/agents/prompter-kit.mjs` (one not named
+    there counts as using both ports). `kit specs --help` names the settings.
     Screenshots and close-ups (`*-close-up-*`, `range-field-*`) land in the evidence folder; open the
     close-ups first, they are a fraction of a full page.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.

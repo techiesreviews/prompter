@@ -19,7 +19,7 @@ const oneLine = (text) => String(text).replace(/\s+/g, " ").trim();
 const kitResult = (status, text) => console.log(`RESULT: ${status} ${oneLine(text)}`);
 const usage = {
   doctor: "Usage: node scripts/agents/prompter-kit.mjs doctor (run by kit doctor)\nChecks Node >=24, the required files, a scratch build, Playwright + Chromium launch, cached Wrangler (reported, not required) and conflict markers.",
-  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
+  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own private network (unshare -rn; KIT_SPECS_ISOLATE=0 or no unshare: one worker, one job at a time), with up to KIT_SPECS_SLOTS (default 3; 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, and a job not named there counts as using both. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
   size: "Usage: kit size\nReports raw and gzip bytes of the built page and the Worker sources. Report only; no budget.",
 };
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
@@ -128,7 +128,7 @@ try {
               const [job] = queue.splice(at, 1);
               running.add(job);
               const t0 = Date.now();
-              worker.run(job).then((reply) => {
+              worker.run(job).catch((error) => ({ error: { message: error.message, stack: error.stack } })).then((reply) => {
                 running.delete(job);
                 if (reply.error) failure ||= { job, ...reply.error };
                 else results.set(job, { result: reply.result, mode: reply.mode, seconds: Math.round((Date.now() - t0) / 100) / 10 });
@@ -142,6 +142,9 @@ try {
       } finally { await worker.stop(); }
     })()));
     if (failure) {
+      // What finished is still kept, so a failure can be read without a rerun.
+      const done = Object.fromEntries(jobs.filter((j) => results.has(j)).map((j) => [key(j), { seconds: results.get(j).seconds, checks: results.get(j).result.checks }]));
+      writeFileSync(join(out, "specs.json"), JSON.stringify({ failed: key(failure.job), finished: done }, null, 2));
       const error = Error(`${failure.job.name}${failure.job.part ? `:${failure.job.part}` : ""}: ${failure.message}`);
       Object.assign(error, { stack: failure.stack, details: failure.details });
       if (failure.hasValues) Object.assign(error, { actual: failure.actual, expected: failure.expected });
@@ -236,6 +239,7 @@ function startWorker({ dist, isolated, wantServer, mode, id }) {
     child.once("message", (m) => (m.ready ? ok() : fail(Error("worker did not start"))));
     gone.then(({ code }) => fail(Error(`specs worker ${id} exited ${code} before it started: ${oneLine(logs).slice(-600)}`)));
   });
+  ready.catch(() => {}); // a worker that fails before its first job is reported by run()
   let stopped = false;
   let next = 0;
   const waiting = new Map();

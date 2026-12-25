@@ -342,11 +342,11 @@ export async function run({ browser, base, out, part }) {
     } finally { await context.close(); }
   }
 
+  }
+  if (on("letting-go")) {
   // A scrollbar the page hears no press on, dragged the same way as the voice's own move and held short of
   // where that move was going: the move is over there, and a line read meanwhile does not move the page
   // under the held thumb once the move's 2 s are up; the page waits for the thumb to be let go.
-  }
-  if (on("letting-go")) {
   {
     const { context, page } = await start();
     try {
@@ -559,9 +559,9 @@ export async function run({ browser, base, out, part }) {
   }
   ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Reading look, lets it go)");
 
-  // A clicker (Page Up: the section before) while a phrase is still being heard.
   }
   if (on("late")) {
+  // A clicker (Page Up: the section before) while a phrase is still being heard.
   {
     const { context, page } = await start();
     try {
