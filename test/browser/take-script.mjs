@@ -190,6 +190,26 @@ export async function run({ browser, base }) {
     await end();
   }
 
+  { // The connection lost with nothing recording, and a recording begun in OBS itself meanwhile.
+    const { page, obs, end } = await start();
+    obs.answer = (type) => (type === "GetRecordStatus" ? { late: 2000 } : null);
+    const asked = obs.requests("GetRecordStatus").length;
+    obs.drop();
+    obs.press(true);
+    for (const until = Date.now() + 8000; obs.requests("GetRecordStatus").length === asked;) {
+      assert.ok(Date.now() < until, "the page is back and asks");
+      await page.waitForTimeout(20); // a poll: the question goes to the stand-in OBS, never on the page
+    }
+    await page.locator(".file-input").setInputFiles(file("second"));
+    await stays(page, "first");
+    await light(page, "recording");
+    await stays(page, "first");
+    obs.press(false);
+    await shows(page, "second");
+    ok("after a lost connection the script stays until OBS has said whether it records by now");
+    await end();
+  }
+
   { // The page reloaded while OBS records, and OBS slow to say so.
     const { page, obs, show, end } = await start();
     await record(page);
