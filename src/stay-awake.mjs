@@ -17,7 +17,10 @@ export function keepAwake({ ask, reading, busy, now = Date.now }) {
   let lastUse = -Infinity;
   let refusedAt = -Infinity;
 
-  const wanted = () => reading() && (busy() || now() - lastUse < AWAKE_IDLE_MS);
+  function wanted() {
+    if (busy()) lastUse = now(); // so the idle time starts when it stops, not at the last touch before it
+    return reading() && now() - lastUse < AWAKE_IDLE_MS;
+  }
 
   function letGo() {
     const old = lock;
