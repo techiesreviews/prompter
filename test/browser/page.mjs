@@ -386,6 +386,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     for (let tries = 0; ; tries++) {
       const res = await mcp({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "make_prompter_link", arguments: { markdown: EXAMPLE_SCRIPT, preset: "lex", title: "Kit check" } } });
       if (res.status === 429 && tries < 3) { await new Promise((done) => setTimeout(done, (Number(res.headers.get("retry-after")) || 5) * 1000 + 200)); continue; }
+      assert.equal(res.status, 200, "make_prompter_link is answered (not held back by /mcp's limit)");
       link = (await res.json()).result.structuredContent.link;
       break;
     }
@@ -1269,8 +1270,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await page.locator("#look-pop:popover-open").count(), 1, "Enter in a value box keeps Look open");
   await page.keyboard.press("Escape");
   ok("Look popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Width slider from 20 to 100% (100: 16px from each edge) with Narrow/Medium/Full buttons that light up on their value, and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
-
-  ok("a short window (1280×360): Look stays inside the window and scrolls inside; a phone held sideways (740×340): OBS and Files open below their button inside the window; a phone-wide window (390px): the bar's first and last tips stay inside it");
 
   // A link made for the default preset keeps it, even after Lex was chosen.
   await page.goto(await makeLink(EXAMPLE_SCRIPT.replace("Thanks for watching.", "Thanks a lot for watching."), "default", base));
@@ -2494,6 +2493,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     assert.ok(tip.left >= 4 && tip.right <= 390 - 4, `phone-wide window ${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.right)} inside 390px`);
   }
   await slim.close();
+  ok("a short window (1280×360): Look stays inside the window and scrolls inside; a phone held sideways (740×340): OBS and Files open below their button inside the window; a phone-wide window (390px): the bar's first and last tips stay inside it");
   }
   if (on("voice")) {
 
