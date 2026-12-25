@@ -66,6 +66,11 @@ export async function run({ browser, base, out }) {
       if (route.request().method() === "OPTIONS") return answer(route, {});
       if (pathname === "/api/health") return answer(route, { ok: true });
       if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: `Video ${id}` })), activeId: studio.active });
+      if (pathname === "/api/active" && route.request().method() === "POST") {
+        // As the real helper: every page hears of it first, then the one that chose gets its answer.
+        const { id } = route.request().postDataJSON();
+        return Promise.resolve(studio.slow).then(() => { studio.active = id; tell({ type: "active-changed", videoId: id }); return answer(route, { id }); });
+      }
       if (pathname === "/api/active") return answer(route, { id: studio.active });
       if (pathname === "/api/events/poll") return poll(route);
       const [, id, role] = pathname.match(/^\/api\/videos\/([^/]+)\/role\/([^/]+)$/) || [];
@@ -178,6 +183,36 @@ export async function run({ browser, base, out }) {
     save("b", scriptOf(["Video two got a new line.", ...lines("video two")]));
     await shows(page, "Video two got a new line");
     ok("another video chosen during a take opens when it ends, and its later saves come through");
+
+    await auto.click();
+    choose("a");
+    await never(page, "video one");
+    save("a", scriptOf(["Video one got a new line.", ...lines("video one")]));
+    await never(page, "video one");
+    choose("b");
+    await never(page, "video one");
+    await auto.click();
+    await never(page, "video one");
+    await shows(page, "Video two got a new line");
+    ok("back to the video on screen during a take: another one, saved meanwhile, does not open");
+    await context.close();
+  }
+
+  { // A video chosen in this page's own list, and a file dropped before the Studio Helper has answered.
+    const { page, studio, context } = await start();
+    await shows(page, "Alpha reads");
+    let answers;
+    studio.slow = new Promise((go) => { answers = go; });
+    await page.locator("techies-suite .trigger").click();
+    const posted = page.waitForRequest((request) => request.url().endsWith("/api/active") && request.method() === "POST");
+    await page.locator("techies-suite .video-select").selectOption("b");
+    await posted;
+    await page.locator(".file-input").setInputFiles({ name: "newer.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the newer file"))) });
+    await shows(page, "the newer file");
+    answers();
+    await never(page, "video two");
+    await shows(page, "the newer file");
+    ok("a file opened just after a video was chosen here stays, also when the Studio Helper answers late");
     await context.close();
   }
 

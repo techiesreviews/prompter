@@ -225,7 +225,7 @@ test("a corrected script keeps each line's place", () => {
 
 // ---------- the script stays during a take ----------
 
-const NO_TAKE = { on: true, state: "on", recording: false, starting: "", pending: "", maybe: "", stopping: false };
+const NO_TAKE = { on: true, state: "on", asking: false, recording: false, starting: "", pending: "", maybe: "", stopping: false };
 
 test("a take runs while OBS starts, records or stops one, and while it is not certain; never with OBS off", () => {
   assert.equal(takeRuns(NO_TAKE), false);
@@ -246,7 +246,7 @@ function during(take, read = async (id) => `video ${id}`) {
   const scripts = openScripts({ held: () => hold.holds() });
   const hold = takeHold({
     runs: () => takeRuns(link), sure: () => link.state === "on" && link.recording && !link.stopping,
-    open: () => Boolean(scripts.now.text), reading: () => page.scrolls, free, clock,
+    open: () => Boolean(scripts.now.text), reading: () => page.scrolls, asking: () => link.asking, free, clock,
   });
   const suite = new EventTarget();
   const send = (type, detail) => suite.dispatchEvent(Object.assign(new Event(type), { detail }));
@@ -466,6 +466,106 @@ test("a file that waits, and a newer one that opens nothing: the one that waits 
   await newer;
   await settled();
   assert.deepEqual(t.opened, ["A", "B"], "the file that can open does");
+});
+
+test("a script waits while OBS, just back, has not said whether it records", async () => {
+  const t = during({ asking: true });
+  t.file("B");
+  await settled();
+  assert.deepEqual(t.opened, ["A"]);
+  t.set({ asking: false, recording: true });
+  await settled();
+  assert.deepEqual(t.opened, ["A"], "it records");
+  t.set({ recording: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"]);
+});
+
+test("three in a row during a take: the last video chosen that has a script stays, whatever was saved in between", async () => {
+  const texts = {};
+  const start = () => {
+    Object.assign(texts, { a: "A", b: "video b", c: null });
+    return during({ recording: true }, async (id) => texts[id]);
+  };
+  const save = (t, id, text) => { texts[id] = text; t.save(id); };
+  const ends = async (t, want, why) => {
+    await settled();
+    assert.equal(t.scripts.now.text, "A", why);
+    t.set({ recording: false });
+    await settled();
+    await settled();
+    assert.equal(t.scripts.now.text, want, why);
+  };
+  for (const choose of ["choose", "chooseInApp"]) {
+    let t = start();
+    t[choose]("b"); save(t, "b", "b saved"); t[choose]("a");
+    await ends(t, "A", "back to the video on screen");
+    save(t, "a", "a saved later");
+    await settled();
+    assert.equal(t.scripts.now.text, "a saved later", "which is followed again");
+
+    t = start();
+    save(t, "a", "a saved"); t[choose]("b"); t[choose]("a");
+    await ends(t, "a saved", "its own save is not lost");
+
+    t = start();
+    t[choose]("b"); save(t, "b", "b saved"); t[choose]("c");
+    await ends(t, "b saved", "the last one has no script");
+
+    t = start();
+    save(t, "a", "a saved"); t[choose]("b"); save(t, "b", null);
+    await ends(t, "a saved", "the one chosen was emptied");
+  }
+
+  // A video Studio finds after a lost connection, over the one chosen here.
+  const t = start();
+  t.choose("a"); t.reconnect("b");
+  await ends(t, "A", "nobody chose what Studio found");
+  save(t, "b", "b saved");
+  await settled();
+  assert.equal(t.scripts.now.text, "A", "nor follows it");
+});
+
+test("a save that comes while the older of two chosen videos is read is not missed", async () => {
+  let read = null;
+  const texts = { b: "video b", c: null };
+  const t = during({}, async (id) => {
+    const text = texts[id];
+    if (id === "b" && !read) await new Promise((go) => { read = go; });
+    return text;
+  });
+  t.choose("b");
+  await settled();
+  t.choose("c");
+  await settled();
+  texts.b = "b saved";
+  t.save("b");
+  read();
+  await settled();
+  await settled();
+  assert.equal(t.scripts.now.text, "b saved");
+});
+
+test("Studio's echoes of two videos chosen on this page, however late, cancel no file asked for after them", async () => {
+  const t = during({ recording: true });
+  t.choose("b");
+  t.choose("c");
+  t.file("B");
+  t.chooseInApp("b");
+  t.chooseInApp("c");
+  t.set({ recording: false });
+  await settled();
+  assert.deepEqual(t.opened, ["A", "B"]);
+
+  const own = during({});
+  own.choose("b");
+  own.chooseInApp("b");
+  await settled();
+  own.chooseInApp("a");
+  await settled();
+  own.chooseInApp("b");
+  await settled();
+  assert.deepEqual(own.opened, ["A", "video b", "video a", "video b"], "chosen again in Studio is no echo");
 });
 
 test("any two requests, in any order, failing, slow or overtaken, with and without a take: the newest that can open does, and nothing stays waiting", async () => {

@@ -43,7 +43,7 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 | State | Meaning |
 | --- | --- |
 | free | no take runs, or the start screen is up: a script opens at once |
-| held, not known yet | the OBS link was just turned on (a page that loads with it on, too), and OBS has not said whether it records |
+| held, not known yet | the OBS link was just turned on (a page that loads with it on, too) or is back after a lost connection, and OBS has not said whether it records |
 | held, sure | OBS says it records |
 | held, in doubt | a take is starting or stopping, OBS says it begins a recording of its own, OBS is out of reach, or it does not answer |
 | let go | the doubt has lasted ten minutes (`DOUBT_MS`) |
@@ -73,8 +73,9 @@ Type: explicit. Risk: high. Tests: `test/open-script.test.mjs`, from "a take run
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
 | free | the OBS link is turned on or starts over, or the page loads with it on | held, not known yet | a script is open | `src/obs.mjs` turn |
+| free | OBS is back after a lost connection: a recording may have begun in OBS itself meanwhile | held, not known yet | a script is open | `src/obs.mjs` connect |
 | held, not known yet | OBS says it records | held, sure | none | `src/obs.mjs` afterConnect |
-| held, not known yet | OBS says it does not record, a try fails, OBS wants a password or refuses it, or ten seconds pass | free | no take is known | `src/obs.mjs` afterConnect, miss, turn |
+| held, not known yet | OBS says it does not record, a try fails, OBS wants a password or refuses it, the connection is lost again, or ten seconds pass | free | no take is known | `src/obs.mjs` afterConnect, miss, connect, waitForAnswer |
 | free | a take starts, here, in OBS itself or in another window | held, in doubt | a script is open | `src/obs.mjs` takeRuns |
 | held, in doubt | OBS says it records | held, sure | connected | `src/open-script.mjs` takeHold |
 | held, sure | stop asked, or connection lost | held, in doubt | none | `src/open-script.mjs` takeHold |
@@ -144,11 +145,11 @@ These can overlap: the next take can be starting while the one before is stoppin
 
 Opens the script of the video chosen in Studio, and waits while you are reading or recording.
 
-Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a file still read when a video is chosen during a take is cancelled, and one asked for after it wins" and "what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file" and "any two requests, in any order".
+Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.test.mjs`, "of a file and a video chosen in Studio during a take, the last one opens" and "a file still read when a video is chosen during a take is cancelled, and one asked for after it wins" and "what Studio sends by itself, a save or the video it finds after a lost connection, cancels no file" and "any two requests, in any order" and "three in a row during a take".
 
 **Kept in**
 
-- `src/open-script.mjs`, linkStudio: active, pending, seen, started, loads, found; a chosen video is also a request in openScripts
+- `src/open-script.mjs`, linkStudio: active, pending, choices, echoes, seen, started, loads, found; a chosen video is also a request in openScripts
 
 **States**
 
@@ -168,6 +169,8 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 - A video the person chooses cancels every script asked for before it, also a file still being read. The exception is a choice made in the Studio app while a script opened by hand is open: that is ignored, as at any other time.
 - What Studio sends by itself (a save, the video it has active at the start, or finds after a lost connection) never cancels a file or link: it waits until every request has ended.
 - A page that loads with a script link holds Studio back only while that link is being unpacked. A video chosen meanwhile overtakes the link (`test/browser/studio.mjs`, "a video chosen while a reloaded link still unpacks opens").
+- A video chosen again while its script is on screen counts as opened: nothing Studio sent for another video opens after it, and its own saves are followed again ("three in a row during a take").
+- A video chosen in this page's own list counts from the moment it is chosen, not from the Studio Helper's answer (`test/browser/studio.mjs`, "a file opened just after a video was chosen here stays"). Studio repeats each such choice later; that echo is never a new choice ("Studio's echoes of two videos chosen on this page").
 - A chosen video with no script of its own changes nothing: what was asked for before it opens, and saves of the video on screen still come through.
 
 **Moves**
@@ -184,7 +187,8 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | waiting, sent by Studio | another script opened | following | none | `src/open-script.mjs` idle |
 | loading | text read | following | newest request, not busy | `src/open-script.mjs` choose, load |
 | loading | reader became busy, or a newer request came | waiting | none; a chosen video is read again afterwards | `src/open-script.mjs` choose, load |
-| loading | no script, or Studio does not answer | following | a chosen video gives its turn back (undo) | `src/open-script.mjs` choose, load |
+| loading | the chosen video is on screen already, unchanged | following | what Studio sent for another video is dropped | `src/open-script.mjs` choose |
+| loading | no script, or Studio does not answer | following | a chosen video gives its turn back (undo), and the one chosen before it is followed again; after a save, the video on screen is read again | `src/open-script.mjs` choose, load |
 
 ## OBS connection
 

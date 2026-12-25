@@ -451,7 +451,7 @@ export function obsAccess(host) {
  * started it, or never answered), always before `ended` for that take, so the page counts it and never uses the name again; `ended(name, recorded)` once when a
  * take started here has stopped (`recorded` false: OBS never said it began that take), also a take the link
  * let go before (turned off, say): told once OBS says it does not record. `left`: whether
- * OBS still records a take let go at this address is not known yet. `asking`: the link was just turned on (a page
+ * OBS still records a take let go at this address is not known yet. `asking`: the link was just turned on or is back after a drop (a page
  * that loads, too) and whether OBS records is not known: until its first word on that, a try that fails, or
  * `delays.first`. `begins`: OBS says it begins a recording not asked for here, until it records, gives up, or neither comes. Nothing here ever throws into the page or waits on it: scrolling goes on
  * whatever OBS does.
@@ -609,9 +609,15 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     // called off: a recording OBS reports after the reconnect is OBS's own, never that take. A stop held
     // for it stays until the reconnect says whether OBS records. One OBS said it records stays.
     if (link.pending && !link.take) { finish(); link.left = true; } // OBS may still begin it: not known until it answers
-    askingWait = later(() => { if (link.asking) set({ asking: false }); }, delays.first ?? OBS_DELAYS.first);
+    waitForAnswer();
     set({ state: "connecting", misses: 0, pending: "", maybe: "", problem: "", asking: true });
     connect();
+  }
+
+  /** `asking` never lasts longer than this, whatever OBS does. */
+  function waitForAnswer() {
+    cancel(askingWait);
+    askingWait = later(() => { if (link.asking) set({ asking: false }); }, delays.first ?? OBS_DELAYS.first);
   }
 
   /** Try again now (a click on the light while OBS is not there or refused the password). */
@@ -672,7 +678,9 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         // stays reconnecting (never shown as recording) until OBS has said how things are (afterConnect);
         // a fresh connect (a password typed again while OBS records) stays connecting the same way.
         // The same for a take let go before (`left`): OBS may still record it.
-        set({ state: link.recording || link.left ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0 });
+        // A recording may also have begun in OBS itself while the link was down: not known until it answers.
+        if (!link.asking) waitForAnswer();
+        set({ state: link.recording || link.left ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0, asking: true });
         afterConnect().then(tidyName);
         sendWhenBack();
       } else if (msg.op === OP.response) {

@@ -1074,6 +1074,45 @@ test("TOOLS-658: a link just turned on does not know whether OBS records until O
   shut.l.turn(false);
 });
 
+test("TOOLS-658: OBS, back after a drop while nothing recorded, may record by now: not known until it answers, or for the same short wait", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l, changes } = link(obs, { delays: { ...FAST, first: 500 } });
+  await until(() => l.state === "on" && !l.asking);
+  const back = async (answer) => {
+    obs.answer = (type) => (type === "GetRecordStatus" ? answer : null);
+    const { connections } = obs;
+    obs.drop();
+    await until(() => l.state === "reconnecting");
+    assert.equal(l.asking, false, "free while OBS is not there");
+    obs.press(answer.late > 0);
+    await until(() => obs.connections > connections && l.asking);
+  };
+
+  await back({ late: 300 });
+  await sleep(150);
+  assert.deepEqual([l.asking, l.recording], [true, false], "OBS records, and has not said so yet");
+  await until(() => !l.asking);
+  assert.equal(l.recording, true, "known together with its answer");
+  obs.press(false);
+  await until(() => !takeRuns(l));
+
+  await back({ silent: true });
+  await sleep(300);
+  assert.equal(l.asking, true);
+  await until(() => !l.asking, 400); // `first`, from this reconnect on
+
+  await back({ silent: true });
+  obs.drop();
+  await until(() => !l.asking, 300); // gone again
+
+  obs.answer = null;
+  await until(() => l.state === "on" && !l.asking);
+  changes.length = 0;
+  l.turn(false);
+  assert.equal(l.asking, false);
+});
+
 test("TOOLS-658: a recording OBS begins by itself counts from its first word until it records, gives up, or neither comes", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());

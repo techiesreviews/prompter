@@ -167,7 +167,7 @@ export const DOUBT_MS = 10 * 60_000;
  * src/obs.mjs); `sure()`: OBS says so now; `open()`: a script is open (the start screen has nothing to keep);
  * `reading()`: the page scrolls or follows the voice. While OBS says it records, the script stays. A take
  * OBS does not confirm (out of reach, no answer, never begun) keeps it for DOUBT_MS, and longer only while
- * the reader reads, so a script that waits always opens in the end. `asking()`: the link was just turned on and
+ * the reader reads, so a script that waits always opens in the end. `asking()`: the link was just turned on or came back, and
  * OBS has not said yet whether it records; that ends by itself within seconds, whatever OBS does. Call `look()` at each change of the OBS
  * link; `free()` is called when the doubt has lasted that long.
  */
@@ -249,6 +249,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let pending = null; // what Studio sent by itself while it could not open: { id, over: the script open then }
   let loads = 0; // counts what Studio sent by itself, so an older read that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
+  let choices = []; // the videos chosen that may still open, oldest first
+  let echoes = []; // the videos chosen on this page that Studio has not repeated yet
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
   const shown = (id, text) => scripts.now.studioId === id && scripts.now.text === text;
@@ -264,6 +266,9 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (!id) return;
     active = id;
     const request = scripts.ask();
+    const choice = { id };
+    choices.push(choice);
+    let there = false;
     try {
       // Read once it may open, and again when it had to wait or was saved meanwhile: always the newest text.
       while (await scripts.turn(request, busy)) {
@@ -271,12 +276,20 @@ export function linkStudio(suite, client, scripts, busy, open) {
         const text = await read(id);
         if (!text) break;
         if (!request() || busy() || from !== loads) continue;
-        if (shown(id, text)) request.done(); else await open(text, id, request);
+        there = shown(id, text);
+        if (there) request.done(); else await open(text, id, request);
         break;
       }
     } catch {
       // The local helper may have gone away. Keep the current script.
     }
+    choices = choices.filter((other) => other !== choice);
+    if (there) {
+      // Already on screen, so no new script says that it is the one followed now: nothing sent for another opens.
+      active = id;
+      loads++;
+      if (pending?.id !== id) pending = null;
+    } else if (active === id && choices.length) active = choices.at(-1).id;
     request.undo(); // it opened nothing: what was asked for before it may
     idle();
   }
@@ -289,7 +302,12 @@ export function linkStudio(suite, client, scripts, busy, open) {
     pending = null;
     try {
       const text = await read(id);
-      if (!text || mine !== loads || !fits(id, over)) return;
+      if (mine !== loads || !fits(id, over)) return;
+      if (!text) {
+        // Nothing there. The script on screen may have been saved before this one, and this one took its place.
+        if (scripts.now.studioId && scripts.now.studioId !== id) load(scripts.now.studioId);
+        return;
+      }
       if (busy() || scripts.asking) { pending = { id, over }; return; }
       if (!shown(id, text)) await open(text, id);
     } catch {
@@ -312,6 +330,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   suite.addEventListener("techies:helperready", ({ detail }) => {
     if (started && !detail.reconnected) return;
     if (detail.reconnected) {
+      echoes = []; // what Studio said while the connection was lost never comes
       found = detail.activeId;
       queueMicrotask(() => { found = null; });
     }
@@ -321,13 +340,19 @@ export function linkStudio(suite, client, scripts, busy, open) {
     else if (!started && !scripts.now.text && !active) load(active = detail.activeId);
     started = true;
   });
-  suite.addEventListener("techies:videoselect", ({ detail }) => { follow(); choose(detail.id); });
+  suite.addEventListener("techies:videoselect", ({ detail }) => { echoes.push(detail.id); follow(); choose(detail.id); });
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
+    if (event.type === "active-changed") {
+      // Studio repeats what was chosen on this page, in that order: no new choice, also when another came since.
+      const at = echoes.indexOf(event.videoId);
+      echoes = at < 0 ? [] : echoes.slice(at + 1);
+      if (at >= 0) return;
+    }
     if (scripts.now.text && !scripts.now.studioId) return;
     follow();
     const id = event.videoId;
     if (event.type === "active-changed") {
-      if (id === active) return; // the echo of what was chosen on this page
+      if (id === active) return; // the one followed already
       if (id === found) load(active = found); else choose(id);
     } else if (event.type === "file-changed" && id && (id === active || id === scripts.now.studioId) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
