@@ -6,6 +6,7 @@
 // lines stay, smaller than the words and dimmed.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { scrollStill } from "../waits.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
 
@@ -284,11 +285,11 @@ export async function run({ browser, base, out }) {
     }, shared.k);
     assert.ok(band > 6, `room under the letters: ${band}px`);
     await page.mouse.wheel(0, 1);
-    await page.waitForTimeout(150);
+    await scrollStill(page, 150); // the hand scroll and any snap after it have ended
     assert.equal(await cur(), shared.first, "a hand scroll into the room under the letters keeps the line being read");
     await openSettings();
     await page.locator(".line-height").fill("150");
-    await page.waitForTimeout(150);
+    await scrollStill(page, 150);
     assert.equal(await cur(), shared.first, "a line height change keeps the line being read");
     await page.evaluate(() => document.querySelector("#look-pop").hidePopover());
     await page.evaluate((words) => window.__speech.say(words), `${shared.first} ${shared.next.split(" ")[0]}`);

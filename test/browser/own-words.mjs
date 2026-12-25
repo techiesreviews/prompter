@@ -37,7 +37,11 @@ Quebec towers watch the square.
 [Your words: say goodbye]
 `;
 
-export async function run({ browser, base, out }) {
+// The suite runs as two parts that `kit specs` can run side by side (all of it, in order, without `part`).
+export const parts = ["first", "later"];
+
+export async function run({ browser, base, out, part }) {
+  const on = (name) => !part || part === name;
   const checks = [];
   const screenshots = [];
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
@@ -123,6 +127,26 @@ export async function run({ browser, base, out }) {
     const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
+  const waiting = async (options) => {
+    const page = await start(options);
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "waiting for a tap");
+    await atRest(page);
+    return page;
+  };
+  const scrollPanel = async (page, panel, button) => {
+    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
+    await page.locator(button).focus();
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+      // The rail gives the script the key at the end of its scroll range. Start with room either way.
+      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
+      await page.keyboard.press(key);
+      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
+      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
+    }
+  };
+  if (on("first")) {
   {
     const page = await start({ script: "### INTRO\nRead this sentence.\nA new sentence starts here.\nThen we keep reading onward." });
     await say(page, "read this sentence");
@@ -378,13 +402,6 @@ export async function run({ browser, base, out }) {
   }
 
   // Light dismissal, selection and moving the line are not requests to leave a question.
-  const waiting = async (options) => {
-    const page = await start(options);
-    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
-    await until(page, { up: true }, "waiting for a tap");
-    await atRest(page);
-    return page;
-  };
   {
     const page = await waiting();
     const question = page.locator(".own[aria-current]");
@@ -455,18 +472,8 @@ export async function run({ browser, base, out }) {
     await done(page);
     ok("a drag moves the reading line, a tap on it goes on");
   }
-  const scrollPanel = async (page, panel, button) => {
-    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
-    await page.locator(button).focus();
-    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
-      // The rail gives the script the key at the end of its scroll range. Start with room either way.
-      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
-      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
-      await page.keyboard.press(key);
-      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
-      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
-    }
-  };
+  }
+  if (on("later")) {
   {
     const page = await waiting({ height: 380 });
     await page.mouse.move(683, 375);
@@ -855,5 +862,6 @@ Echo canyons repeat every shout.
     ok(`the Producer's cue over a reminder: the pill and the speech note clear of its words, the box opens and closes over it, auto-scroll waits for Space (${name})`);
   }
 
+  }
   return { checks, screenshots };
 }
