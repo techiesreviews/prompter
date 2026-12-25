@@ -4471,6 +4471,20 @@ async function openVideoFolder() {
   }
 }
 
+// The screen stays on while a script is read, so it never goes dark in the middle of a take.
+if (navigator.wakeLock) {
+  const awake = keepAwake({
+    ask: () => navigator.wakeLock.request("screen"),
+    reading: () => !isEmpty() && document.visibilityState === "visible",
+    busy: () => voiceOn || autoOn || Boolean(obs.recording),
+  });
+  for (const type of ["scroll", "keydown", "pointerdown"]) window.addEventListener(type, awake.used, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", awake.check);
+  new MutationObserver(awake.used).observe(root, { attributeFilter: ["data-view"] }); // a script opened or closed
+  if (!isEmpty()) awake.used(); // a script opened while this page loaded, before the observer
+  setInterval(awake.check, 30_000);
+}
+
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
   () => autoOn || voiceOn || scripts.held(),
   (text, studioId, request) => {

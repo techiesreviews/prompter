@@ -24,7 +24,7 @@ file wins.
     `range-field.mjs` the shared slider on its own (about 2 s, no server), and `reading-wrap.mjs`
     long unbroken script text and section titles (a few seconds, local server), `paragraphs.mjs`
     the Lines and Paragraphs layouts, `own-words.mjs` the `[Your words: …]` reminder,
-    `hand-scroll.mjs` Follow my voice after a scroll by hand
+    `hand-scroll.mjs` Follow my voice after a scroll by hand and the screen that stays on
     (wheel, keys, scrollbar, a clicker), and `record-light.mjs` the OBS link and record light
     against a stand-in OBS (`test/obs-standin.mjs`, with and without a made-up password; never a
     real OBS), `studio.mjs` Studio's saves and video switches against a stand-in Studio Helper,

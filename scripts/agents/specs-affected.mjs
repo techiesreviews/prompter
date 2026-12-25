@@ -21,8 +21,9 @@ export const REACHES = {
   // The 0- mark on the best take's files in the recordings folder, against the stand-in OBS.
   "best-mark": either(/^(src\/(page\.html|app\.js|core\.mjs|obs\.mjs|settings\.mjs)$|scripts\/build\.mjs$|test\/obs-standin\.mjs$|test\/browser\/best-mark\.mjs$)/, RUNNER),
   // Follow my voice after a scroll by hand (its speech stand-in comes from the page suite).
+  // It also checks that the screen stays on while a script is read (src/stay-awake.mjs).
   // Snap to the line (src/snap.mjs) moves the page for a wheel, an arrow key, a touch and the scrollbar too.
-  "hand-scroll": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|speech\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/(hand-scroll|page)\.mjs$)/, RUNNER),
+  "hand-scroll": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|speech\.mjs|stay-awake\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/browser\/(hand-scroll|page)\.mjs$)/, RUNNER),
   // A [Your words: …] question in the script (its speech stand-in comes from the page suite), plus the
   // scene rail over it (the stand-in OBS) and the Producer's cue over it (the tab's end of the relay).
   "own-words": either(/^(src\/(page\.html|app\.js|core\.mjs|settings\.mjs|reading-line\.mjs|snap\.mjs|follow\.mjs|own-words\.mjs|open-script\.mjs|speech\.mjs|obs\.mjs|suggestions\.mjs|wire\.mjs|relay-link\.mjs)$|fonts\/|scripts\/build\.mjs$|test\/obs-standin\.mjs$|test\/browser\/(own-words|page)\.mjs$)/, RUNNER),
