@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
+import { CAMFRAME_PORT } from "../specs-ports.mjs";
 import { transitionsDone } from "../waits.mjs";
 
 // Exercise a saved script with the old silent question in the link and voice checks.
@@ -312,7 +313,7 @@ function fakeCamFrame() {
     cues: () => seen.filter((r) => r.path === "/camframe/cue").map((r) => r.body),
     saves: () => seen.filter((r) => r.path === "/camframe/scenes").map((r) => r.body),
     // unref: a failed check must not leave this server holding the run open.
-    start: () => new Promise((ok, fail) => { server.once("error", fail); server.listen(47833, "127.0.0.1", ok); server.unref(); }),
+    start: () => new Promise((ok, fail) => { server.once("error", fail); server.listen(CAMFRAME_PORT, "127.0.0.1", ok); server.unref(); }),
     stop: () => new Promise((ok) => { server.close(ok); server.closeAllConnections(); }),
   });
 }

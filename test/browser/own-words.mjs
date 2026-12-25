@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
+import { OBS_PORT } from "../specs-ports.mjs";
 import { SPEECH_STUB } from "./page.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
@@ -251,7 +252,7 @@ export async function run({ browser, base, out, part }) {
   // R starts a take in the stand-in OBS. Two calls for the same sentence must
   // both point at its first word, even if the speaker hasn't resumed yet.
   {
-    const obs = await startObsStandin({ port: 4455 });
+    const obs = await startObsStandin({ port: OBS_PORT });
     try {
       const page = await start({ keep: { "prompter-obs": "on" },
         script: "### **INTRO · 00:00**\n\nHere is the first sentence. Blue mountains meet the sky." });
@@ -660,7 +661,7 @@ Echo canyons repeat every shout.
 
   // A jump from the scene rail and from the Scenes page while a reminder is up.
   {
-    const obs = await startObsStandin({ port: 4455 });
+    const obs = await startObsStandin({ port: OBS_PORT });
     try {
       const extra = Array.from({ length: 40 }, (_, i) => `\n### Scene ${i + 3}\nMore words to read here.\n`).join("");
       const long = await waiting({ script: SCRIPT + extra, keep: { "prompter-obs": "on" } });

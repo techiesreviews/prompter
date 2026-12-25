@@ -19,7 +19,7 @@ const oneLine = (text) => String(text).replace(/\s+/g, " ").trim();
 const kitResult = (status, text) => console.log(`RESULT: ${status} ${oneLine(text)}`);
 const usage = {
   doctor: "Usage: node scripts/agents/prompter-kit.mjs doctor (run by kit doctor)\nChecks Node >=24, the required files, a scratch build, Playwright + Chromium launch, cached Wrangler (reported, not required) and conflict markers.",
-  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field; and suite:part only that part: kit specs page:mobile).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own private network (unshare -rn; KIT_SPECS_ISOLATE=0 or no unshare: one worker, one job at a time), with up to KIT_SPECS_SLOTS (default 3; 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, a job not named there counts as using both, and one marked "alone" has its browser to itself. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
+  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field; and suite:part only that part: kit specs page:mobile).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own ports for the OBS and CamFrame stand-ins (Chromium maps the page's fixed 127.0.0.1:4455 and 127.0.0.1:47833 to them; test/specs-ports.mjs), with KIT_SPECS_SLOTS (default 1, as more failed now and then on a busy machine; always 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, a job not named there counts as using both, and one marked "alone" has its browser to itself. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
   size: "Usage: kit size\nReports raw and gzip bytes of the built page and the Worker sources. Report only; no budget.",
 };
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
@@ -45,6 +45,8 @@ const SPECS_PORTS = {
   helper: ["obs", "alone"], "own-words:first": BOTH, "own-words:later": BOTH, studio: ["obs"], "take-script": ["obs"], "hand-scroll:early": ["alone"], "hand-scroll:letting-go": ["alone"],
   "hand-scroll:late": ["alone"], paragraphs: ["alone"], "preview-label": [], "range-field": [], "reading-wrap": [],
 };
+
+const takenPorts = new Set(); // no two workers, nor one worker's two stand-ins, get the same port
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const out = command === "specs-worker" ? JSON.parse(args[0]).out : join(root, ".scratch/prompter", `${command}-${stamp}`);
@@ -101,8 +103,8 @@ try {
     const dist = join(out, "dist");
     await buildInto(dist);
     // A suite with `parts` (page.mjs) runs as one job per part; the jobs share a small pool of workers, each
-    // with its own browser, its own server and, where the machine allows it, its own private network
-    // (unshare -rn), so the fixed ports (OBS 4455, CamFrame 47833) and /mcp's per-address limits never clash.
+    // with its own browser, its own server and its own ports for the stand-ins (startWorker), so the fixed
+    // ports (OBS 4455, CamFrame 47833) and /mcp's per-address limits never clash between browsers.
     // Inside one worker a few jobs run at once, each in its own browser contexts, but never two that may
     // touch the same fixed port (SPECS_PORTS); through wrangler one at a time, as /mcp limits per address.
     const key = (job) => (job.part ? `${job.name}:${job.part}` : job.name);
@@ -110,16 +112,15 @@ try {
     if (!jobs.length) throw Error(`no part ${pickPart} in ${names.join(", ")}`);
     const queue = [...jobs].sort((a, b) => (SPECS_COST[key(b)] ?? 30) - (SPECS_COST[key(a)] ?? 30));
     const pool = Math.max(1, Math.min(queue.length, Number(process.env.KIT_SPECS_POOL) || 4));
-    const isolated = pool > 1 && canIsolate();
-    const workers = isolated ? pool : 1;
+    const workers = pool;
     const mode = args.includes("--static") || !jobs.some((j) => j.needsServer) || !findWrangler() ? "static" : "auto";
-    const slots = isolated && mode === "static" ? Math.max(1, Number(process.env.KIT_SPECS_SLOTS) || 3) : 1;
+    const slots = mode === "static" ? Math.max(1, Number(process.env.KIT_SPECS_SLOTS) || 1) : 1;
     const results = new Map();
     let failure = null;
     const startedAt = Date.now();
     const portsOf = (job) => SPECS_PORTS[key(job)] ?? ["obs", "camframe"];
     await Promise.all(Array.from({ length: Math.min(workers, queue.length) }, (_, w) => (async () => {
-      const worker = startWorker({ dist, isolated, wantServer: jobs.some((j) => j.needsServer), mode, id: w });
+      const worker = await startWorker({ dist, wantServer: jobs.some((j) => j.needsServer), mode, id: w });
       cleanups.push(worker.stop);
       const running = new Set();
       try {
@@ -156,7 +157,7 @@ try {
       throw error;
     }
     // One entry per suite, its parts' checks and screenshots in the file's order, as one browser would give them.
-    const report = { mode: null, pool: workers, slots, isolated, seconds: Math.round((Date.now() - startedAt) / 1000), suites: {}, timings: {} };
+    const report = { mode: null, pool: workers, slots, seconds: Math.round((Date.now() - startedAt) / 1000), suites: {}, timings: {} };
     for (const job of jobs) {
       const { result, mode, seconds } = results.get(job);
       if (mode !== "none") report.mode = mode;
@@ -168,7 +169,7 @@ try {
     report.mode ??= "none";
     writeFileSync(join(out, "specs.json"), JSON.stringify(report, null, 2));
     const all = Object.values(report.suites);
-    console.log(`specs (${report.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots; ${report.seconds} s on ${workers} browser${workers > 1 ? "s" : ""}${isolated ? `, ${slots} jobs at once in each (private networks)` : ""}`);
+    console.log(`specs (${report.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots; ${report.seconds} s on ${workers} browser${workers > 1 ? "s" : ""}${slots > 1 ? `, up to ${slots} jobs at once in each` : ""}`);
     for (const shot of all.flatMap((r) => r.screenshots)) console.log(`  ${shot}`);
   } else if (command === "specs-worker") {
     // One worker of `specs`: its own server and browser; runs the jobs the parent sends, one at a time.
@@ -180,7 +181,10 @@ try {
       server = wrangler ? await startWrangler(wrangler, opts.dist, `w${opts.id}`) : await startStatic(opts.dist);
       cleanups.push(server.stop);
     }
-    const browser = await chromium.launch({ headless: true });
+    // The page's fixed OBS and CamFrame addresses go to this worker's own ports (test/specs-ports.mjs).
+    Object.assign(process.env, { KIT_SPECS_OBS_PORT: String(opts.ports.obs), KIT_SPECS_CAMFRAME_PORT: String(opts.ports.camframe) });
+    const { PORT_ARGS } = await import(pathToFileURL(join(root, "test/specs-ports.mjs")));
+    const browser = await chromium.launch({ headless: true, args: PORT_ARGS });
     cleanups.push(() => browser.close());
     const suites = {};
     process.send({ ready: true });
@@ -225,18 +229,12 @@ try {
 }
 
 
-// A private network for each worker: user and network namespaces, with only the loopback up.
-function canIsolate() {
-  if (process.env.KIT_SPECS_ISOLATE === "0") return false;
-  try { run("unshare", ["-rn", "sh", "-c", "ip link set lo up"]); return true; } catch { return false; }
-}
-
-function startWorker({ dist, isolated, wantServer, mode, id }) {
+async function startWorker({ dist, wantServer, mode, id }) {
   const self = join(root, "scripts/agents/prompter-kit.mjs");
-  const argv = [self, "specs-worker", JSON.stringify({ dist, out, wantServer, mode, id })];
-  const child = isolated
-    ? spawn("unshare", ["-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', process.execPath, ...argv], { cwd: root, stdio: ["ignore", "ignore", "pipe", "ipc"] })
-    : spawn(process.execPath, argv, { cwd: root, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  const own = async () => { for (;;) { const port = await freePort(); if (!takenPorts.has(port)) { takenPorts.add(port); return port; } } };
+  const ports = { obs: await own(), camframe: await own() };
+  const argv = [self, "specs-worker", JSON.stringify({ dist, out, wantServer, mode, id, ports })];
+  const child = spawn(process.execPath, argv, { cwd: root, stdio: ["ignore", "ignore", "pipe", "ipc"] });
   let logs = "";
   child.stderr.on("data", (d) => { logs += d; });
   const gone = new Promise((done) => child.once("exit", (code, signal) => done({ code, signal })));

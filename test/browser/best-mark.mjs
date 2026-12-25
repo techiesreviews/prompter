@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
+import { OBS_PORT } from "../specs-ports.mjs";
 
 const FILL = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of this part.`).join("\n");
 const SCRIPT = `# Melapress Black Friday
@@ -111,7 +112,7 @@ export async function run({ browser, base, out }) {
   const bestNames = (obs, take, what, timeout = 4000) =>
     obsUntil(() => bestText(obs).text.includes(`scene-02-second-part-take-0${take}`), `${what}: ${obs.profile[BEST]}`, timeout);
 
-  let obs = await startObsStandin({ port: 4455 });
+  let obs = await startObsStandin({ port: OBS_PORT });
   let addOnLooks = null; // the add-on running: it writes a new time on each look, also into OBS once it is back
   const ctx = await browser.newContext(DESKTOP);
   await ctx.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
@@ -234,7 +235,7 @@ export async function run({ browser, base, out }) {
     await obs.stop();
     await until(page, () => document.querySelector(".rec-light").dataset.state !== "idle");
     await railStar(page, 1);
-    obs = await startObsStandin({ port: 4455 });
+    obs = await startObsStandin({ port: OBS_PORT });
     await favouriteIs(obs, fav(1), "the star made while OBS was closed reaches it once it is back", 15000);
     await bestNames(obs, 1, "and best-takes.md's text with it");
     ok("a star made while OBS is closed is kept and sent as soon as OBS is back");
@@ -249,7 +250,7 @@ export async function run({ browser, base, out }) {
     assert.equal((await row(page)).on, false);
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-best-mark")), null, "off is the default: nothing kept");
     await closeFiles(page);
-    obs = await startObsStandin({ port: 4455 });
+    obs = await startObsStandin({ port: OBS_PORT });
     obs.profile[FAVOURITES] = fav(1); // what OBS kept from before it closed
     const told = () => obs.requests("SetProfileParameter").filter((r) => r.requestData?.parameterCategory === "TechiesPrompter").length;
     await until(page, () => document.querySelector(".rec-light").dataset.state === "idle", undefined, 15000);
@@ -271,7 +272,7 @@ export async function run({ browser, base, out }) {
   await folder.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const wp = await folder.newPage();
   watch(wp);
-  const obs6 = await startObsStandin({ port: 4455 });
+  const obs6 = await startObsStandin({ port: OBS_PORT });
   try {
     await open(wp);
     await settings(wp);
@@ -322,7 +323,7 @@ export async function run({ browser, base, out }) {
   await named.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const np = await named.newPage();
   watch(np);
-  const obs3 = await startObsStandin({ port: 4455 });
+  const obs3 = await startObsStandin({ port: OBS_PORT });
   const untitled = SCRIPT.replace("# Melapress Black Friday\n\n", "");
   // The light shows the newest take (before the first, the one R records next); the path says which R records.
   const take = async (page, n) => {
@@ -411,7 +412,7 @@ export async function run({ browser, base, out }) {
   await longCtx.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const lp2 = await longCtx.newPage();
   watch(lp2);
-  const obs7 = await startObsStandin({ port: 4455 });
+  const obs7 = await startObsStandin({ port: OBS_PORT });
   const sideways = (page) => page.evaluate(() => { const pop = document.querySelector(".files-pop"); return [pop.scrollWidth, pop.clientWidth]; });
   try {
     await open(lp2, SCRIPT.replace("Melapress Black Friday", LONG).replace("SECOND PART", SCENE));

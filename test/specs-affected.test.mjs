@@ -51,6 +51,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/take-script.mjs"), ["take-script"]);
   assert.deepEqual(reached("scripts/agents/prompter-kit.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the runner reaches every suite");
   assert.deepEqual(reached("test/waits.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the shared waits reach every suite");
+  assert.deepEqual(reached("test/specs-ports.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the stand-ins' ports reach every suite");
   assert.deepEqual(reached("scripts/agents/specs-affected.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"]);
   for (const doc of ["src/ui/README.md", "docs/agents/kitchen-extras.md", "README.md"]) assert.deepEqual(reached(doc), [], doc);
   assert.deepEqual(suitesFor(["new-suite"], ["src/app.js"]), ["new-suite"], "a suite not named is reached by src/");

@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { makeLink } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
+import { OBS_PORT, PORT_ARGS } from "../specs-ports.mjs";
 
 const HELPER_DIR = resolve(import.meta.dirname, "../../helper");
 
@@ -37,7 +38,7 @@ export async function run({ browser, base, out }) {
     channel: "chromium",
     headless: true,
     viewport: { width: 1366, height: 900 },
-    args: [`--disable-extensions-except=${HELPER_DIR}`, `--load-extension=${HELPER_DIR}`],
+    args: [`--disable-extensions-except=${HELPER_DIR}`, `--load-extension=${HELPER_DIR}`, ...PORT_ARGS],
   });
   try {
     await ctx.addInitScript(() => {
@@ -341,7 +342,7 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     channel: "chromium",
     headless: true,
     viewport: { width: 1366, height: 900 },
-    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
+    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`, ...PORT_ARGS],
   });
   try {
     await ctx.addInitScript(() => {
@@ -503,7 +504,7 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     ok("an answer after the 60 s brings the page back and still updates the spotlight's line");
 
     // While OBS records a take, a newly opened script's sites are not asked about.
-    const obs = await startObsStandin({ port: 4455 });
+    const obs = await startObsStandin({ port: OBS_PORT });
     try {
       // OBS's switch sits in the OBS popover, opened from the dot beside the record light (TOOLS-499).
       await P.locator(".obs-dot").click();

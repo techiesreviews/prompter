@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
+import { OBS_PORT } from "../specs-ports.mjs";
 import { transitionsDone } from "../waits.mjs";
 import { SCREEN_STUB, SPEECH_STUB } from "./page.mjs";
 
@@ -136,7 +137,7 @@ export async function run({ browser, base, mode, out, part }) {
 
   let obs;
   if (on("main")) {
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const ctx = await browser.newContext(DESKTOP);
   const page = await ctx.newPage();
   watch(page);
@@ -296,7 +297,7 @@ export async function run({ browser, base, mode, out, part }) {
     ok("OBS gone: after a short Reconnecting the light says \"OBS not found\" (its title says how to turn on OBS's WebSocket server), and scrolling and auto-scroll go on; the star still shows and a click on it is kept, so the best take can be chosen");
 
     // OBS with a password: the light asks for it, a click opens the OBS popover at the box.
-    obs = await startObsStandin({ port: 4455, password: MADE_UP });
+    obs = await startObsStandin({ port: OBS_PORT, password: MADE_UP });
     await page.locator(".rec-light").click(); // try again now
     await tagIs(page, "OBS password needed", 8000);
     await shot(page, "record-light-password-desktop");
@@ -463,7 +464,7 @@ export async function run({ browser, base, mode, out, part }) {
     };
     // OBS comes back, still recording the take it was recording when it went away.
     const obsBack = async (since) => {
-      obs = await startObsStandin({ port: 4455, password: MADE_UP });
+      obs = await startObsStandin({ port: OBS_PORT, password: MADE_UP });
       obs.record.active = true;
       obs.record.startedAt = since;
     };
@@ -859,7 +860,7 @@ export async function run({ browser, base, mode, out, part }) {
   }
   if (on("more")) {
   // Phone: the light fits and nothing scrolls sideways.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const phone = await browser.newContext(MOBILE);
   await phone.addInitScript(() => {
     localStorage.setItem("prompter-obs", "on");
@@ -988,7 +989,7 @@ export async function run({ browser, base, mode, out, part }) {
 
   // The reading line dragged to the very top (8%) on a phone held sideways: the record light never
   // covers it; the line sits just under the light while OBS is on, and goes back up once it is off.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const low = await browser.newContext(SIDEWAYS);
   await low.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-line", "0.08"); });
   const s = await low.newPage();
@@ -1028,7 +1029,7 @@ export async function run({ browser, base, mode, out, part }) {
 
   // The same on an upright phone with a notch (a 59px safe area at the top): the light sits lower,
   // and the line still waits just below it.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const notch = await browser.newContext(MOBILE);
   await notch.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-line", "0.08"); });
   const n = await notch.newPage();
@@ -1050,7 +1051,7 @@ export async function run({ browser, base, mode, out, part }) {
 
   // On a phone the record light's strip narrows the script, and long lines wrap again: turning the OBS
   // link on or off midway through keeps the same line, at the same height, at the reading line.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const wrap = await browser.newContext(MOBILE);
   const w = await wrap.newPage();
   watch(w);
@@ -1107,7 +1108,7 @@ export async function run({ browser, base, mode, out, part }) {
       };
     });
     for (const [where, options, name] of [["a phone (390×844)", MOBILE, "mobile"], ["a narrow laptop window (1024×768)", { viewport: { width: 1024, height: 768 } }, "narrow"], ["a wide screen (1366×900)", DESKTOP, "wide"]]) {
-      obs = await startObsStandin({ port: 4455 });
+      obs = await startObsStandin({ port: OBS_PORT });
       const c = await browser.newContext(options);
       await c.addInitScript(() => { localStorage.setItem("prompter-text-only", "on"); });
       const q = await c.newPage();
@@ -1166,7 +1167,7 @@ export async function run({ browser, base, mode, out, part }) {
   // cue pill and the Reconnecting to speech note never sit under the record light, so a tap on the pill
   // opens the cue and never starts or stops a take, and the two texts never run into each other.
   if (mode === "wrangler") {
-    obs = await startObsStandin({ port: 4455 });
+    obs = await startObsStandin({ port: OBS_PORT });
     const c = await browser.newContext(MOBILE);
     await c.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-line", "0.08"); localStorage.setItem("prompter-text-only", "on"); localStorage.setItem("prompter-voice-ok", "yes"); });
     await c.addInitScript(SPEECH_STUB);
@@ -1254,7 +1255,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.ok(LONG.length > 290 && LONG.length <= 300, "the cue is as long as a cue may be");
     const SHORT = { ...SIDEWAYS, viewport: { width: 667, height: 320 } }; // so short that the words stop at their 26px floor
     for (const [where, options, name] of [["a phone held sideways (844×390)", SIDEWAYS, "sideways"], ["a short phone held sideways (667×320)", SHORT, "sideways-short"], ["a laptop (1280×800)", LAPTOP, "laptop"]]) {
-      obs = await startObsStandin({ port: 4455 });
+      obs = await startObsStandin({ port: OBS_PORT });
       const c = await browser.newContext(options);
       await c.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
       const q = await c.newPage();
@@ -1340,7 +1341,7 @@ export async function run({ browser, base, mode, out, part }) {
 
   // A password typed again while OBS has taken a take's start and not begun it: the take is given up and read
   // out as called off (the person's own change), never as OBS's failure; the next take has a new number.
-  obs = await startObsStandin({ port: 4455, password: MADE_UP });
+  obs = await startObsStandin({ port: OBS_PORT, password: MADE_UP });
   const retype = await browser.newContext(DESKTOP);
   await retype.addInitScript((pw) => { localStorage.setItem("prompter-obs", "on"); localStorage.setItem("prompter-obs-password", pw); }, MADE_UP);
   const rp = await retype.newPage();
@@ -1376,7 +1377,7 @@ export async function run({ browser, base, mode, out, part }) {
   // Pages never pre-open on a screen that is being recorded: Connect during a take only connects, and a
   // take started while the pages open stops the run.
   {
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const prep = await browser.newContext(DESKTOP);
   await prep.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
   await prep.addInitScript(SCREEN_STUB);
@@ -1491,7 +1492,7 @@ export async function run({ browser, base, mode, out, part }) {
   // tab's start is answered late, so R in the second tab comes before take 1 is counted; that take waits
   // for its turn at OBS's name. OBS takes the first start and does not begin it; R in the first tab calls
   // it off. Take 1 was counted once OBS took its start, so the second tab records take 2.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const tabs = await browser.newContext(DESKTOP);
   await tabs.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const one = await tabs.newPage();
@@ -1530,7 +1531,7 @@ export async function run({ browser, base, mode, out, part }) {
   // count apart from the same scene of a script with no title (named after its first part).
   // TOOLS-498: All scenes, at the top of the rail, opens the Scenes page: a row per scene with its takes
   // and the best one; a row goes to that scene, and Close or Esc closes the page.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const project = await browser.newContext(DESKTOP);
   await project.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const pp = await project.newPage();
@@ -1753,7 +1754,7 @@ export async function run({ browser, base, mode, out, part }) {
   }
 
   // The Scenes page on a phone: it fits the screen (no sideways scroll) and its rows are 44px targets.
-  obs = await startObsStandin({ port: 4455 });
+  obs = await startObsStandin({ port: OBS_PORT });
   const phonePage = await browser.newContext(MOBILE);
   await phonePage.addInitScript(() => { localStorage.setItem("prompter-obs", "on"); });
   const ph = await phonePage.newPage();
