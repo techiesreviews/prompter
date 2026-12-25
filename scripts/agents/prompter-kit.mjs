@@ -27,8 +27,8 @@ if (args.includes("--help") || args.includes("-h")) { console.log(usage[command]
 // Rough seconds per job (a part as suite:part), longest first so the pool ends together; a new suite counts 30.
 const SPECS_COST = {
   "record-light:main": 75, "record-light:more": 75, "hand-scroll:early": 45, "hand-scroll:letting-go": 40, "hand-scroll:late": 45, "own-words:first": 42, "own-words:later": 42, helper: 59, "page:camframe": 78, "page:cuts": 50, "page:text-only": 45,
-  "page:windows": 45, "page:voice": 35, "page:links": 30, "page:desktop": 30, "page:reading-line": 25, "take-script": 20,
-  "page:camframe-off": 18, studio: 16, "best-mark": 16, "page:mobile": 12, "reading-wrap": 4, "page:small-windows": 4, paragraphs: 4,
+  "page:windows": 45, "page:voice": 35, "page:links": 30, "page:desktop": 95, "page:reading-line": 25, "take-script": 20,
+  studio: 16, "best-mark": 16, "page:mobile": 12, "reading-wrap": 4, paragraphs: 4,
 };
 
 // The fixed ports a job may use: OBS (4455) and CamFrame (47833), as a stand-in listening there or as the
@@ -39,7 +39,7 @@ const SPECS_COST = {
 // auto-scroll).
 const BOTH = ["obs", "camframe"];
 const SPECS_PORTS = {
-  "page:desktop": BOTH, "page:agent": [], "page:camframe-off": [...BOTH, "alone"], "page:small-windows": [], "page:voice": [], "page:links": [],
+  "page:desktop": [...BOTH, "alone"], "page:voice": [], "page:links": [],
   "page:cuts": ["alone"], "page:windows": ["alone"], "page:reading-line": [], "page:mobile": ["camframe"], "page:camframe": [...BOTH, "alone"],
   "page:text-only": ["camframe"], "page:offline": BOTH, "record-light:main": BOTH, "record-light:more": BOTH, "best-mark": ["obs"],
   helper: ["obs", "alone"], "own-words:first": BOTH, "own-words:later": BOTH, studio: ["obs"], "take-script": ["obs"], "hand-scroll:early": ["alone"], "hand-scroll:letting-go": ["alone"],
