@@ -68,12 +68,25 @@ test("after a long recording the reader gets the full time again before the scre
   s.now += AWAKE_IDLE_MS * 3;
   await s.awake.check();
   s.busy = false;
+  await s.awake.check(); // the page looks every second
   s.now += AWAKE_IDLE_MS - 1;
   await s.awake.check();
   assert.equal(s.on(), 1);
   s.now += 1;
   await s.awake.check();
   assert.equal(s.on(), 0);
+});
+
+test("the full time starts when the recording stops, not at the last look before it", async () => {
+  const s = setup();
+  s.busy = true;
+  await s.awake.used();
+  s.now += 30_000; // nothing looked meanwhile
+  s.busy = false;
+  await s.awake.check();
+  s.now += AWAKE_IDLE_MS - 1;
+  await s.awake.check();
+  assert.equal(s.on(), 1);
 });
 
 test("the browser took the lock away with the page hidden: it is asked again on the way back", async () => {

@@ -4482,7 +4482,7 @@ if (navigator.wakeLock) {
   document.addEventListener("visibilitychange", awake.check);
   new MutationObserver(awake.used).observe(root, { attributeFilter: ["data-view"] }); // a script opened or closed
   if (!isEmpty()) awake.used(); // a script opened while this page loaded, before the observer
-  setInterval(awake.check, 30_000);
+  setInterval(awake.check, 1000); // sees a voice, auto-scroll or recording that stops by itself; it only compares a few values
 }
 
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
