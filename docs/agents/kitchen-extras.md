@@ -36,13 +36,14 @@ file wins.
     Missed when a switch fails (about 20 s, local server). Run the small
     suite while working and the whole set before landing. What a suite checks lives in its file,
     not here.
-    The whole set takes about 2.5 minutes: four browsers, each in its own private network with its
-    own local server, run up to three jobs at once (a suite, or a part of one: `page.mjs`,
-    `record-light.mjs`, `hand-scroll.mjs` and `own-words.mjs` export `parts`). Two jobs that may use
-    the same fixed port (OBS 4455, CamFrame 47833) never run at once in one browser: a new suite or
-    part goes in `SPECS_PORTS` and `SPECS_COST` in `scripts/agents/prompter-kit.mjs` (one not named
-    there counts as using both ports; jobs that time scrolls closely or open real windows, such as
-    `hand-scroll.mjs`, `paragraphs.mjs` and `helper.mjs`, have their browser to themselves). `kit specs --help` names the settings.
+    The whole set runs as jobs (a suite, or a part of one: `page.mjs`, `record-light.mjs`,
+    `hand-scroll.mjs` and `own-words.mjs` export `parts`) shared by four browsers, one job at a time
+    in each. Each browser has its own local server and its own ports for the OBS and CamFrame
+    stand-ins: Chromium maps the page's fixed 127.0.0.1:4455 and 127.0.0.1:47833 to them
+    (`test/specs-ports.mjs`; a suite that starts a Chromium of its own adds `PORT_ARGS`). A new
+    suite or part goes in `SPECS_PORTS` and `SPECS_COST` in `scripts/agents/prompter-kit.mjs`.
+    More jobs at once in a browser (`KIT_SPECS_SLOTS`) failed now and then on a busy machine.
+    `kit specs --help` names the settings.
     Screenshots and close-ups (`*-close-up-*`, `range-field-*`) land in the evidence folder; open the
     close-ups first, they are a fraction of a full page.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.
