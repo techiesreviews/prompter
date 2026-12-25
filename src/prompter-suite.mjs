@@ -1,4 +1,6 @@
 // Vendored from techies-suite/dist/prompter-suite.mjs. Prompter keeps the shared theme cookie only.
+// One more difference: `techies:videoselect` is sent before the helper answers, not after. Keep it with the next
+// copy until techies-suite does the same: a file dropped just after a choice would lose from it (test/browser/studio.mjs).
 
 export const TECHIES_SUITE = (() => {
   const THEME_MODES = ['system', 'light', 'dark'];
@@ -1219,6 +1221,12 @@ export const TECHIES_SUITE = (() => {
         const video = this._videos.find((v) => v.id === id) || null;
         this._activeId = id;
         this._renderApps();
+        // Told before the helper answers: what the person does next counts as newer than this choice.
+        this.dispatchEvent(new CustomEvent('techies:videoselect', {
+          bubbles: true,
+          composed: true,
+          detail: { id, video },
+        }));
         if (this._helperConnected && this.hasAttribute('enable-helper') && id) {
           try {
             await fetch(`${this._helperBaseUrl()}/api/active`, {
@@ -1230,11 +1238,6 @@ export const TECHIES_SUITE = (() => {
             // Helper offline fallback.
           }
         }
-        this.dispatchEvent(new CustomEvent('techies:videoselect', {
-          bubbles: true,
-          composed: true,
-          detail: { id, video },
-        }));
       });
 
       for (const btn of this._themeBtns) {

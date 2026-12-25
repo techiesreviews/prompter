@@ -9,11 +9,11 @@ import {
   OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
   folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd, takeFile, sceneTakes, bestTakesText,
-  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning,
+  FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning, takeRuns,
 } from "../src/obs.mjs";
 import { startObsStandin } from "./obs-standin.mjs";
 
-const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60 };
+const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60, first: 700 };
 const until = async (what, ms = 3000) => {
   const end = Date.now() + ms;
   while (!what()) {
@@ -243,7 +243,7 @@ test("OBS without a password: a take sets the name, records, gives OBS its own n
   t.after(() => obs.stop());
   const { l, ended } = link(obs);
   assert.equal(l.state, "connecting");
-  await until(() => l.state === "on");
+  await until(() => l.state === "on" && !l.asking && obs.requests("GetProfileParameter").length === 1);
   assert.equal(l.recording, false);
   const name = takeName(sceneOf("2 · What it really costs"), 3);
   assert.equal(await l.start(name), true);
@@ -984,6 +984,300 @@ test("turning the link off mid-take leaves OBS recording", async (t) => {
   assert.equal(obs.requests("StopRecord").length, 0, "OBS was not told to stop");
   assert.equal(obs.record.active, true, "OBS goes on recording");
   assert.deepEqual([l.state, l.recording], ["off", false]);
+});
+
+test("TOOLS-659: a take left recording when the link was turned off ends once, when OBS says it has stopped", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const name = takeName(sceneOf("1 · Hook"), 1);
+  const leave = async (l) => {
+    await until(() => l.state === "on");
+    await l.start(name);
+    await until(() => l.recording);
+    l.turn(false);
+    await until(() => obs.clients() === 0);
+  };
+
+  // Stopped in OBS while the link was off: known at the reconnect.
+  const one = link(obs);
+  await leave(one.l);
+  obs.press(false);
+  await sleep(50);
+  assert.deepEqual(one.ended, [], "with the link off nobody knows that OBS stopped");
+  one.l.turn(true, "");
+  await until(() => one.l.state === "on");
+  assert.deepEqual([one.ended, one.recorded], [[name], [true]]);
+  one.l.turn(false);
+
+  // Still recording at the reconnect: over only once OBS says it stopped.
+  const two = link(obs);
+  await leave(two.l);
+  two.l.turn(true, "");
+  await until(() => two.l.state === "on" && two.l.recording);
+  await sleep(50);
+  assert.deepEqual(two.ended, [], "OBS still records it");
+  obs.press(false);
+  await until(() => !two.l.recording);
+  assert.deepEqual([two.ended, two.recorded], [[name], [true]]);
+  two.l.turn(false);
+
+  // Another recording begun in OBS itself meanwhile looks the same from here: told once that one stops.
+  const three = link(obs);
+  await leave(three.l);
+  obs.press(false);
+  obs.press(true);
+  three.l.turn(true, "");
+  await until(() => three.l.state === "on" && three.l.recording);
+  assert.deepEqual(three.ended, []);
+  obs.press(false);
+  await until(() => !three.l.recording);
+  assert.deepEqual(three.ended, [name], "told once");
+  three.l.turn(false);
+});
+
+test("TOOLS-658: a link just turned on does not know whether OBS records until OBS says so, a try fails, or a short wait is over", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  obs.answer = (type) => (type === "GetRecordStatus" ? { late: 150 } : null);
+  const { l } = link(obs);
+  assert.equal(l.asking, true);
+  await sleep(100);
+  assert.equal(l.asking, true, "connected is not yet an answer");
+  await until(() => !l.asking, 400);
+  l.turn(false);
+  assert.equal(l.asking, false);
+
+  obs.answer = (type) => (type === "GetRecordStatus" ? { silent: true } : null);
+  l.turn(true, "");
+  await sleep(500);
+  assert.equal(l.asking, true);
+  await until(() => !l.asking, 400); // `first`
+  l.turn(false);
+
+  const server = createServer();
+  await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
+  const { port } = server.address();
+  await new Promise((done) => { server.close(done); });
+  const gone = link({ port });
+  await until(() => !gone.l.asking, 400); // OBS not running: the first try fails at once
+  assert.equal(gone.l.state, "connecting", "it goes on looking for OBS");
+  gone.l.turn(false);
+
+  const locked = await startObsStandin({ password: "made-up" });
+  t.after(() => locked.stop());
+  const shut = link(locked);
+  await until(() => shut.l.state === "password");
+  assert.equal(shut.l.asking, false, "without the password OBS never answers");
+  shut.l.turn(true, "wrong");
+  await until(() => shut.l.state === "wrong");
+  assert.equal(shut.l.asking, false);
+  shut.l.turn(false);
+});
+
+test("TOOLS-658: OBS, back after a drop while nothing recorded, may record by now: not known until it answers, or for the same short wait", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs, { delays: { ...FAST, first: 500 } });
+  await until(() => l.state === "on" && !l.asking);
+  const back = async (answer) => {
+    obs.answer = (type) => (type === "GetRecordStatus" ? answer : null);
+    const { connections } = obs;
+    obs.drop();
+    await until(() => l.state === "reconnecting");
+    assert.equal(l.asking, false, "free while OBS is not there");
+    obs.press(answer.late > 0);
+    await until(() => obs.connections > connections && l.asking);
+  };
+
+  await back({ late: 300 });
+  await sleep(150);
+  assert.deepEqual([l.asking, l.recording], [true, false], "OBS records, and has not said so yet");
+  await until(() => !l.asking);
+  assert.equal(l.recording, true, "known together with its answer");
+  obs.press(false);
+  await until(() => !takeRuns(l));
+
+  await back({ silent: true });
+  await sleep(300);
+  assert.equal(l.asking, true);
+  await until(() => !l.asking, 400); // `first`, from this reconnect on
+
+  await back({ silent: true });
+  obs.drop();
+  await until(() => !l.asking, 300); // gone again
+
+  obs.answer = null;
+  await until(() => l.state === "on" && !l.asking);
+  l.turn(false);
+  assert.equal(l.asking, false);
+});
+
+test("TOOLS-658: a recording OBS begins by itself counts from its first word until it records, gives up, or neither comes", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const { l } = link(obs);
+  await until(() => l.state === "on" && !l.asking);
+  assert.equal(takeRuns(l), false);
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  obs.press(true);
+  await until(() => l.recording);
+  obs.press(false);
+  await until(() => !takeRuns(l));
+
+  obs.giveUp();
+  await sleep(50);
+  assert.equal(takeRuns(l), false, "OBS gave up");
+
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  await until(() => !takeRuns(l), 2 * FAST.wait); // neither came: OBS, asked, does not record
+  obs.answer = (type) => (type === "GetRecordStatus" ? { silent: true } : null);
+  obs.sayStarting();
+  await until(() => takeRuns(l), 300);
+  await until(() => !takeRuns(l), 3 * FAST.wait); // nor an answer
+
+  l.turn(false);
+  obs.answer = null;
+
+  // The connection lost in between: not known until OBS, back again, says so, or counts as not found.
+  const slow = link(obs, { delays: { ...FAST, wait: 150, retry: [300, 300] } }).l;
+  await until(() => slow.state === "on" && !slow.asking);
+  obs.sayStarting();
+  await until(() => takeRuns(slow), 300);
+  obs.drop();
+  await sleep(220);
+  assert.deepEqual([slow.state, takeRuns(slow)], ["reconnecting", true], "OBS may record while the link reconnects");
+  await until(() => !takeRuns(slow), 1000);
+  assert.equal(slow.state, "on");
+  obs.sayStarting();
+  await until(() => takeRuns(slow), 300);
+  await obs.stop();
+  await until(() => !takeRuns(slow));
+  assert.equal(slow.state, "lost", "OBS quit");
+  slow.turn(false);
+});
+
+test("TOOLS-659: only the OBS a take was left at can say it has stopped", async (t) => {
+  const [a, b] = [await startObsStandin(), await startObsStandin()];
+  t.after(() => Promise.all([a.stop(), b.stop()]));
+  const at = (obs) => `ws://127.0.0.1:${obs.port}`;
+  for (const off of [true, false]) { // turned off in between, or the address changed at once
+    const name = takeName(sceneOf("1 · Hook"), off ? 1 : 2);
+    const { l, ended } = link(a);
+    await until(() => l.state === "on");
+    await l.start(name);
+    await until(() => l.recording);
+    if (off) l.turn(false);
+    l.turn(true, "", at(b));
+    await until(() => l.state === "on");
+    await sleep(50);
+    assert.deepEqual([a.record.active, ended], [true, []], "the other OBS says nothing about it");
+    assert.deepEqual([takeRuns(l), l.recording, l.elsewhere(name)], [false, false, true]);
+    l.turn(true, "", at(a));
+    await until(() => l.state === "on");
+    assert.deepEqual([ended, l.recording, l.elsewhere(name)], [[], true, false]);
+    a.press(false);
+    await until(() => ended.length);
+    assert.deepEqual([ended, l.elsewhere(name)], [[name], false]);
+    l.turn(false);
+  }
+});
+
+test("TOOLS-658: a recording OBS began by itself is no longer waited for once OBS, back again, wants a password or refuses the one it had", async (t) => {
+  for (const [password, state] of [[null, "password"], ["old", "wrong"]]) {
+    const obs = await startObsStandin({ password });
+    t.after(() => obs.stop());
+    const { l } = link(obs, { password: password ?? "" });
+    await until(() => l.state === "on" && !l.asking);
+    obs.sayStarting();
+    await until(() => takeRuns(l), 300);
+    obs.password = "made-up";
+    obs.drop();
+    await until(() => l.state === state);
+    await until(() => !takeRuns(l), 3 * FAST.wait);
+    l.turn(false);
+  }
+});
+
+test("TOOLS-659: a take OBS never answered ends once, also when the next take took its place or the password was typed again", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const [one, two] = [1, 2].map((n) => takeName(sceneOf("1 · Hook"), n));
+  const unanswered = async (l) => {
+    await until(() => l.state === "on");
+    obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
+    await l.start(one);
+    obs.answer = null;
+    assert.equal(l.maybe, one);
+  };
+
+  const next = link(obs);
+  await unanswered(next.l);
+  await next.l.start(two);
+  await until(() => next.l.recording);
+  next.l.stop();
+  await until(() => !next.l.recording && next.ended.length === 2);
+  assert.deepEqual(next.ended, [one, two]);
+  next.l.turn(false);
+
+  let again = null;
+  const onWith = []; // the takes told as ended, each time the page hears that the link is on
+  again = link(obs, { changed: () => { if (again?.l.state === "on") onWith.push(again.ended.length); } });
+  await unanswered(again.l);
+  onWith.length = 0;
+  again.l.turn(true, "");
+  assert.deepEqual([again.ended, takeRuns(again.l)], [[], true], "not known until OBS answers");
+  await until(() => again.l.state === "on");
+  assert.ok(onWith.length && onWith.every((n) => n === 1), `never on before the take is told as ended: ${onWith}`);
+  assert.deepEqual([again.ended, again.recorded, takeRuns(again.l)], [[one], [false], false]);
+  again.l.turn(false);
+
+  obs.startLag = null; // OBS takes the start and does not begin
+  const taken = link(obs);
+  await until(() => taken.l.state === "on");
+  await taken.l.start(one);
+  taken.l.turn(true, "");
+  assert.equal(takeRuns(taken.l), true, "OBS may still begin it");
+  await until(() => taken.l.state === "on");
+  assert.deepEqual([taken.ended, takeRuns(taken.l)], [[one], false], "told once");
+  taken.l.turn(false);
+});
+
+test("TOOLS-659: a take OBS had not begun, or never answered, when the link was turned off ends at the reconnect or the stop", async (t) => {
+  const obs = await startObsStandin();
+  t.after(() => obs.stop());
+  const name = takeName(sceneOf("1 · Hook"), 1);
+
+  // OBS took the start and never began it.
+  obs.startLag = null;
+  const one = link(obs);
+  await until(() => one.l.state === "on");
+  await one.l.start(name);
+  assert.equal(one.l.pending, name);
+  one.l.turn(false);
+  assert.deepEqual(one.ended, [], "OBS may still begin it");
+  one.l.turn(true, "");
+  await until(() => one.l.state === "on");
+  assert.deepEqual([one.ended, one.recorded], [[name], [false]], "OBS says it does not record");
+  one.l.turn(false);
+
+  // The start got no answer, and OBS records at the reconnect: that may be the take.
+  const two = link(obs);
+  await until(() => two.l.state === "on");
+  obs.answer = (type) => (type === "StartRecord" ? { silent: true } : null);
+  await two.l.start(name);
+  obs.answer = null;
+  assert.equal(two.l.maybe, name);
+  two.l.turn(false);
+  obs.press(true);
+  two.l.turn(true, "");
+  await until(() => two.l.state === "on" && two.l.recording);
+  assert.deepEqual(two.ended, []);
+  obs.press(false);
+  await until(() => !two.l.recording);
+  assert.deepEqual([two.ended, two.recorded], [[name], [true]]);
+  two.l.turn(false);
 });
 
 test("a connection lost before OBS answered the start: the take's name stays after the reconnect, and OBS beginning then records the take", async (t) => {

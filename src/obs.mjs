@@ -15,10 +15,10 @@ export const OBS_AUTH_FAILED = 4009;
 export const OBS_MISSES = 3;
 /**
  * The waits: before trying again after the first and second miss, between tries once not found, and for
- * an answer. `newer`: a recording OBS began more than this long after a stop was asked is another one.
+ * an answer. `first`: at most, for the first word on whether OBS records after the link is turned on. `newer`: a recording OBS began more than this long after a stop was asked is another one.
  * `addOn`: between the two reads of the add-on's time (it writes every two seconds).
  */
-export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300, addOn: 3000 };
+export const OBS_DELAYS = { retry: [1000, 2000], again: 10_000, wait: 5000, newer: 2000, peers: 300, addOn: 3000, first: 10_000 };
 /** The take memory keeps this many scripts. */
 export const TAKES_KEPT = 20;
 /** The take numbers kept per scene and script (the newest). */
@@ -409,6 +409,15 @@ export function obsReason(link, access) {
 }
 
 /**
+ * Whether a take is under way in OBS, or may be: the page's one rule for it. A start on its way, one OBS took
+ * and has not begun (`pending`), one it never answered (`maybe`), one OBS says it begins by itself (`begins`), a recording (also while the link reconnects:
+ * OBS may still record), a stop OBS has not confirmed and a take let go (`left`) until OBS answers again all count. With the link off nothing is known, and nothing counts.
+ */
+export function takeRuns(link) {
+  return link.on && Boolean(link.recording || link.starting || link.pending || link.maybe || link.stopping || link.begins || (link.left && link.state !== "on"));
+}
+
+/**
  * The names of Chrome's local network permissions an OBS address needs (Chrome 142 and later): on this
  * computer, "apps on this device" (loopback-network); elsewhere on the network, local-network. The
  * older single name, local-network-access, covers both.
@@ -440,7 +449,11 @@ export function obsAccess(host) {
  * was asked while it is (it stops, or is called off, once OBS answers). `began(name)` is told
  * once when OBS may have recorded under a take's name (it took the start, said it was beginning or
  * started it, or never answered), always before `ended` for that take, so the page counts it and never uses the name again; `ended(name, recorded)` once when a
- * take started here has stopped (`recorded` false: OBS never said it began that take). Nothing here ever throws into the page or waits on it: scrolling goes on
+ * take started here has stopped (`recorded` false: OBS never said it began that take), also a take the link
+ * let go before (turned off, say): told once OBS says it does not record. `left`: whether
+ * OBS still records a take let go at this address is not known yet. `asking`: the link was just turned on or is back after a drop (a page
+ * that loads, too) and whether OBS records is not known: until its first word on that, a try that fails, or
+ * `delays.first`. `begins`: OBS says it begins a recording not asked for here, until it records, gives up, or neither comes. Nothing here ever throws into the page or waits on it: scrolling goes on
  * whatever OBS does.
  * `url` is OBS's address (from `obsAddress`); `turn(on, password, url)` may move the link to another
  * one, and then starts over there. `blocked` says the browser refused to even open a socket to it (a
@@ -449,7 +462,7 @@ export function obsAccess(host) {
 export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.crypto?.subtle, clock = globalThis, now = () => Date.now(), changed = () => {}, began = () => {}, ended = () => {}, url: first = OBS_URL, delays = OBS_DELAYS, Channel = globalThis.BroadcastChannel, locks = globalThis.navigator?.locks } = {}) {
   const { setTimeout: later, clearTimeout: cancel } = clock;
   let url = first;
-  const link = { on: false, state: "off", misses: 0, recording: false, pending: "", stopping: false, take: null, maybe: "", since: 0, problem: "", starting: "", calledOff: false, blocked: false };
+  const link = { on: false, state: "off", misses: 0, recording: false, pending: "", stopping: false, take: null, maybe: "", since: 0, problem: "", starting: "", calledOff: false, blocked: false, left: false, asking: false, begins: false };
   let password = "";
   let sock = null;
   let ready = null; // the connection OBS has let in (identified); requests go only to that one
@@ -484,6 +497,12 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   let restoring = null; // that put-back while it is on its way to OBS
   let renaming = null; // a take's name OBS has not answered yet (held until it does, or the connection goes)
   let sentName = ""; // the last take name this tab sent to OBS
+  // Takes the link let go while OBS may still have been recording them (turned off or started over, or a next
+  // take in place of one OBS never answered): { name, recorded, url }. Told as ended only once the OBS at that
+  // address says it does not record.
+  const left = [];
+  let askingWait = 0; // the end of the wait for OBS's first word (`asking`)
+  let beginsWait = 0; // the look at whether OBS records what it said it begins (`begins`)
   let lastEnded = null; // the take that ended last (a late answer to its start never brings it back)
   let setting = false; // the next take's name is on its way to OBS: no put-back until that take has started
   let startedWait = 0;
@@ -557,29 +576,48 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     link.on = on;
     link.blocked = false;
     turns++;
+    const moved = on && to !== url; // another OBS: it knows nothing about a take of this one
+    if (!on || moved) leave(link.take || link.pending || unsure, Boolean(link.take));
     url = to;
+    link.left = left.some((t) => t.url === url);
     if (on) openPeers(); else closePeers();
     close();
     cancel(timer);
     cancel(startedWait);
     cancel(unsureWait);
     cancel(checkWait);
+    cancel(askingWait);
+    cancel(beginsWait);
+    link.begins = false;
     setNaming(null);
     if (stopping) stopping.early = null; // a stop held for a take not begun yet: the next connect says whether OBS records
     stopAsked = false;
     if (!on) {
       stopEnded(false); // a stop still held is let go: turned off, the link leaves OBS as it is
       setUnsure(null); // and a take whose start got no answer is given up
-      set({ state: "off", misses: 0, recording: false, pending: "", take: null, maybe: "", problem: "" });
+      set({ state: "off", misses: 0, recording: false, pending: "", take: null, maybe: "", problem: "", asking: false });
       return;
     }
+    if (moved) {
+      stopEnded(false);
+      setUnsure(null);
+      Object.assign(link, { recording: false, pending: "", take: null, maybe: "" });
+    }
+    leave(unsure); // a take whose start got no answer: told once OBS says it does not record
     setUnsure(null);
     // A take OBS took and had not begun is given up too (its name was let go above), and told once as
     // called off: a recording OBS reports after the reconnect is OBS's own, never that take. A stop held
     // for it stays until the reconnect says whether OBS records. One OBS said it records stays.
-    if (link.pending && !link.take) finish();
-    set({ state: "connecting", misses: 0, pending: "", maybe: "", problem: "" });
+    if (link.pending && !link.take) { finish(); link.left = true; } // OBS may still begin it: not known until it answers
+    waitForAnswer();
+    set({ state: "connecting", misses: 0, pending: "", maybe: "", problem: "", asking: true });
     connect();
+  }
+
+  /** `asking` never lasts longer than this, whatever OBS does. */
+  function waitForAnswer() {
+    cancel(askingWait);
+    askingWait = later(() => { if (link.asking) set({ asking: false }); }, delays.first ?? OBS_DELAYS.first);
   }
 
   /** Try again now (a click on the light while OBS is not there or refused the password). */
@@ -627,7 +665,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       if (msg.op === OP.hello) {
         const identify = { rpcVersion: 1, eventSubscriptions: OUTPUT_EVENTS };
         if (d.authentication) {
-          if (!password) { cancel(wait); close(); set({ state: "password", misses: 0 }); return; }
+          if (!password) { cancel(wait); close(); set({ state: "password", misses: 0, asking: false }); return; }
           try { identify.authentication = await obsAuth(password, d.authentication, subtle); } catch { cancel(wait); close(); miss(); return; }
           if (!mine()) return;
         }
@@ -639,7 +677,10 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         // Back with a recording from before the drop: OBS may have stopped it meanwhile, so the link
         // stays reconnecting (never shown as recording) until OBS has said how things are (afterConnect);
         // a fresh connect (a password typed again while OBS records) stays connecting the same way.
-        set({ state: link.recording ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0 });
+        // The same for a take let go before (`left`): OBS may still record it.
+        // A recording may also have begun in OBS itself while the link was down: not known until it answers.
+        if (!link.asking) waitForAnswer();
+        set({ state: link.recording || link.left ? (link.state === "connecting" ? "connecting" : "reconnecting") : "on", misses: 0, asking: true });
         afterConnect().then(tidyName);
         sendWhenBack();
       } else if (msg.op === OP.response) {
@@ -658,7 +699,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       cancel(wait);
       sock = null;
       dropped();
-      if (e.code === OBS_AUTH_FAILED) { set({ state: "wrong", misses: 0 }); return; }
+      if (e.code === OBS_AUTH_FAILED) { set({ state: "wrong", misses: 0, asking: false }); return; }
       miss();
     };
     s.onerror = () => { /* a close follows */ };
@@ -667,7 +708,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   function miss() {
     if (!link.on) return;
     const next = obsAfterMiss(link.state === "on" ? "on" : link.state, link.misses);
-    set({ state: next.state, misses: next.misses });
+    set({ state: next.state, misses: next.misses, asking: false });
     cancel(timer);
     timer = later(() => { if (link.on && !sock) connect(); }, next.retry >= 0 ? delays.retry[next.retry] : delays.again);
   }
@@ -716,7 +757,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     const back = link.state !== "on";
     if (back) link.state = "on";
     settle(status);
-    if (back) changed();
+    if (link.asking) set({ asking: false });
+    else if (back) changed();
   }
 
   function settle(status) {
@@ -729,6 +771,8 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       else if (stopping.early) { setNaming(null); cancel(startedWait); stopBegun(false); }
       else sendStop();
     }
+    if (status.outputActive) for (const t of left) t.recorded ||= t.url === url; // it may be that take: told once OBS stops
+    else endLeft();
     if (link.starting) return; // a take begun since: its own answers tell
     // OBS does not record yet, and no stop was asked: the take may still begin (a start is answered
     // before the recording begins, and one not answered may only be late). It keeps its name in OBS and
@@ -773,6 +817,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         if (found) setUnsure(null);
         set({ recording: true, pending: "", take, since: now(), ...(found ? { maybe: "" } : {}), ...(found || (take && take === took) ? { problem: "" } : {}) });
       }
+      link.begins = false;
       count(naming);
       setNaming(null);
       cancel(startedWait);
@@ -784,7 +829,9 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       // OBS may make the take's file from here on, also when it gives the take up before its answer to
       // the start comes: counted now, before any end of the take, so the page never reuses its name.
       count(naming);
+      if (!beginning) watchBegins();
     } else if (outputState === "OBS_WEBSOCKET_OUTPUT_STOPPED") {
+      link.begins = false;
       // A take OBS took, said it was beginning, and gave up before it ever recorded (it could not write
       // the file, say), with no stop asked here: OBS did not start recording, and the light says so. A
       // stopped word with no beginning before it is a late one about an older recording: the take waits on.
@@ -807,6 +854,22 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     }
   }
 
+  // OBS says it begins a recording that is not asked for here (in OBS itself, or by another window). When
+  // neither its start nor its end comes within the usual wait, OBS is asked once, and that is the end of it.
+  function watchBegins() {
+    cancel(beginsWait);
+    const mine = beginsWait = later(async () => {
+      let status = null;
+      try { status = await recordStatus(); } catch { /* no answer: not known, and no longer waited for */ }
+      if (!link.begins || beginsWait !== mine) return;
+      if (!status && ["connecting", "reconnecting"].includes(link.state)) { watchBegins(); return; } // asked again once OBS is back
+      link.begins = false;
+      if (status) settle(status);
+      changed();
+    }, delays.wait);
+    set({ begins: true });
+  }
+
   // OBS has stopped recording (the take ends, a stop held is over), or a stop held is let go
   // (`stopped` false: OBS refused it, or the link was turned off).
   function stopEnded(stopped) {
@@ -823,7 +886,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       setUnsure(null);
       link.maybe = "";
     }
-    if (stopped) finish();
+    if (stopped) { endLeft(); finish(); }
     set(stopped ? { recording: false, pending: "", stopping: false } : { stopping: false });
     // OBS's own file name goes back now: a take called off before OBS began it still had its name there.
     // Not while the next take is starting: that one puts it back once it has started.
@@ -911,6 +974,26 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     link.pending = "";
     lastEnded = name;
     try { ended(name, recorded); } catch { /* the page's trouble, not the link's */ }
+  }
+
+  // The link lets a take go without knowing whether OBS records it.
+  function leave(name, recorded = false, at = url) {
+    if (!name) return;
+    left.push({ name, recorded, url: at });
+    link.left = left.some((t) => t.url === url);
+  }
+
+  /** Whether the take was let go at another OBS address than the link's now: nobody here can say whether it still records. */
+  const elsewhere = (name) => left.some((t) => t.name === name && t.url !== url);
+
+  // This OBS does not record now: the takes let go at its address are over, each told once.
+  function endLeft() {
+    link.left = false;
+    const over = left.filter((t) => t.url === url);
+    left.splice(0, left.length, ...left.filter((t) => t.url !== url));
+    for (const t of over) {
+      try { ended(t.name, t.recorded); } catch { /* the page's trouble, not the link's */ }
+    }
   }
 
   // OBS answers StartRecord before the recording has begun, and reads the take's name only as it begins.
@@ -1044,6 +1127,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     stopAsked = false;
     lastEnded = null;
     const turn0 = turns;
+    const at = url;
     set({ problem: "", starting: name, calledOff: false });
     let ok = false;
     let asked = false;
@@ -1061,7 +1145,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
       // The stop did not get through (the connection dropped, or OBS refused it): no take on top of it.
       if (link.recording || link.pending) throw new Error("OBS still records.");
       // A take before whose start got no answer is given up for this one: its name in OBS is replaced now.
-      if (unsure) { setUnsure(null); link.maybe = ""; cancel(unsureWait); }
+      if (unsure) { leave(unsure); setUnsure(null); link.maybe = ""; cancel(unsureWait); }
       // No put-back from here until this take has started, and one still on its way to OBS lands first.
       // A stop (R again) calls the take off while it waits.
       setting = true;
@@ -1148,7 +1232,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
         // Asked to record and never answered: OBS may be recording under this name, or begin yet, so it
         // is used, and it stays in OBS (no put-back) until OBS records or the take is called off.
         // Not when the link started over meanwhile (a new password, off and on): that gives the take up.
-        if (asked && error.sent) { count(name); if (turns === turn0) { unsure = name; link.maybe = name; } }
+        if (asked && error.sent) { count(name); if (turns === turn0) { unsure = name; link.maybe = name; } else leave(name, false, at); }
         if (!sent && mine) restoreTo = null; // its name never went to OBS: nothing of this take's to put back
         putBack(); // not waited for (no time limit); a put-back under way is waited for by the next take, and R calls that off
         if (link.on && !stopAsked && turns === turn0) set({ problem: "start" });
@@ -1278,5 +1362,5 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   }
   sendWhenBack = () => { if (owed.length || owedBest.size) sendOwed(); };
 
-  return Object.assign(link, { turn, retry, start, stop, whenStopped, recordDir, markFavourite, forgetFavourites, addOn });
+  return Object.assign(link, { turn, retry, start, stop, whenStopped, elsewhere, recordDir, markFavourite, forgetFavourites, addOn });
 }

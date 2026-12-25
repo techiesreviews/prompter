@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { videoKey } from "../../src/obs.mjs";
+import { startObsStandin } from "../obs-standin.mjs";
 
 const HELPER = "http://127.0.0.1:47830";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -18,13 +19,27 @@ const SILENT_VOICE = () => {
   delete window.webkitSpeechRecognition;
 };
 
+/** A link's script is unpacked only once the test says so (window.__unpack()). */
+const SLOW_UNPACKING = () => {
+  const Real = window.DecompressionStream;
+  const go = new Promise((done) => { window.__unpack = done; });
+  window.DecompressionStream = class {
+    constructor(kind) {
+      const real = new Real(kind);
+      const slow = new TransformStream({ async transform(part, out) { await go; out.enqueue(part); } });
+      this.writable = slow.writable;
+      this.readable = slow.readable.pipeThrough(real);
+    }
+  };
+};
+
 export async function run({ browser, base, out }) {
   const checks = [];
   const screenshots = [];
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
 
   /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
-  const start = async ({ a = scriptOf(lines("video one")), voice = false } = {}) => {
+  const start = async ({ a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
     const studio = { active: "a", events: [], waiting: null };
@@ -51,12 +66,21 @@ export async function run({ browser, base, out }) {
       if (route.request().method() === "OPTIONS") return answer(route, {});
       if (pathname === "/api/health") return answer(route, { ok: true });
       if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: `Video ${id}` })), activeId: studio.active });
+      if (pathname === "/api/active" && route.request().method() === "POST") {
+        // As the real helper: every page hears of it first, then the one that chose gets its answer.
+        const { id } = route.request().postDataJSON();
+        return Promise.resolve(studio.slow).then(() => { studio.active = id; tell({ type: "active-changed", videoId: id }); return answer(route, { id }); });
+      }
       if (pathname === "/api/active") return answer(route, { id: studio.active });
       if (pathname === "/api/events/poll") return poll(route);
       const [, id, role] = pathname.match(/^\/api\/videos\/([^/]+)\/role\/([^/]+)$/) || [];
       return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
     });
     if (voice) await context.addInitScript(SILENT_VOICE);
+    if (obs) await context.addInitScript((port) => {
+      localStorage.setItem("prompter-obs", "on");
+      localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
+    }, obs.port);
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
     await page.goto(base);
@@ -159,7 +183,88 @@ export async function run({ browser, base, out }) {
     save("b", scriptOf(["Video two got a new line.", ...lines("video two")]));
     await shows(page, "Video two got a new line");
     ok("another video chosen during a take opens when it ends, and its later saves come through");
+
+    await auto.click();
+    choose("a");
+    await never(page, "video one");
+    save("a", scriptOf(["Video one got a new line.", ...lines("video one")]));
+    await never(page, "video one");
+    choose("b");
+    await never(page, "video one");
+    await auto.click();
+    await never(page, "video one");
+    await shows(page, "Video two got a new line");
+    ok("back to the video on screen during a take: another one, saved meanwhile, does not open");
     await context.close();
+  }
+
+  { // A video chosen in this page's own list, and a file dropped before the Studio Helper has answered.
+    const { page, studio, context } = await start();
+    await shows(page, "Alpha reads");
+    let answers;
+    studio.slow = new Promise((go) => { answers = go; });
+    await page.locator("techies-suite .trigger").click();
+    const posted = page.waitForRequest((request) => request.url().endsWith("/api/active") && request.method() === "POST");
+    await page.locator("techies-suite .video-select").selectOption("b");
+    await posted;
+    await page.locator(".file-input").setInputFiles({ name: "newer.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the newer file"))) });
+    await shows(page, "the newer file");
+    answers();
+    await never(page, "video two");
+    await shows(page, "the newer file");
+    ok("a file opened just after a video was chosen here stays, also when the Studio Helper answers late");
+    await context.close();
+  }
+
+  { // A real take, in a stand-in OBS that says yes and only records a moment later.
+    const obs = await startObsStandin();
+    obs.startLag = 2000;
+    const { page, choose, context } = await start({ obs });
+    try {
+      await shows(page, "Alpha reads");
+      const light = (state) => page.locator(`.rec-light[data-state="${state}"]`).waitFor({ timeout: 8000 });
+      await page.locator('.obs[data-state="on"]').waitFor({ state: "attached", timeout: 8000 });
+      await page.keyboard.press("r");
+      for (const end = Date.now() + 3000; !obs.requests("StartRecord").length;) {
+        assert.ok(Date.now() < end, "OBS is asked to record");
+        await page.waitForTimeout(20); // a poll: the page shows nothing when the stand-in is asked
+      }
+      await light("starting");
+      choose("b");
+      await never(page, "video two");
+      assert.equal(obs.record.active, false, "still in the gap before OBS records");
+      await light("recording");
+      await page.evaluate(() => {
+        window.showDirectoryPicker = async () => { throw new DOMException("closed", "AbortError"); };
+        document.querySelector('#open-menu [data-action="open-folder"]').click();
+      });
+      await never(page, "video two");
+      await page.keyboard.press("r");
+      await shows(page, "Alpha reads one calm line of video two");
+      assert.equal(obs.record.active, false, "the take had ended");
+      ok("a video chosen after OBS said yes, before it records, opens only when the take has ended");
+
+      obs.startLag = 20;
+      await page.keyboard.press("r");
+      await light("recording");
+      await page.evaluate(() => {
+        const text = File.prototype.text;
+        const go = new Promise((done) => { window.__read = done; });
+        File.prototype.text = async function () { await go; return text.call(this); };
+      });
+      await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the slow file"))) });
+      choose("a");
+      await never(page, "video one");
+      await page.evaluate(() => window.__read());
+      await never(page, "the slow file");
+      await page.keyboard.press("r");
+      await shows(page, "Alpha reads one calm line of video one");
+      await never(page, "the slow file");
+      ok("a video chosen during a take wins from a file asked for before it that still reads");
+    } finally {
+      await context.close();
+      await obs.stop();
+    }
   }
 
   { // After a reload.
@@ -172,6 +277,41 @@ export async function run({ browser, base, out }) {
     save("a", scriptOf(["Saved after the reload.", ...lines("video one")]));
     await shows(page, "Saved after the reload");
     ok("after a reload, Studio's later saves still come through");
+    await context.close();
+  }
+
+  { // A reload of a script's link that takes long to unpack, with no OBS.
+    const { page, choose, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
+    await context.addInitScript(SLOW_UNPACKING);
+    const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
+    await page.reload();
+    await helper;
+    await never(page, "Alpha reads");
+    choose("b");
+    await shows(page, "Alpha reads one calm line of video two");
+    await page.evaluate(() => window.__unpack());
+    await never(page, "video one");
+    ok("a video chosen while a reloaded link still unpacks opens, and the link does not come back over it");
+    await context.close();
+  }
+
+  for (const broken of [false, true]) { // The video Studio has active, while the reloaded link still unpacks.
+    const { page, studio, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
+    await context.addInitScript(SLOW_UNPACKING);
+    studio.active = "b";
+    if (broken) await page.evaluate(() => history.replaceState(null, "", "#s=AAAA"));
+    const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
+    await page.reload();
+    await helper;
+    await never(page, "video two");
+    await page.evaluate(() => window.__unpack());
+    await shows(page, broken ? "Alpha reads one calm line of video two" : "Alpha reads one calm line of video one");
+    if (!broken) await never(page, "video two");
+    ok(broken ? "after a reloaded link that is broken, the video active in Studio opens" : "a reloaded link opens before the video active in Studio, which stays away");
     await context.close();
   }
 

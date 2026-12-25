@@ -37,6 +37,14 @@ Each entry:
 - Spec: `test/browser/best-mark.mjs`
 - Steps: none yet (no kit shots command)
 
+### F-rec-03 The script stays during a take
+- Try: Turn the OBS link on, open a script and start a take. While OBS records, choose another video in Studio, open a script file, or let your agent show a script. Stop the take. Then record again, and paste a script during that take. Last, turn OBS off during a take, turn it on again and stop the recording in OBS; open the Files popover.
+- Good: Nothing changes on the prompter during the take. The newest file or video opens by itself once OBS has stopped; the agent hears that it can try again after the take. A script you paste yourself opens at once. After OBS was off, the take says "OBS still writing…" only until OBS is back and has stopped; then it can get its star. No pop-up or note covers the script.
+- Files: `src/app.js`, `src/open-script.mjs`, `src/obs.mjs`
+- Phone: no
+- Spec: `test/browser/take-script.mjs`
+- Steps: none yet (no kit shots command)
+
 ## Control bar
 
 ### F-bar-01 Tips and popovers next to their button
