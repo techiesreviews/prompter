@@ -342,7 +342,7 @@ const NIGHT = "oklch(0.16 0.06 282)"; // --bg, #0b0826
 
 // The suite runs as parts that `kit specs` can run side by side, each in its own browser (one part with
 // `part`, all of them in this order without it). Each part makes its own contexts and pages.
-export const parts = ["desktop", "agent", "camframe-off", "small-windows", "voice", "links", "cuts", "windows", "reading-line", "mobile", "camframe", "text-only", "offline"];
+export const parts = ["desktop", "voice", "links", "cuts", "windows", "reading-line", "mobile", "camframe", "text-only", "offline"];
 
 export async function run({ browser, base, mode, dist, out, part }) {
   const checks = [];
@@ -740,859 +740,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual(await page.evaluate(() => window.__status), ["", "Link copied."], "a second copy is read out again (cleared, then set)");
   await page.keyboard.press("Escape");
 
-  // Paste from the Open popover.
-  await (await dock(page, ".open-btn")).click();
-  await page.locator('#open-menu [data-action="paste"]').click();
-  await page.locator(".paste-dialog[open]").waitFor();
-  await page.locator('[data-action="open-paste"]').click();
-  await page.locator(".paste-error:not([hidden])").waitFor();
-  const brokenSpot = '### DEMO\n[Spotlight: "Pricing. Face full.]\nHere is the pricing table.';
-  await page.locator("#paste-text").fill(brokenSpot);
-  const warning = page.locator(".paste-dialog").getByText(/Line 2.*closing quote/i);
-  assert.ok(await warning.isVisible(), "a missing spotlight quote warns beside the script");
-  assert.ok(!await page.locator(".paste-error").isVisible(), "the previous empty-script error clears on edit");
-  const repeated = await page.locator(".paste-warning").evaluate((warning) => {
-    const changes = new MutationObserver(() => {});
-    changes.observe(warning, { attributes: true, childList: true, subtree: true, characterData: true });
-    const text = document.querySelector("#paste-text");
-    text.value += "!";
-    text.dispatchEvent(new Event("input", { bubbles: true }));
-    const count = changes.takeRecords().length;
-    changes.disconnect();
-    return count;
-  });
-  assert.equal(repeated, 0, "editing elsewhere does not announce the same warning again");
-  await page.locator("#paste-text").fill(brokenSpot.replace('Pricing.', 'Pricing".'));
-  assert.ok(!await warning.isVisible(), "closing the quote clears the warning");
-  const curlySpot = brokenSpot.replace('"', '“');
-  await page.locator("#paste-text").fill(curlySpot);
-  assert.ok(await warning.isVisible(), "a curly opening quote needs a closing quote too");
-  await page.locator("#paste-text").fill(curlySpot.replace('Pricing.', 'Pricing".'));
-  assert.ok(!await warning.isVisible(), "a straight quote closes pasted curly quotes");
-  await page.locator("#paste-text").fill("### **HELLO · 00:00**\n\nQL: Is this pasted?\n\nYes, pasted.");
-  await page.locator('[data-action="open-paste"]').click();
-  await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  assert.equal(await page.locator(".section").count(), 1);
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  ok("Paste a script: empty text shows an error; a script opens and gets a #s= address");
-
-  // Back to the start, then Continue.
-  await (await dock(page, ".open-btn")).click();
-  await page.locator('#open-menu [data-action="start"]').click();
-  await showsStart(page);
-  assert.equal(await page.evaluate(() => location.hash), "");
-  assert.equal(await card.locator(".continue").textContent(), "Continue: HELLO");
-  assert.equal(await card.locator(".continue-saved").isVisible(), false, "a pasted script has no known save date, so the old one does not stay");
-  await page.goBack();
-  await page.locator(".section").first().waitFor();
-  assert.equal(await page.locator(".section").count(), 1, "browser Back returns to the script");
-  ok("Open › Back to the start shows the start screen with Continue: HELLO; browser Back returns to the script");
-
-  // ---- Desktop: a #s= link from /mcp ----
-  await page.goto(link);
-  await page.locator(".section").first().waitFor();
-  assert.equal(await page.locator(".section").count(), 5);
-  assert.equal(await page.locator(".ql, .own-words").count(), 0);
-  assert.equal(await page.locator(".link").count(), 4);
-  assert.doesNotMatch(await page.locator(".script").innerText(), /main question/i);
-  assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  await page.locator('.section.active[data-i="2"]').waitFor();
-  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
-  await (await dock(page, ".next")).click();
-  await page.locator('.section.active[data-i="3"]').waitFor();
-  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "3");
-  await (await dock(page, ".prev")).click();
-  await page.locator('.section.active[data-i="2"]').waitFor();
-  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
-  await shot(page, "ql-section-desktop");
-  ok("link opens the example: 5 sections, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
-
-  // Play is the orange primary button; it toggles auto-scroll like Space.
-  await (await dock(page, ".auto")).click();
-  assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator(".dock .auto").getAttribute("data-tip"), "Pause · Space");
-  await page.keyboard.press(" ");
-  assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "false", "Space on the focused play button toggles once");
-  // The clock: the first press starts it, the next press starts it over from 00:00.
-  const clock = await dock(page, ".clock");
-  assert.equal(await clock.getAttribute("data-tip"), "Start the show clock");
-  await clock.click();
-  assert.equal(await clock.getAttribute("data-running"), "true");
-  assert.equal(await clock.getAttribute("data-tip"), "Show clock · click to restart from 00:00");
-  await page.waitForFunction(() => document.querySelector(".clock-time").textContent === "00:02", null, { timeout: 4000 });
-  await clock.click();
-  assert.equal(await page.locator(".clock-time").textContent(), "00:00", "pressing the clock again restarts it");
-  assert.equal(await clock.getAttribute("data-running"), "true");
-  await scrollToSection(page, 2);
-  await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "false");
-  await page.evaluate(() => { const t = Date.now; Date.now = () => t() + 10 * 60 * 1000; });
-  await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "true", null, { timeout: 3000 });
-  await scrollToSection(page, 2);
-  await (await dock(page, ".next")).hover();
-  await page.waitForTimeout(600);
-  assert.equal(await page.locator(".dock .next").evaluate((el) => getComputedStyle(el, "::after").opacity), "1", "tooltip on hover");
-  const dockClip = await page.locator(".dock").boundingBox();
-  await page.screenshot({ path: join(out, "dock-desktop.png"), clip: { x: dockClip.x - 40, y: dockClip.y - 60, width: dockClip.width + 80, height: dockClip.height + 70 } });
-  screenshots.push(join(out, "dock-desktop.png"));
-  await page.mouse.move(700, 300);
-  ok("play (orange) toggles auto-scroll, Space on it toggles once; the clock starts on the first press and restarts from 00:00 on the next (tooltip says so), and still turns late; tooltips on hover");
-
-  // TOOLS-556 (Lex, 2026-12-05: "Make sure that the tooltip is using /good-css and is using anchor position.
-  // Change that for all tooltips, or hover menus etc."): every bar button is an anchor of its own, its
-  // tooltip is placed against it, and every popover is placed against the button that opens it.
-  const anchors = await page.evaluate(() => {
-    const btns = [...document.querySelectorAll(".dock .dock-btn")].filter((b) => !b.hidden);
-    return btns.map((b) => ({ id: b.id || b.className, name: getComputedStyle(b).anchorName, tip: getComputedStyle(b, "::after").positionAnchor, pos: getComputedStyle(b, "::after").position }));
-  });
-  for (const a of anchors) {
-    assert.match(a.name, /^--[\w-]+$/, `${a.id}: the bar button is an anchor`);
-    assert.deepEqual([a.tip, a.pos], [a.name, "fixed"], `${a.id}: its tooltip is placed against its own button`);
-  }
-  assert.equal(new Set(anchors.map((a) => a.name)).size, anchors.length, "each bar button has an anchor name of its own");
-  const POP_BUTTON = { "#open-menu": ".open-btn", "#look-pop": "#look-btn", "#screen-pop": "#screen-btn", "#voice-pop": "#voice-btn", "#obs-pop": ".rec-row .obs-dot", "#files-pop": "#saves-btn" };
-  for (const [pop, button] of Object.entries(POP_BUTTON)) {
-    const [popAnchor, buttonAnchor] = await page.evaluate(([p, b]) => [getComputedStyle(document.querySelector(p)).positionAnchor, getComputedStyle(document.querySelector(b)).anchorName], [pop, button]);
-    assert.match(buttonAnchor, /^--[\w-]+$/, `${button} is an anchor`);
-    assert.equal(popAnchor, buttonAnchor, `${pop} is placed against ${button}`);
-  }
-  // The tooltip shows above its button and inside the window, also for the last button on the right.
-  for (const sel of [".open-btn", "#camframe-btn"]) {
-    await (await dock(page, sel)).hover();
-    await page.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
-    const [opacity, btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [getComputedStyle(el, "::after").opacity, el.getBoundingClientRect().toJSON(), innerWidth]);
-    const tip = { ...(await tipBoxOf(page, `.dock ${sel}`)), opacity };
-    assert.equal(tip.opacity, "1", `${sel}: tooltip on hover`);
-    assert.ok(tip.top + tip.height <= btn.top - 4, `${sel}: tooltip bottom ${Math.round(tip.top + tip.height)} is above the button top ${Math.round(btn.top)}`);
-    assert.ok(tip.left >= 4 && tip.left + tip.width <= vw - 4, `${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.left + tip.width)} inside ${vw}px`);
-    assert.ok(tip.left <= btn.right && tip.left + tip.width >= btn.left, `${sel}: tooltip overlaps its button's column`);
-  }
-  await page.mouse.move(700, 300);
-  await openRecPop(page, "#obs-pop");
-  await popBelow(page, "#obs-pop", ".rec-row .obs-dot", "desktop OBS");
-  await openRecPop(page, "#files-pop");
-  await popBelow(page, "#files-pop", "#saves-btn", "desktop Files");
-  ok("every bar button is its own anchor: its tooltip and its popover are placed against it with CSS anchor positioning, above it (OBS and Files below their button) and inside the window");
-
-  // The v10 bar (TOOLS-499): Open, previous, play, next, the clock, then Look, the main screen and
-  // Follow my voice as their own buttons. No Settings popover, no Prepare dialog, no voice notice.
-  assert.deepEqual(await page.locator(".dock").evaluate((el) => [...el.querySelectorAll("button")].filter((b) => !b.hidden)
-    .map((b) => b.id || [...b.classList].find((c) => c !== "dock-btn"))),
-  ["open-btn", "prev", "auto", "next", "clock", "look-btn", "screen-btn", "camframe-btn"], "the bar's buttons in order (no Follow my voice without the speech API; CamFrame last, TOOLS-552)");
-  assert.equal(await page.locator(".settings-btn, .prep-btn, .voice-notice, dialog.prep, #settings").count(), 0, "Settings and Prepare are gone");
-  // Look: the reading controls in one popover, above its button.
-  await (await dock(page, "#look-btn")).click();
-  await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
-  assert.deepEqual(await page.locator("#look-pop .range-field label:first-child").allTextContents(),
-    ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing"], "Look's sliders in the mock-up's order");
-  assert.deepEqual(await page.locator("#look-pop .seg-row > span").allTextContents(), ["Layout", "Show"]);
-  assert.equal(await page.locator("#look-pop [data-width-step]").count(), 3, "the three width steps sit under Width");
-  await page.keyboard.press("Escape");
-  // The main screen: a dot on its button, the screen and the script's pages in a popover.
-  assert.equal(await page.locator("#screen-btn").getAttribute("aria-label"), "Main screen: off");
-  assert.equal(await page.locator("#screen-btn").getAttribute("data-state"), "off");
-  await (await dock(page, "#screen-btn")).click();
-  await popAbove(page, "#screen-pop", "#screen-btn", "desktop main screen");
-  assert.deepEqual([await page.locator("#screen-s").textContent(), await page.locator("#screen-toggle").textContent()], ["Not open", "Open"], "no second screen known yet: a plain Open");
-  // TOOLS-556 (Lex, 2026-12-05: "Remove show pages"): no Show pages button and no list of pages in the
-  // Main screen popover; the old note is a short link to install the helper.
-  assert.equal(await page.locator('#screen-pop [data-action="toggle-pages"], #pages-toggle, #page-group, #page-rows').count(), 0, "no Show pages and no list of pages");
-  assert.doesNotMatch(await page.locator("#screen-pop").textContent(), /Show pages|Hide pages|Pages for this script/, "no Show pages wording while not open");
-  assert.equal(await page.locator("#screen-pop .note").count(), 0, "the old note about the Producer is gone");
-  const helperLink = page.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible');
-  assert.equal(await helperLink.count(), 1, "one short link to the helper");
-  assert.equal((await helperLink.textContent()).trim(), "Install the helper");
-  assert.ok(await helperLink.isVisible(), "the helper link shows while the helper is not installed");
-  assert.equal(await page.locator("#page-fails").isHidden(), true, "nothing failed: no failure block");
-  await page.keyboard.press("Escape");
-  // A browser that cannot take the helper (Firefox, Safari, a phone: no Chromium userAgentData) gets no link.
-  {
-    const noHelperCtx = await browser.newContext(DESKTOP);
-    await noHelperCtx.addInitScript(NO_SPEECH);
-    await noHelperCtx.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined, configurable: true }));
-    const NH = await noHelperCtx.newPage();
-    await NH.goto(page.url());
-    await NH.locator(".section").first().waitFor();
-    await (await dock(NH, "#screen-btn")).click();
-    await NH.locator("#screen-pop").waitFor();
-    assert.equal(await NH.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link where the helper cannot be installed");
-    await noHelperCtx.close();
-  }
-  // Width handles beside the column: dragging one out widens the text, the arrow keys step it.
-  const edgeAt = async (id) => page.locator(id).boundingBox();
-  // The text's own edges: the column without its padding.
-  const colEdges = () => page.locator(".script").evaluate((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)]; });
-  const [cl, cr] = await colEdges();
-  assert.ok(Math.abs((await edgeAt("#edge-l")).x + 10 - cl) < 2 && Math.abs((await edgeAt("#edge-r")).x + 10 - cr) < 2, "the handles sit on the column's edges");
-  const widthBefore = Number(await page.locator(".width").inputValue());
-  const er = await edgeAt("#edge-r");
-  await page.mouse.move(er.x + 10, er.y + 20);
-  await page.mouse.down();
-  await page.mouse.move(er.x + 80, er.y + 20, { steps: 4 });
-  await page.mouse.up();
-  const widthAfter = Number(await page.locator(".width").inputValue());
-  assert.ok(widthAfter > widthBefore, `dragging the right handle out widens the text: ${widthBefore} → ${widthAfter}`);
-  await page.locator("#edge-l").focus();
-  await page.keyboard.press("ArrowLeft");
-  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowLeft on the left handle widens by 2");
-  // Screen readers hear the width on both handles, as sliders.
-  assert.deepEqual(await page.evaluate(() => ["#edge-l", "#edge-r"].map((s) => [document.querySelector(s).getAttribute("aria-valuenow"), document.querySelector(s).getAttribute("aria-valuetext")])),
-    [[String(widthAfter + 2), `${widthAfter + 2}%`], [String(widthAfter + 2), `${widthAfter + 2}%`]], "both handles say the width now");
-  await page.keyboard.press("ArrowRight");
-  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowRight on the left handle narrows by 2");
-  // As on any slider, Up is wider and Down narrower, Home and End go to the ends; the script never scrolls.
-  const scrollBefore = await page.evaluate(() => scrollY);
-  await page.keyboard.press("ArrowUp");
-  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowUp on a handle widens by 2");
-  await page.keyboard.press("ArrowDown");
-  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowDown on a handle narrows by 2");
-  assert.equal(await page.evaluate(() => scrollY), scrollBefore, "Up and Down on a handle never move the script");
-  await page.keyboard.press("End");
-  assert.equal(Number(await page.locator(".width").inputValue()), 100, "End on a handle goes to the widest");
-  await page.keyboard.press("Home");
-  assert.equal(Number(await page.locator(".width").inputValue()), 20, "Home on a handle goes to the narrowest");
-  // Back to a new visitor's width for the checks below.
-  await (await dock(page, "#look-btn")).click();
-  await page.locator('#look-pop [data-width-step="medium"]').click();
-  await page.keyboard.press("Escape");
-  // OBS off: only a small dot shows where the record button sits, with Saves to coming under it on hover or focus (the
-  // record light and the 0- mark come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the
-  // files popover Saves to opens (TOOLS-541).
-  await page.mouse.move(700, 300);
-  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, false, true], "OBS off: only the dot, until a hover or focus");
-  await page.locator(".rec-row .obs-dot").click();
-  await page.locator("#obs-pop:popover-open").waitFor();
-  assert.equal(await page.locator("#obs-pop .obs").count(), 1, "the OBS switch");
-  assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
-  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
-  await page.keyboard.press("Escape");
-  // The paste window's camera cue line leads the way there: Saves to, under OBS's dot.
-  await (await dock(page, ".open-btn")).click();
-  await page.locator("#open-menu:popover-open").waitFor();
-  await page.locator('#open-menu [data-action="paste"]').click();
-  await page.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: point at the dot at the top (or tab to it) and open Saves to under it, turn on CamFrame there, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
-  await page.keyboard.press("Escape");
-  await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
-  await page.mouse.move(700, 300);
-  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
-
-  // Reading look: text size, scroll speed and width (remembered after a reload), line height,
-  // paragraph spacing, layout and show. Nothing else lives there in v10.
-  await (await dock(page, "#look-btn")).click();
-  await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
-  assert.deepEqual(await page.locator("#look-pop").evaluate((el) => [...el.querySelectorAll(".setting:not([hidden])")].map((row) => row.querySelector("label, span[id]").textContent.trim())),
-    ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing", "Layout", "Show"], "the sliders, then layout and show");
-  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
-  assert.equal(await page.locator("#look-pop").locator("input, select, button, textarea").count(), 17, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, nothing else");
-  // Sliders: range fields (src/ui/). Their own behaviour and close-ups: range-field.mjs here;
-  // this checks the page's sliders keep that shape inside Look. Slider parts cannot be read
-  // with getComputedStyle.
-  const sliderLook = (p) => p.locator("#look-pop .size-field").evaluate((el) => [
-    getComputedStyle(el.querySelector('input[type="range"]')).appearance, el.getBoundingClientRect().height,
-    el.querySelector('input[type="range"]').getBoundingClientRect().width === el.getBoundingClientRect().width,
-    el.querySelector("label").getBoundingClientRect().left - el.getBoundingClientRect().left < 20,
-    Math.abs(el.querySelector(".range-value").getBoundingClientRect().right - el.getBoundingClientRect().right) < 8,
-  ]);
-  // Width (TOOLS-512): a slider from 20 to 100% of the screen, and today's three steps as buttons that light up on their value.
-  assert.deepEqual(await page.locator("#look-pop .width-steps button").allTextContents(), ["Narrow", "Medium", "Full"]);
-  const widthState = (p) => p.evaluate(() => [document.querySelector(".width").value, document.querySelector(".width-val").value,
-    [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)]);
-  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "a new visitor: Medium, 960px of this 1366px window, sits at 70%");
-  assert.deepEqual(await page.locator("#look-pop .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
-  assert.equal(await page.locator('input[name="layout"]:checked').getAttribute("value"), "lines", "a new visitor gets the Lines layout");
-  // Line height and paragraph spacing (TOOLS-486): taller rows, more room between paragraphs.
-  // The details are in paragraphs.mjs; here they are changed once and remembered after the reload below.
-  const wrapGap = () => page.locator(".script").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) / parseFloat(getComputedStyle(el).fontSize));
-  assert.ok(Math.abs(await wrapGap() - 1.65) < 0.01, "line height 165% by default");
-  assert.deepEqual(await page.evaluate(() => ["prompter-line-height", "prompter-paragraph-spacing", "prompter-layout", "prompter-spacing"].map((k) => localStorage.getItem(k))),
-    [null, null, null, null], "a first visit stores nothing for them");
-  await page.locator(".line-height").fill("180");
-  assert.ok(Math.abs(await wrapGap() - 1.8) < 0.01, "180%: a line that wraps has taller rows");
-  await page.locator(".para-space").fill("120");
-  await page.locator('#look-pop .layout .seg label:has-text("Paragraphs")').click();
-  await page.locator(".size").fill("70");
-  await page.locator(".speed").fill("120");
-  await page.locator("[data-width-step=narrow]").click();
-  assert.deepEqual(await widthState(page), ["44", "44", ["Narrow"]], "Narrow lights up and the slider goes to where 600px sits on this window");
-  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "narrow", "a step is kept as its word, as before");
-  assert.deepEqual([await page.locator(".size-val").inputValue(), await page.locator(".speed-val").inputValue()], ["70", "120"], "the boxes show the sliders' values");
-  assert.deepEqual(await sliderLook(page), ["none", 44, true, true, true], "the page's own slider across the whole box: the name on the left, the value on the right");
-  assert.deepEqual(await settingsSliderHits(page), [["size", false], ["value", true]], "in Look: the name presses the slider, the value takes typing");
-  const sizeName = await page.locator("#look-pop .size-field label:first-child").boundingBox();
-  await page.mouse.click(sizeName.x + sizeName.width / 2, sizeName.y + sizeName.height / 2);
-  assert.ok(Number(await page.locator(".size").inputValue()) < 70, "a press on the name inside Look moves the slider there");
-  await page.locator(".size").fill("70");
-  await page.locator(".size").hover();
-  await shot(page, "settings-popover-desktop");
-  await closeUp(page, "#look-pop", "settings-close-up-desktop");
-  await page.locator(".size").focus();
-  await page.keyboard.press("ArrowRight");
-  assert.deepEqual([await page.locator(".size").inputValue(), await page.locator(".size").evaluate((el) => getComputedStyle(el).outlineStyle)], ["72", "none"], "arrow keys move it");
-  assert.equal(await page.locator(".size-field").evaluate((el) => getComputedStyle(el).outlineStyle), "solid", "the ring goes round the whole field");
-  await page.keyboard.press("ArrowLeft");
-  const narrowCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width - parseFloat(getComputedStyle(el).paddingLeft) * 2);
-  assert.ok(Math.abs(narrowCol - 600) < 2, `narrow column is ${narrowCol}px`);
-  await page.keyboard.press("Escape");
-  assert.equal(await page.evaluate(() => document.activeElement.id), "look-btn", "focus returns to Look");
-  await page.reload();
-  await page.locator(".section").first().waitFor();
-  assert.deepEqual(await page.evaluate(() => [
-    getComputedStyle(document.documentElement).getPropertyValue("--size").trim(),
-    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('[data-width-step][aria-pressed="true"]').dataset.widthStep,
-    document.querySelector(".line-height").value, document.querySelector(".para-space").value,
-    document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout,
-  ]), ["70px", "70", "120", "narrow", "180", "120", "paragraphs", "paragraphs"]);
-  await page.keyboard.press("+");
-  await page.keyboard.press("]");
-  assert.deepEqual(await page.evaluate(() => [document.querySelector(".size").value, document.querySelector(".speed").value]), ["74", "130"]);
-  await page.keyboard.press("-");
-  await scrollToSection(page, 2);
-  await page.waitForTimeout(250);
-  await shot(page, "narrow-column-desktop");
-  await (await dock(page, "#look-btn")).click();
-  await page.locator("[data-width-step=full]").click();
-  const fullCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width);
-  assert.ok(fullCol > 1300, `full column is ${fullCol}px`);
-  assert.deepEqual(await widthState(page), ["92", "92", ["Full"]], "Full sits at 92% (4% room each side, as always)");
-  // The slider: a share of the window from 20 to 100%, 100 edge to edge with 16px room on each side.
-  const textCol = () => page.locator(".script").evaluate((el) => {
-    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-    return { left: Math.round(r.left + parseFloat(cs.paddingLeft)), w: Math.round(r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), page: document.documentElement.clientWidth };
-  });
-  await page.locator(".width").fill("100");
-  let col = await textCol();
-  assert.deepEqual([col.left, col.w], [16, col.page - 32], `100%: edge to edge with 16px room on each side (${JSON.stringify(col)})`);
-  assert.deepEqual(await widthState(page), ["100", "100", []], "no step lights up at 100%");
-  await page.locator(".width").fill("20");
-  col = await textCol();
-  assert.ok(Math.abs(col.w - col.page * 0.2) < 1.5 && Math.abs(col.left * 2 + col.w - col.page) < 2, `20%: a fifth of the window, centred (${JSON.stringify(col)})`);
-  await page.locator(".width-val").fill("57");
-  col = await textCol();
-  assert.ok(Math.abs(col.w - col.page * 0.57) < 1.5, `a typed 57% (${JSON.stringify(col)})`);
-  assert.deepEqual(await widthState(page), ["57", "57", []], "the slider follows the typed value");
-  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "57", "a share is kept as its number");
-  await page.locator(".width").fill("70");
-  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "on Medium's value Medium lights up");
-  await page.keyboard.press("Escape");
-  await page.reload();
-  await page.locator(".section").first().waitFor();
-  assert.deepEqual([await widthState(page), Math.abs((await textCol()).w - 0.7 * (await textCol()).page) < 1.5], [["70", "70", ["Medium"]], true], "the slider's width is remembered after a reload");
-  await scrollToSection(page, 2);
-  await page.waitForTimeout(250);
-  await (await dock(page, "#look-btn")).click();
-  await page.locator("[data-width-step=medium]").click();
-  // Changing the line height, the paragraph spacing or the layout keeps the line at the reading line where it was.
-  const CHANGES = [["line-height", 200], ["para-space", 0], ["layout", "lines"], ["line-height", 110], ["para-space", 200], ["layout", "paragraphs"], ["line-height", 165], ["layout", "lines"]];
-  // What sits at the reading line: the script line (or reminder) and the word under it, its place
-  // in the page, and how far below the reading line its row starts (negative: the line is in it).
-  const atLine = () => page.evaluate(() => {
-    const line = document.querySelector(".reading-line");
-    const y = line.getBoundingClientRect().top;
-    const els = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")];
-    const i = els.findIndex((el) => el.getBoundingClientRect().bottom > y);
-    const r = [...els[i].getClientRects()].find((f) => f.bottom > y);
-    // The line's drag band sits over the text there: look past it.
-    line.style.visibility = "hidden";
-    const hit = document.caretRangeFromPoint(r.left + 8, Math.min(Math.max(y, r.top + 1), r.bottom - 1));
-    line.style.visibility = "";
-    const t = hit?.startContainer?.textContent ?? "";
-    return [els[i].textContent, t.slice(Math.max(0, t.lastIndexOf(" ", hit.startOffset) + 1)).split(" ")[0], i, Math.round(r.top - y)];
-  });
-  // After a layout change the rows are new: the same script line is still under the reading line
-  // (or, when the reading line was above it or in the room between two of its rows, one of its rows
-  // starts as far below it as before).
-  const stillUnder = ([, , i, below]) => page.evaluate(([i, below]) => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const rows = [...[...document.querySelectorAll(".script [data-k], .script p:not(.para)")][i].getClientRects()];
-    return rows.some((f) => (f.top <= y + 1 && f.bottom >= y - 1) || (below > 0 && Math.abs(f.top - y - below) <= 4));
-  }, [i, below]);
-  const keepsPlace = async (label, { textOnly = false } = {}) => {
-    for (const [what, value] of CHANGES) {
-      const before = await atLine();
-      await spaceTo(page, what, value);
-      if (what === "layout") assert.equal(await stillUnder(before), true, `${label}: the same line stays at the reading line (layout ${value})`);
-      else if (textOnly) assert.equal((await atLine())[0], before[0], `${label}: the same line stays at the reading line (${what} ${value})`);
-      else assert.deepEqual((await atLine()).slice(0, 2), before.slice(0, 2), `${label}: the same word stays at the reading line (${what} ${value})`);
-    }
-  };
-  await keepsPlace("mid-script");
-  // A paragraph that wraps onto several rows, with the reading line on one of its last rows.
-  await page.locator("[data-width-step=narrow]").evaluate((el) => el.click());
-  await page.locator(".size-val").fill("70");
-  await page.evaluate(() => {
-    const p = [...document.querySelectorAll(".script .para")].reduce((a, b) => (b.getBoundingClientRect().height > a.getBoundingClientRect().height ? b : a));
-    const r = p.getBoundingClientRect();
-    window.scrollBy(0, r.top + r.height * 0.8 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  await keepsPlace("wrapped paragraph");
-  // At the very top too: the page cannot scroll above 0.
-  await scrollToSection(page, 0);
-  await keepsPlace("at the top", { textOnly: true });
-  // The reading line on a section's row of links: that row stays under it.
-  await page.evaluate(() => {
-    const l = document.querySelector(".links");
-    window.scrollBy(0, l.getBoundingClientRect().top + l.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  const underLine = () => page.evaluate(() => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const r = document.querySelector(".links").getBoundingClientRect();
-    return r.top <= y && r.bottom > y;
-  });
-  assert.equal(await underLine(), true, "the links row starts under the reading line");
-  for (const [what, value] of CHANGES) {
-    await spaceTo(page, what, value);
-    assert.equal(await underLine(), true, `links row: still under the reading line (${what} ${value})`);
-  }
-  // Just after Next (the section's top at the reading line) and with the line in a gap between lines:
-  // the section stays the active one and nothing moves under the line.
-  await (await dock(page, ".next")).click();
-  await page.waitForTimeout(400);
-  await (await dock(page, "#look-btn")).click();
-  await page.locator("#look-pop:popover-open").waitFor();
-  const secState = () => page.evaluate(() => {
-    const a = document.querySelector(".section.active");
-    return [a.dataset.i, Math.round(a.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top)];
-  });
-  const secBefore = await secState();
-  for (const [what, value] of CHANGES) {
-    await spaceTo(page, what, value);
-    await page.waitForTimeout(150);
-    const now = await secState();
-    assert.equal(now[0], secBefore[0], `after Next, ${what} ${value}: the same section stays active`);
-    assert.ok(Math.abs(now[1]) <= 4, `after Next, ${what} ${value}: the section's top is not pushed below the reading line (${now[1]})`);
-  }
-  // The reading line in the room between two paragraphs: the next line keeps its distance below it.
-  await page.evaluate(() => {
-    const brk = [...document.querySelectorAll(".script .brk")].find((el) => el.previousElementSibling && !el.previousElementSibling.matches(".title"));
-    const top = brk.previousElementSibling.getBoundingClientRect().bottom;
-    window.scrollBy(0, (top + brk.getBoundingClientRect().top) / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  const belowGap = () => page.evaluate(() => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const p = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")].find((el) => el.getBoundingClientRect().top > y);
-    return [p.textContent, Math.round(p.getBoundingClientRect().top - y)];
-  });
-  // (Paragraph spacing only so far that the reading line stays in the room between them.)
-  for (const [what, value] of [["line-height", 200], ["para-space", 160], ["layout", "paragraphs"], ["line-height", 110], ["para-space", 200], ["layout", "lines"], ["line-height", 165]]) {
-    const gapBefore = await belowGap();
-    await spaceTo(page, what, value);
-    const gapAfter = await belowGap();
-    assert.equal(gapAfter[0], gapBefore[0], `between paragraphs: the same line is next below the reading line (${what} ${value})`);
-    assert.ok(Math.abs(gapAfter[1] - gapBefore[1]) < 4, `between paragraphs: it is no further away (${what} ${value}: ${gapBefore[1]} → ${gapAfter[1]})`);
-  }
-  // The reading line on a section's title (a heading does not grow): the title stays under it.
-  await page.evaluate(() => {
-    const h = document.querySelectorAll(".script .title")[1];
-    window.scrollBy(0, h.getBoundingClientRect().top + h.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  const titleUnder = () => page.evaluate(() => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    return [...document.querySelectorAll(".script .title")].map((h) => h.getBoundingClientRect()).some((r) => r.top <= y && r.bottom > y);
-  });
-  assert.equal(await titleUnder(), true, "the reading line starts on a section title");
-  for (const [what, value] of CHANGES) {
-    await spaceTo(page, what, value);
-    assert.equal(await titleUnder(), true, `title: still under the reading line (${what} ${value})`);
-  }
-  // Scrolled below the last line (into the bottom padding): the last line keeps its distance from the reading line.
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const lastDist = () => page.evaluate(() => {
-    const lines = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")];
-    return Math.round(lines.at(-1).getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  for (const [what, value] of CHANGES) {
-    const lastBefore = await lastDist();
-    await spaceTo(page, what, value);
-    // (When the script gets shorter, the page may end before that distance: then it is scrolled to its end.)
-    const atEnd = await page.evaluate(() => scrollY >= document.documentElement.scrollHeight - innerHeight - 1);
-    const dist = await lastDist();
-    assert.ok(Math.abs(dist - lastBefore) <= 4 || (atEnd && dist < 0 && dist > lastBefore), `below the last line: it keeps its distance from the reading line (${what} ${value}: ${lastBefore} → ${dist})`);
-  }
-  // Arrow keys in the layout choices (a radio group) change it like a click, and it is remembered.
-  await page.locator('input[name="layout"]:checked').focus();
-  const layoutNow = () => page.evaluate(() => [document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout, localStorage.getItem("prompter-layout")]);
-  await page.keyboard.press("ArrowRight");
-  assert.deepEqual(await layoutNow(), ["paragraphs", "paragraphs", "paragraphs"], "→ goes to Paragraphs");
-  await page.keyboard.press("ArrowLeft");
-  assert.deepEqual(await layoutNow(), ["lines", "lines", "lines"], "← goes back to Lines");
-  // Unknown remembered values fall back to the defaults.
-  await page.evaluate(() => { localStorage.setItem("prompter-layout", "columns"); localStorage.setItem("prompter-line-height", "tall"); });
-  await page.reload();
-  await page.locator(".section").first().waitFor();
-  assert.deepEqual(await page.evaluate(() => [document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout, document.querySelector(".line-height").value]), ["lines", "lines", "165"]);
-  await (await dock(page, "#look-btn")).click();
-  await page.locator("#look-pop:popover-open").waitFor();
-  // Type an exact value: off the slider's step, past its end, half typed, empty, too small.
-  const typed = () => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue("--size").trim(), document.querySelector(".size").value, document.querySelector(".size-val").value]);
-  await page.locator(".size-field .range-value span").click();
-  assert.equal(await page.evaluate(() => document.activeElement.className), "size-val", "clicking next to the value focuses it");
-  await page.keyboard.type("47");
-  assert.deepEqual(await typed(), ["47px", "48", "47"], "the value was selected, so typing replaces it; it applies at once and keeps the exact number; the slider sits nearest");
-  await page.keyboard.press("Enter");
-  assert.deepEqual(await typed(), ["47px", "48", "47"]);
-  await page.locator(".size-val").fill("60");
-  assert.equal(await page.locator(".size").getAttribute("aria-valuetext"), "60 px", "screen readers hear the value with its unit");
-  await page.locator(".size").focus();
-  await page.keyboard.press("ArrowRight");
-  assert.deepEqual([...(await typed()), await page.locator(".size").getAttribute("aria-valuetext")], ["62px", "62", "62", "62 px"], "also after a key move");
-  await page.locator(".size-val").fill("999");
-  await page.locator(".size-val").press("Tab");
-  assert.deepEqual([...(await typed()), await page.evaluate(() => localStorage.getItem("prompter-size"))], ["300px", "110", "300", "300"], "Tab with a value above the maximum: the largest allowed, like Enter");
-  await page.locator(".size-val").fill("150");
-  assert.deepEqual(await typed(), ["150px", "110", "150"], "past the slider's end: the slider stops there");
-  assert.equal(await page.locator(".size").getAttribute("aria-valuetext"), "150 px", "and names the exact value for screen readers");
-  await page.locator(".size-val").fill("");
-  await page.locator(".size-val").press("Tab");
-  assert.deepEqual(await typed(), ["150px", "110", "150"], "an empty box goes back to the last value");
-  await page.locator(".size-val").fill("5");
-  assert.equal((await typed())[0], "150px", "half typed (below the box's minimum): nothing changes yet");
-  await page.locator(".size-val").press("Escape");
-  assert.deepEqual([...(await typed()), await page.evaluate(() => localStorage.getItem("prompter-size"))], ["150px", "110", "150", "150"], "Escape while half typed: back to the last value, not the smallest");
-  await (await dock(page, "#look-btn")).click();
-  await page.locator(".size-val").fill("5");
-  await page.locator(".size-val").press("Enter");
-  assert.deepEqual(await typed(), ["10px", "20", "10"], "too small: the smallest allowed on Enter");
-  // Values past the slider's ends survive a reload.
-  await page.evaluate(() => { localStorage.setItem("prompter-size", "150"); localStorage.setItem("prompter-speed", "5"); });
-  await page.reload();
-  await page.locator(".section").first().waitFor();
-  assert.deepEqual([...(await typed()), await page.evaluate(() => [document.querySelector(".speed").value, document.querySelector(".speed-val").value].join())], ["150px", "110", "150", "10,5"], "remembered past the slider's ends");
-  await (await dock(page, "#look-btn")).click();
-  await page.locator(".speed-val").fill("75");
-  await page.locator(".speed-val").press("Enter");
-  assert.deepEqual(await page.evaluate(() => [document.querySelector(".speed").value, document.querySelector(".speed-val").value, localStorage.getItem("prompter-speed")]), ["80", "75", "75"], "speed takes any whole number too");
-  await page.locator(".size-val").fill("70");
-  await page.locator(".size-val").press("Enter");
-  await page.locator(".speed-val").fill("120");
-  await page.locator(".speed-val").press("Enter");
-  assert.equal(await page.locator("#look-pop:popover-open").count(), 1, "Enter in a value box keeps Look open");
-  await page.keyboard.press("Escape");
-  ok("Look popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Width slider from 20 to 100% (100: 16px from each edge) with Narrow/Medium/Full buttons that light up on their value, and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
-
-  // A link made for the default preset keeps it, even after Lex was chosen.
-  await page.goto(await makeLink(EXAMPLE_SCRIPT.replace("Thanks for watching.", "Thanks a lot for watching."), "default", base));
-  await page.locator(".section").first().waitFor();
-  assert.doesNotMatch(await page.evaluate(() => location.hash), /&p=/);
-  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "default");
-  ok("default links keep the default preset");
-
-  await page.evaluate(() => localStorage.clear());
-  await page.goto(`${base}/`);
-  await showsStart(page);
-  await page.goto(`${base}/${new URL(link).hash}`);
-  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
-  await page.goBack();
-  await showsStart(page);
-  assert.equal(await page.locator(".section").count(), 0);
-  assert.equal(await page.evaluate(() => location.hash), "");
-  assert.equal(await card.locator(".continue").textContent(), "Continue: 1 · ONE QUESTION", "the link's script is offered by its first section after PREP and INTRO");
-  ok("Back from a link to the plain address returns to the start screen");
-
-  // A link made with the script's save date (&d=) shows it on Continue; one without shows none.
-  await page.goto(`${base}/`);
-  await showsStart(page);
-  // A file the browser only dates "just now" (it does not know) shows no date: the day is never guessed.
-  const [freshChooser] = await Promise.all([page.waitForEvent("filechooser"), card.locator('[data-action="open-file"]').click()]);
-  await freshChooser.setFiles({ name: "fresh.md", mimeType: "text/markdown", buffer: Buffer.from("### **FRESH TALK · 00:00**\n\nQL: Is this new?\n\nYes, new.") });
-  await page.locator(".section").first().waitFor();
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  assert.doesNotMatch(await page.evaluate(() => location.hash), /&d=/);
-  await page.goBack();
-  await showsStart(page);
-  assert.equal(await card.locator(".continue").textContent(), "Continue: FRESH TALK", "a file dated just now shows no save date");
-  await page.goto(await makeLink(EXAMPLE_SCRIPT, "lex", base, "2026-11-03"));
-  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
-  assert.match(await page.evaluate(() => location.hash), /&p=lex&d=2026-11-03$/, "the address keeps the link as made");
-  await page.goBack();
-  await showsStart(page);
-  assert.equal(await card.locator(".continue-title").textContent(), "Continue: 1 · ONE QUESTION");
-  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026");
-  assert.equal(await card.locator(".continue-saved").getAttribute("datetime"), "2026-11-03");
-  const [titleBox, savedBox, buttonBox] = await Promise.all([".continue-title", ".continue-saved", ".continue"].map((sel) => card.locator(sel).boundingBox()));
-  assert.ok(savedBox.y >= titleBox.y + titleBox.height - 1 && savedBox.x === titleBox.x && savedBox.y + savedBox.height <= buttonBox.y + buttonBox.height, "the date sits under the title, inside the button");
-  assert.equal(await card.locator(".continue-saved").evaluate((el) => getComputedStyle(el).fontSize), "13px");
-  await shot(page, "start-continue-saved-desktop");
-  await page.reload();
-  await showsStart(page);
-  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026", "the date is remembered with the script");
-  await card.locator(".continue").click();
-  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
-  assert.match(await page.evaluate(() => location.hash), /&p=lex&d=2026-11-03$/, "Continue opens the script with its date in the address");
-  await page.goto(`${base}/`);
-  await showsStart(page);
-  await page.goto(await makeLink(EXAMPLE_SCRIPT, "lex", base));
-  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
-  await page.goBack();
-  await showsStart(page);
-  assert.equal(await card.locator(".continue-saved").isVisible(), false, "a link without a date shows no date");
-  assert.equal(await card.locator(".continue").textContent(), "Continue: 1 · ONE QUESTION");
-  ok("a link's save date (&d=) shows on Continue as “Saved 3 Nov 2026”, stays with the remembered script and its address, and a script without a date shows none");
-
-  await page.goto(`${base}/#s=@@@`);
-  await page.locator(".note-row.alert:not([hidden])").waitFor();
-  assert.match(await page.locator(".alert-text").textContent(), /could not be opened: Link data is damaged/);
-  await showsStart(page);
-  assert.equal(await page.locator(".section").count(), 0);
-  ok("a damaged link shows a plain error over the start screen");
-
-  // A link that opens nothing leaves the saved style preset alone: damaged, or without sections.
-  await page.evaluate(() => localStorage.setItem("prompter-preset", "lex"));
-  await page.goto(`${base}/#s=@@@`);
-  await page.locator(".note-row.alert:not([hidden])").waitFor();
-  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "lex", "a damaged link (made for the default preset) does not change the saved preset");
-  await page.goto(await makeLink("No sections in here.", "default", base));
-  await page.waitForFunction(() => /no sections/.test(document.querySelector(".alert-text").textContent));
-  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "lex", "a link without sections does not change the saved preset");
-  ok("a damaged link, or one without sections, keeps the saved style preset");
-
-  // Opened from the paste window on the start screen.
-  const pasteOpen = async (text) => {
-    await page.goto(`${base}/`);
-    await showsStart(page);
-    await card.locator('[data-action="paste"]').click();
-    await page.locator("#paste-text").fill(text);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  };
-  // When the script cannot be packed into a link, the address shows no script at all, never the one before:
-  // opened over another script, and opened from the start screen (Back still returns to the start).
-  await pasteOpen("### **FIRST · 00:00**\n\nThe first script.");
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  await page.evaluate(() => {
-    window.CompressionStream = class { constructor() { throw new Error("no compression here"); } };
-    document.querySelector('[data-action="paste"]').click();
-  });
-  await page.locator("#paste-text").fill("### **SECOND · 00:00**\n\nThe second script.");
-  await page.locator('[data-action="open-paste"]').click();
-  await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  assert.equal(await page.locator(".section .title span").first().textContent(), "SECOND");
-  assert.equal(await page.evaluate(() => location.hash), "", "the first script's link does not stay in the address");
-  const backToStart = async () => {
-    await (await dock(page, ".open-btn")).click();
-    await page.locator('#open-menu [data-action="start"]').click();
-    await showsStart(page);
-  };
-  const pasteFromStart = async (title) => {
-    await card.locator('[data-action="paste"]').click();
-    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-    assert.equal(await page.locator(".section .title span").first().textContent(), title);
-  };
-  await backToStart();
-  const entries = await page.evaluate(() => history.length);
-  await pasteFromStart("FROM START");
-  assert.equal(await page.evaluate(() => location.hash), "", "opened from the start screen: no link either");
-  assert.equal(await page.evaluate(() => history.length), entries + 1, "a new history entry, so Back returns to the start");
-  await page.goBack();
-  await showsStart(page);
-  ok("a script that cannot be packed into a link leaves no older script's link in the address (over a script, or from the start screen, where Back returns to the start)");
-
-  // Packing a script into its link takes a moment. A script, or the start screen, that comes first in the
-  // meantime keeps the address: the older script's link never lands late over it.
-  const slowPack = () => page.evaluate(() => {
-    const Real = window.CompressionStream;
-    const gate = new Promise((done) => { window.__releasePack = done; });
-    window.CompressionStream = class {
-      constructor(format) {
-        window.CompressionStream = Real; // only this one is slow
-        const real = new Real(format);
-        this.writable = real.writable;
-        this.readable = real.readable.pipeThrough(new TransformStream({ start: () => gate }));
-      }
-    };
-  });
-  const releasePack = () => page.evaluate(async () => {
-    window.__releasePack();
-    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
-  });
-  const pasteOver = async (title) => {
-    await page.evaluate(() => document.querySelector('[data-action="paste"]').click());
-    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-    assert.equal(await page.locator(".section .title span").first().textContent(), title);
-  };
-  await page.goto(`${base}/`); // a fresh page: the one above cannot pack at all
-  await showsStart(page);
-  // Opened from a file: nothing waits for the link, so the page can move on before it is packed.
-  const fileOpen = async (title) => {
-    await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`) });
-    await page.waitForFunction((t) => document.querySelector(".section .title span")?.textContent === t, title);
-  };
-  await pasteFromStart("SLOW ONE");
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  const first = await page.evaluate(() => location.hash);
-  await slowPack();
-  await fileOpen("SLOW TWO"); // its link waits
-  await pasteOver("QUICK THREE");
-  await page.waitForFunction((before) => location.hash.startsWith("#s=") && location.hash !== before, first);
-  const third = await page.evaluate(() => location.hash);
-  await releasePack();
-  assert.equal(await page.evaluate(() => location.hash), third, "the newer script's link stays in the address");
-  await slowPack();
-  await fileOpen("SLOW FOUR"); // its link waits
-  await backToStart();
-  const startEntries = await page.evaluate(() => history.length);
-  await releasePack();
-  await showsStart(page);
-  assert.equal(await page.evaluate(() => location.hash), "", "the start screen keeps its clean address");
-  assert.equal(await page.evaluate(() => history.length), startEntries, "and gets no extra history entry");
-  // From the start screen, a script opened while the first one's link is packed still leaves the start
-  // screen one Back away.
-  await slowPack();
-  await fileOpen("SLOW FIVE"); // its link (and its new history entry) waits
-  await pasteOver("QUICK SIX");
-  await releasePack();
-  assert.equal(await page.locator(".section .title span").first().textContent(), "QUICK SIX");
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  await page.goBack();
-  await showsStart(page);
-  assert.equal(await page.evaluate(() => location.hash), "", "Back from it returns to the start screen");
-  ok("a script's link that is still being packed never lands late: a newer script, or the start screen, keeps the address (no older script comes back on reload)");
-
-  // Unpacking a link's script takes a moment too. Two links opened fast in a row (Back, then Forward): only
-  // the newest may open, even when the older one finishes unpacking last; the same for the start screen.
-  const slowUnpack = () => page.evaluate(() => {
-    const Real = window.DecompressionStream;
-    window.__unpacking = false;
-    const gate = new Promise((done) => { window.__releaseUnpack = done; });
-    window.DecompressionStream = class {
-      constructor(format) {
-        window.DecompressionStream = Real; // only this one is slow
-        window.__unpacking = true;
-        const real = new Real(format);
-        this.writable = real.writable;
-        this.readable = real.readable.pipeThrough(new TransformStream({ start: () => gate }));
-      }
-    };
-  });
-  const releaseUnpack = () => page.evaluate(async () => {
-    window.__releaseUnpack();
-    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
-  });
-  const shownTitle = () => page.locator(".section .title span").first().textContent();
-  const linkHash = async (title) => new URL(await makeLink(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`, "default", base)).hash;
-  const [linkOne, linkTwo, linkThree] = await Promise.all(["LINK ONE", "LINK TWO", "LINK THREE"].map(linkHash));
-  await page.goto(`${base}/${linkOne}`);
-  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK ONE");
-  await page.evaluate(([two, three]) => { history.pushState(null, "", two); history.pushState(null, "", three); }, [linkTwo, linkThree]);
-  await slowUnpack();
-  await page.evaluate(() => history.back()); // LINK TWO: its unpacking waits
-  await page.waitForFunction(() => window.__unpacking);
-  await page.evaluate(() => history.forward()); // LINK THREE, unpacked at once
-  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK THREE");
-  await releaseUnpack();
-  assert.equal(await shownTitle(), "LINK THREE", "the older link never opens over the newer one");
-  assert.equal(await page.evaluate(() => location.hash), linkThree);
-  // A damaged link that fails to unpack after a newer link opened says nothing and changes nothing.
-  await page.evaluate((one) => { history.pushState(null, "", "#s=AAAA"); history.pushState(null, "", one); }, linkOne);
-  await slowUnpack();
-  await page.evaluate(() => history.back()); // the damaged link: its unpacking waits
-  await page.waitForFunction(() => window.__unpacking);
-  await page.evaluate(() => history.forward()); // LINK ONE, unpacked at once
-  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK ONE");
-  await releaseUnpack();
-  assert.equal(await shownTitle(), "LINK ONE", "the damaged link never brings the start screen back");
-  assert.equal(await page.locator(".note-row.alert").isVisible(), false, "and shows no alert over the newer script");
-  await slowUnpack();
-  await page.evaluate(() => history.back()); // LINK TWO again: its unpacking waits
-  await page.waitForFunction(() => window.__unpacking);
-  await page.evaluate(() => { history.replaceState(null, "", location.pathname); window.dispatchEvent(new PopStateEvent("popstate")); });
-  await showsStart(page);
-  await releaseUnpack();
-  assert.equal(await page.locator(".empty").isVisible(), true, "the older link never opens over the start screen");
-  assert.equal(await page.evaluate(() => location.hash), "", "the start screen keeps its clean address");
-  // A file still being read: a script pasted meanwhile stays, and the file never opens over it.
-  await page.evaluate(() => {
-    const real = Blob.prototype.text;
-    const gate = new Promise((done) => { window.__releaseRead = done; });
-    Blob.prototype.text = async function () { Blob.prototype.text = real; await gate; return real.call(this); };
-  });
-  await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from("### **SLOW FILE · 00:00**\n\nThe slow file.") });
-  await pasteFromStart("PASTED MEANWHILE");
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  const pastedLink = await page.evaluate(() => location.hash);
-  await page.evaluate(async () => {
-    window.__releaseRead();
-    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
-  });
-  assert.equal(await shownTitle(), "PASTED MEANWHILE", "the file read before it never opens over it");
-  assert.equal(await page.evaluate(() => location.hash), pastedLink, "and the address keeps its link");
-  ok("two links opened fast in a row: only the newest opens, even when the older one finishes unpacking last (the start screen stays when it came after, a damaged older link says nothing, and a file still being read never opens over a newer script)");
-
-  // Browser storage that cannot keep the last script: a short note naming it, just under Continue.
-  const failSave = (failing) => page.evaluate((k) => {
-    window.__setItem ||= Storage.prototype.setItem;
-    const set = window.__setItem;
-    Storage.prototype.setItem = function (key, value) {
-      if (key === k) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
-      return set.call(this, key, value);
-    };
-  }, failing);
-  const saveWorks = () => page.evaluate(() => { if (window.__setItem) Storage.prototype.setItem = window.__setItem; });
-  const note = card.locator(".save-note");
-  await page.reload();
-  await page.goto(await makeLink("### **DATED · 00:00**\n\nA dated script.", "default", base, "2026-11-03"));
-  await page.locator(".section").first().waitFor();
-  await page.goto(`${base}/`);
-  await showsStart(page);
-  assert.equal(await note.isVisible(), false, "no note while saving works");
-  assert.deepEqual([await card.locator(".continue-title").textContent(), await card.locator(".continue-saved").textContent()], ["Continue: DATED", "Saved 3 Nov 2026"]);
-  await failSave("prompter-last-script");
-  await pasteFromStart("THIRD");
-  assert.equal(await page.locator(".save-note").isVisible(), false, "nothing shows over the script");
-  await backToStart();
-  assert.equal(await note.textContent(), "Couldn’t save “THIRD” on this device", "the note names the script that was not kept");
-  assert.equal(await note.isVisible(), true);
-  assert.deepEqual([await card.locator(".continue-title").textContent(), await card.locator(".continue-saved").textContent()], ["Continue: DATED", "Saved 3 Nov 2026"], "Continue keeps the script it had, with its own date");
-  assert.equal(await card.locator(".continue").getAttribute("aria-describedby"), "save-note", "Continue is described by the note while it shows");
-  const [noteBox, continueBox] = await Promise.all([note.boundingBox(), card.locator(".continue").boundingBox()]);
-  assert.ok(noteBox.y >= continueBox.y + continueBox.height && noteBox.y - (continueBox.y + continueBox.height) < 24, `the note sits just under Continue: ${JSON.stringify([continueBox, noteBox])}`);
-  await closeUp(page, ".empty .card", "save-note-close-up-desktop");
-  // A newer copy with the name Continue shows is "your latest".
-  await pasteFromStart("DATED");
-  await backToStart();
-  assert.equal(await note.textContent(), "Couldn’t save your latest “DATED” on this device");
-  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026");
-  // The script kept but not its date: Continue shows no date rather than the one before.
-  await failSave("prompter-last-saved");
-  await pasteFromStart("FOURTH");
-  await backToStart();
-  assert.equal(await note.isVisible(), false, "the note goes once a script is kept again");
-  assert.equal(await card.locator(".continue-title").textContent(), "Continue: FOURTH");
-  assert.equal(await card.locator(".continue-saved").isVisible(), false, "no older script's date on Continue");
-  // Nothing kept at all (storage blocked from the start): the note stands alone at the top of the list.
-  await saveWorks();
-  await page.evaluate(() => localStorage.clear());
-  await failSave("prompter-last-script");
-  const LONG = "ALEKSANDRA WIŚNIEWSKA-KOWALCZYK’S QUARTERLY REVIEW 四半期レビュー 🎬";
-  await pasteFromStart(LONG);
-  await backToStart();
-  assert.equal(await card.locator(".continue").isVisible(), false);
-  assert.equal(await note.textContent(), `Couldn’t save “${LONG}” on this device`);
-  assert.equal(await card.locator(".choices > :not([hidden])").first().evaluate((el) => el.classList.contains("save-note")), true, "first in the list");
-  await page.setViewportSize({ width: 320, height: 700 });
-  assert.deepEqual(await page.evaluate(() => {
-    const n = document.querySelector(".save-note").getBoundingClientRect();
-    const c = document.querySelector(".empty .card").getBoundingClientRect();
-    return [document.documentElement.scrollWidth <= innerWidth, n.left >= c.left && n.right <= c.right];
-  }), [true, true], "a long name wraps inside the card at 320px, no sideways scroll");
-  await page.setViewportSize(MOBILE.viewport);
-  await closeUp(page, ".empty .card", "save-note-close-up-mobile");
-  await page.setViewportSize(DESKTOP.viewport);
-  await saveWorks();
-  await pasteFromStart("SIXTH");
-  await backToStart();
-  assert.equal(await note.isVisible(), false);
-  assert.equal(await card.locator(".continue").getAttribute("aria-describedby"), null);
-  assert.equal(await card.locator(".continue-title").textContent(), "Continue: SIXTH");
-  ok("when the browser cannot keep the last script, the start screen names it (“Couldn’t save “THIRD” on this device”) just under Continue, or alone when there is no Continue, only then; Continue keeps the script and date it had, and never shows another script's date");
-  await desktop.close();
-  }
-  if (on("agent")) {
   const live = await browser.newContext(DESKTOP);
   await live.addInitScript(NO_SPEECH);
   const A = await live.newPage();
@@ -2108,8 +1255,245 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await setup.close();
     ok("one click from the Producer: /api/agent-token answers its address (CORS) and refuses others; #producer leaves the address at once, the tab says ready to the Producer only and takes the token from its answer, connects (waiting, then on), Open says linked to your Producer; the opener hears ready/waiting/on/off, never the token; a live show shows the first question by itself; the Producer's Disconnect ends the link and revokes the token, and before the token comes, none is taken; a token in a sent link and another site's messages are ignored; over an old Producer link kept on this device, the opener hears ready/waiting/on (never off), the old token is revoked, and the old agent's cue does not come back");
   }
+
+  // Paste from the Open popover.
+  await (await dock(page, ".open-btn")).click();
+  await page.locator('#open-menu [data-action="paste"]').click();
+  await page.locator(".paste-dialog[open]").waitFor();
+  await page.locator('[data-action="open-paste"]').click();
+  await page.locator(".paste-error:not([hidden])").waitFor();
+  const brokenSpot = '### DEMO\n[Spotlight: "Pricing. Face full.]\nHere is the pricing table.';
+  await page.locator("#paste-text").fill(brokenSpot);
+  const warning = page.locator(".paste-dialog").getByText(/Line 2.*closing quote/i);
+  assert.ok(await warning.isVisible(), "a missing spotlight quote warns beside the script");
+  assert.ok(!await page.locator(".paste-error").isVisible(), "the previous empty-script error clears on edit");
+  const repeated = await page.locator(".paste-warning").evaluate((warning) => {
+    const changes = new MutationObserver(() => {});
+    changes.observe(warning, { attributes: true, childList: true, subtree: true, characterData: true });
+    const text = document.querySelector("#paste-text");
+    text.value += "!";
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+    const count = changes.takeRecords().length;
+    changes.disconnect();
+    return count;
+  });
+  assert.equal(repeated, 0, "editing elsewhere does not announce the same warning again");
+  await page.locator("#paste-text").fill(brokenSpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "closing the quote clears the warning");
+  const curlySpot = brokenSpot.replace('"', '“');
+  await page.locator("#paste-text").fill(curlySpot);
+  assert.ok(await warning.isVisible(), "a curly opening quote needs a closing quote too");
+  await page.locator("#paste-text").fill(curlySpot.replace('Pricing.', 'Pricing".'));
+  assert.ok(!await warning.isVisible(), "a straight quote closes pasted curly quotes");
+  await page.locator("#paste-text").fill("### **HELLO · 00:00**\n\nQL: Is this pasted?\n\nYes, pasted.");
+  await page.locator('[data-action="open-paste"]').click();
+  await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  assert.equal(await page.locator(".section").count(), 1);
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  ok("Paste a script: empty text shows an error; a script opens and gets a #s= address");
+
+  // Back to the start, then Continue.
+  await (await dock(page, ".open-btn")).click();
+  await page.locator('#open-menu [data-action="start"]').click();
+  await showsStart(page);
+  assert.equal(await page.evaluate(() => location.hash), "");
+  assert.equal(await card.locator(".continue").textContent(), "Continue: HELLO");
+  assert.equal(await card.locator(".continue-saved").isVisible(), false, "a pasted script has no known save date, so the old one does not stay");
+  await page.goBack();
+  await page.locator(".section").first().waitFor();
+  assert.equal(await page.locator(".section").count(), 1, "browser Back returns to the script");
+  ok("Open › Back to the start shows the start screen with Continue: HELLO; browser Back returns to the script");
+
+  // ---- Desktop: a #s= link from /mcp ----
+  await page.goto(link);
+  await page.locator(".section").first().waitFor();
+  assert.equal(await page.locator(".section").count(), 5);
+  assert.equal(await page.locator(".ql, .own-words").count(), 0);
+  assert.equal(await page.locator(".link").count(), 4);
+  assert.doesNotMatch(await page.locator(".script").innerText(), /main question/i);
+  assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.locator('.section.active[data-i="2"]').waitFor();
+  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
+  await (await dock(page, ".next")).click();
+  await page.locator('.section.active[data-i="3"]').waitFor();
+  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "3");
+  await (await dock(page, ".prev")).click();
+  await page.locator('.section.active[data-i="2"]').waitFor();
+  assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
+  await shot(page, "ql-section-desktop");
+  ok("link opens the example: 5 sections, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
+
+  // Play is the orange primary button; it toggles auto-scroll like Space.
+  await (await dock(page, ".auto")).click();
+  assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator(".dock .auto").getAttribute("data-tip"), "Pause · Space");
+  await page.keyboard.press(" ");
+  assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "false", "Space on the focused play button toggles once");
+  // The clock: the first press starts it, the next press starts it over from 00:00.
+  const clock = await dock(page, ".clock");
+  assert.equal(await clock.getAttribute("data-tip"), "Start the show clock");
+  await clock.click();
+  assert.equal(await clock.getAttribute("data-running"), "true");
+  assert.equal(await clock.getAttribute("data-tip"), "Show clock · click to restart from 00:00");
+  await page.waitForFunction(() => document.querySelector(".clock-time").textContent === "00:02", null, { timeout: 4000 });
+  await clock.click();
+  assert.equal(await page.locator(".clock-time").textContent(), "00:00", "pressing the clock again restarts it");
+  assert.equal(await clock.getAttribute("data-running"), "true");
+  await scrollToSection(page, 2);
+  await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "false");
+  await page.evaluate(() => { const t = Date.now; Date.now = () => t() + 10 * 60 * 1000; });
+  await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "true", null, { timeout: 3000 });
+  await scrollToSection(page, 2);
+  await (await dock(page, ".next")).hover();
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator(".dock .next").evaluate((el) => getComputedStyle(el, "::after").opacity), "1", "tooltip on hover");
+  const dockClip = await page.locator(".dock").boundingBox();
+  await page.screenshot({ path: join(out, "dock-desktop.png"), clip: { x: dockClip.x - 40, y: dockClip.y - 60, width: dockClip.width + 80, height: dockClip.height + 70 } });
+  screenshots.push(join(out, "dock-desktop.png"));
+  await page.mouse.move(700, 300);
+  ok("play (orange) toggles auto-scroll, Space on it toggles once; the clock starts on the first press and restarts from 00:00 on the next (tooltip says so), and still turns late; tooltips on hover");
+
+  // TOOLS-556 (Lex, 2026-12-05: "Make sure that the tooltip is using /good-css and is using anchor position.
+  // Change that for all tooltips, or hover menus etc."): every bar button is an anchor of its own, its
+  // tooltip is placed against it, and every popover is placed against the button that opens it.
+  const anchors = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll(".dock .dock-btn")].filter((b) => !b.hidden);
+    return btns.map((b) => ({ id: b.id || b.className, name: getComputedStyle(b).anchorName, tip: getComputedStyle(b, "::after").positionAnchor, pos: getComputedStyle(b, "::after").position }));
+  });
+  for (const a of anchors) {
+    assert.match(a.name, /^--[\w-]+$/, `${a.id}: the bar button is an anchor`);
+    assert.deepEqual([a.tip, a.pos], [a.name, "fixed"], `${a.id}: its tooltip is placed against its own button`);
   }
-  if (on("camframe-off")) {
+  assert.equal(new Set(anchors.map((a) => a.name)).size, anchors.length, "each bar button has an anchor name of its own");
+  const POP_BUTTON = { "#open-menu": ".open-btn", "#look-pop": "#look-btn", "#screen-pop": "#screen-btn", "#voice-pop": "#voice-btn", "#obs-pop": ".rec-row .obs-dot", "#files-pop": "#saves-btn" };
+  for (const [pop, button] of Object.entries(POP_BUTTON)) {
+    const [popAnchor, buttonAnchor] = await page.evaluate(([p, b]) => [getComputedStyle(document.querySelector(p)).positionAnchor, getComputedStyle(document.querySelector(b)).anchorName], [pop, button]);
+    assert.match(buttonAnchor, /^--[\w-]+$/, `${button} is an anchor`);
+    assert.equal(popAnchor, buttonAnchor, `${pop} is placed against ${button}`);
+  }
+  // The tooltip shows above its button and inside the window, also for the last button on the right.
+  for (const sel of [".open-btn", "#camframe-btn"]) {
+    await (await dock(page, sel)).hover();
+    await page.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
+    const [opacity, btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [getComputedStyle(el, "::after").opacity, el.getBoundingClientRect().toJSON(), innerWidth]);
+    const tip = { ...(await tipBoxOf(page, `.dock ${sel}`)), opacity };
+    assert.equal(tip.opacity, "1", `${sel}: tooltip on hover`);
+    assert.ok(tip.top + tip.height <= btn.top - 4, `${sel}: tooltip bottom ${Math.round(tip.top + tip.height)} is above the button top ${Math.round(btn.top)}`);
+    assert.ok(tip.left >= 4 && tip.left + tip.width <= vw - 4, `${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.left + tip.width)} inside ${vw}px`);
+    assert.ok(tip.left <= btn.right && tip.left + tip.width >= btn.left, `${sel}: tooltip overlaps its button's column`);
+  }
+  await page.mouse.move(700, 300);
+  await openRecPop(page, "#obs-pop");
+  await popBelow(page, "#obs-pop", ".rec-row .obs-dot", "desktop OBS");
+  await openRecPop(page, "#files-pop");
+  await popBelow(page, "#files-pop", "#saves-btn", "desktop Files");
+  ok("every bar button is its own anchor: its tooltip and its popover are placed against it with CSS anchor positioning, above it (OBS and Files below their button) and inside the window");
+
+  // The v10 bar (TOOLS-499): Open, previous, play, next, the clock, then Look, the main screen and
+  // Follow my voice as their own buttons. No Settings popover, no Prepare dialog, no voice notice.
+  assert.deepEqual(await page.locator(".dock").evaluate((el) => [...el.querySelectorAll("button")].filter((b) => !b.hidden)
+    .map((b) => b.id || [...b.classList].find((c) => c !== "dock-btn"))),
+  ["open-btn", "prev", "auto", "next", "clock", "look-btn", "screen-btn", "camframe-btn"], "the bar's buttons in order (no Follow my voice without the speech API; CamFrame last, TOOLS-552)");
+  assert.equal(await page.locator(".settings-btn, .prep-btn, .voice-notice, dialog.prep, #settings").count(), 0, "Settings and Prepare are gone");
+  // Look: the reading controls in one popover, above its button.
+  await (await dock(page, "#look-btn")).click();
+  await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
+  assert.deepEqual(await page.locator("#look-pop .range-field label:first-child").allTextContents(),
+    ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing"], "Look's sliders in the mock-up's order");
+  assert.deepEqual(await page.locator("#look-pop .seg-row > span").allTextContents(), ["Layout", "Show"]);
+  assert.equal(await page.locator("#look-pop [data-width-step]").count(), 3, "the three width steps sit under Width");
+  await page.keyboard.press("Escape");
+  // The main screen: a dot on its button, the screen and the script's pages in a popover.
+  assert.equal(await page.locator("#screen-btn").getAttribute("aria-label"), "Main screen: off");
+  assert.equal(await page.locator("#screen-btn").getAttribute("data-state"), "off");
+  await (await dock(page, "#screen-btn")).click();
+  await popAbove(page, "#screen-pop", "#screen-btn", "desktop main screen");
+  assert.deepEqual([await page.locator("#screen-s").textContent(), await page.locator("#screen-toggle").textContent()], ["Not open", "Open"], "no second screen known yet: a plain Open");
+  // TOOLS-556 (Lex, 2026-12-05: "Remove show pages"): no Show pages button and no list of pages in the
+  // Main screen popover; the old note is a short link to install the helper.
+  assert.equal(await page.locator('#screen-pop [data-action="toggle-pages"], #pages-toggle, #page-group, #page-rows').count(), 0, "no Show pages and no list of pages");
+  assert.doesNotMatch(await page.locator("#screen-pop").textContent(), /Show pages|Hide pages|Pages for this script/, "no Show pages wording while not open");
+  assert.equal(await page.locator("#screen-pop .note").count(), 0, "the old note about the Producer is gone");
+  const helperLink = page.locator('#screen-pop a.helper-link[href="/helper/prompter-helper.zip"]:visible');
+  assert.equal(await helperLink.count(), 1, "one short link to the helper");
+  assert.equal((await helperLink.textContent()).trim(), "Install the helper");
+  assert.ok(await helperLink.isVisible(), "the helper link shows while the helper is not installed");
+  assert.equal(await page.locator("#page-fails").isHidden(), true, "nothing failed: no failure block");
+  await page.keyboard.press("Escape");
+  // A browser that cannot take the helper (Firefox, Safari, a phone: no Chromium userAgentData) gets no link.
+  {
+    const noHelperCtx = await browser.newContext(DESKTOP);
+    await noHelperCtx.addInitScript(NO_SPEECH);
+    await noHelperCtx.addInitScript(() => Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => undefined, configurable: true }));
+    const NH = await noHelperCtx.newPage();
+    await NH.goto(page.url());
+    await NH.locator(".section").first().waitFor();
+    await (await dock(NH, "#screen-btn")).click();
+    await NH.locator("#screen-pop").waitFor();
+    assert.equal(await NH.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link where the helper cannot be installed");
+    await noHelperCtx.close();
+  }
+  // Width handles beside the column: dragging one out widens the text, the arrow keys step it.
+  const edgeAt = async (id) => page.locator(id).boundingBox();
+  // The text's own edges: the column without its padding.
+  const colEdges = () => page.locator(".script").evaluate((el) => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return [r.left + parseFloat(s.paddingLeft), r.right - parseFloat(s.paddingRight)]; });
+  const [cl, cr] = await colEdges();
+  assert.ok(Math.abs((await edgeAt("#edge-l")).x + 10 - cl) < 2 && Math.abs((await edgeAt("#edge-r")).x + 10 - cr) < 2, "the handles sit on the column's edges");
+  const widthBefore = Number(await page.locator(".width").inputValue());
+  const er = await edgeAt("#edge-r");
+  await page.mouse.move(er.x + 10, er.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(er.x + 80, er.y + 20, { steps: 4 });
+  await page.mouse.up();
+  const widthAfter = Number(await page.locator(".width").inputValue());
+  assert.ok(widthAfter > widthBefore, `dragging the right handle out widens the text: ${widthBefore} → ${widthAfter}`);
+  await page.locator("#edge-l").focus();
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowLeft on the left handle widens by 2");
+  // Screen readers hear the width on both handles, as sliders.
+  assert.deepEqual(await page.evaluate(() => ["#edge-l", "#edge-r"].map((s) => [document.querySelector(s).getAttribute("aria-valuenow"), document.querySelector(s).getAttribute("aria-valuetext")])),
+    [[String(widthAfter + 2), `${widthAfter + 2}%`], [String(widthAfter + 2), `${widthAfter + 2}%`]], "both handles say the width now");
+  await page.keyboard.press("ArrowRight");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowRight on the left handle narrows by 2");
+  // As on any slider, Up is wider and Down narrower, Home and End go to the ends; the script never scrolls.
+  const scrollBefore = await page.evaluate(() => scrollY);
+  await page.keyboard.press("ArrowUp");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter + 2, "ArrowUp on a handle widens by 2");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(Number(await page.locator(".width").inputValue()), widthAfter, "ArrowDown on a handle narrows by 2");
+  assert.equal(await page.evaluate(() => scrollY), scrollBefore, "Up and Down on a handle never move the script");
+  await page.keyboard.press("End");
+  assert.equal(Number(await page.locator(".width").inputValue()), 100, "End on a handle goes to the widest");
+  await page.keyboard.press("Home");
+  assert.equal(Number(await page.locator(".width").inputValue()), 20, "Home on a handle goes to the narrowest");
+  // Back to a new visitor's width for the checks below.
+  await (await dock(page, "#look-btn")).click();
+  await page.locator('#look-pop [data-width-step="medium"]').click();
+  await page.keyboard.press("Escape");
+  // OBS off: only a small dot shows where the record button sits, with Saves to coming under it on hover or focus (the
+  // record light and the 0- mark come with OBS: best-mark.mjs); the dot opens OBS's switch. CamFrame's sits in the
+  // files popover Saves to opens (TOOLS-541).
+  await page.mouse.move(700, 300);
+  assert.deepEqual(await page.evaluate(() => [".rec-light", "#saves-btn", ".rec-row .obs-dot"].map((s) => document.querySelector(s).checkVisibility({ visibilityProperty: true }))), [false, false, true], "OBS off: only the dot, until a hover or focus");
+  await page.locator(".rec-row .obs-dot").click();
+  await page.locator("#obs-pop:popover-open").waitFor();
+  assert.equal(await page.locator("#obs-pop .obs").count(), 1, "the OBS switch");
+  assert.equal(await page.locator("#obs-pop .camframe").count(), 0, "CamFrame is not in OBS's popover");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link, in the files popover, off by default");
+  await page.keyboard.press("Escape");
+  // The paste window's camera cue line leads the way there: Saves to, under OBS's dot.
+  await (await dock(page, ".open-btn")).click();
+  await page.locator("#open-menu:popover-open").waitFor();
+  await page.locator('#open-menu [data-action="paste"]').click();
+  await page.locator(".paste-dialog[open]").waitFor();
+  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: point at the dot at the top (or tab to it) and open Saves to under it, turn on CamFrame there, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
+  await page.keyboard.press("Escape");
+  await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
+  await page.mouse.move(700, 300);
+  ok("v10: the bar is Open, previous, play, next, clock, Look, main screen (+ voice); Look holds the sliders in order; the main screen pop lists the pages; width handles drag and step; with OBS off only its dot shows, and opens OBS's switch; CamFrame's is in the files popover");
+
 
   // CamFrame on with OBS off (TOOLS-541, Lex: keep the switch visible): the Saves to line comes under OBS's dot,
   // so CamFrame's switch in the files popover can turn it off. Once it is off, Saves to still comes, to turn it on again.
@@ -2427,8 +1811,300 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual(await np.evaluate(() => { const b = document.querySelector("#saves-btn"); return [b.innerText.includes("Saves to"), (b.getAttribute("aria-label") || "").includes("Saves to")]; }), [false, true], "600px: no Saves to on screen, but its name for screen readers says Saves to");
   await narrow.close();
   ok("OBS off on a phone: Saves to shows without a hover, Text only's card and a line dragged to the top stay below it while CamFrame is on; with CamFrame off the line keeps its place; a narrow window with a mouse names the folder line");
+
+  // Reading look: text size, scroll speed and width (remembered after a reload), line height,
+  // paragraph spacing, layout and show. Nothing else lives there in v10.
+  await (await dock(page, "#look-btn")).click();
+  await popAbove(page, "#look-pop", "#look-btn", "desktop Look");
+  assert.deepEqual(await page.locator("#look-pop").evaluate((el) => [...el.querySelectorAll(".setting:not([hidden])")].map((row) => row.querySelector("label, span[id]").textContent.trim())),
+    ["Text size", "Scroll speed", "Width", "Line height", "Paragraph spacing", "Layout", "Show"], "the sliders, then layout and show");
+  assert.equal(await page.locator("#files-pop .camframe").getAttribute("aria-pressed"), "false", "the CamFrame link is off by default");
+  assert.equal(await page.locator("#look-pop").locator("input, select, button, textarea").count(), 17, "five sliders (width among them) with their value boxes, three width steps, two layout and two show choices, nothing else");
+  // Sliders: range fields (src/ui/). Their own behaviour and close-ups: range-field.mjs here;
+  // this checks the page's sliders keep that shape inside Look. Slider parts cannot be read
+  // with getComputedStyle.
+  const sliderLook = (p) => p.locator("#look-pop .size-field").evaluate((el) => [
+    getComputedStyle(el.querySelector('input[type="range"]')).appearance, el.getBoundingClientRect().height,
+    el.querySelector('input[type="range"]').getBoundingClientRect().width === el.getBoundingClientRect().width,
+    el.querySelector("label").getBoundingClientRect().left - el.getBoundingClientRect().left < 20,
+    Math.abs(el.querySelector(".range-value").getBoundingClientRect().right - el.getBoundingClientRect().right) < 8,
+  ]);
+  // Width (TOOLS-512): a slider from 20 to 100% of the screen, and today's three steps as buttons that light up on their value.
+  assert.deepEqual(await page.locator("#look-pop .width-steps button").allTextContents(), ["Narrow", "Medium", "Full"]);
+  const widthState = (p) => p.evaluate(() => [document.querySelector(".width").value, document.querySelector(".width-val").value,
+    [...document.querySelectorAll("[data-width-step]")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent)]);
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "a new visitor: Medium, 960px of this 1366px window, sits at 70%");
+  assert.deepEqual(await page.locator("#look-pop .layout .seg label").allTextContents(), ["Lines", "Paragraphs"]);
+  assert.equal(await page.locator('input[name="layout"]:checked').getAttribute("value"), "lines", "a new visitor gets the Lines layout");
+  // Line height and paragraph spacing (TOOLS-486): taller rows, more room between paragraphs.
+  // The details are in paragraphs.mjs; here they are changed once and remembered after the reload below.
+  const wrapGap = () => page.locator(".script").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight) / parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(Math.abs(await wrapGap() - 1.65) < 0.01, "line height 165% by default");
+  assert.deepEqual(await page.evaluate(() => ["prompter-line-height", "prompter-paragraph-spacing", "prompter-layout", "prompter-spacing"].map((k) => localStorage.getItem(k))),
+    [null, null, null, null], "a first visit stores nothing for them");
+  await page.locator(".line-height").fill("180");
+  assert.ok(Math.abs(await wrapGap() - 1.8) < 0.01, "180%: a line that wraps has taller rows");
+  await page.locator(".para-space").fill("120");
+  await page.locator('#look-pop .layout .seg label:has-text("Paragraphs")').click();
+  await page.locator(".size").fill("70");
+  await page.locator(".speed").fill("120");
+  await page.locator("[data-width-step=narrow]").click();
+  assert.deepEqual(await widthState(page), ["44", "44", ["Narrow"]], "Narrow lights up and the slider goes to where 600px sits on this window");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "narrow", "a step is kept as its word, as before");
+  assert.deepEqual([await page.locator(".size-val").inputValue(), await page.locator(".speed-val").inputValue()], ["70", "120"], "the boxes show the sliders' values");
+  assert.deepEqual(await sliderLook(page), ["none", 44, true, true, true], "the page's own slider across the whole box: the name on the left, the value on the right");
+  assert.deepEqual(await settingsSliderHits(page), [["size", false], ["value", true]], "in Look: the name presses the slider, the value takes typing");
+  const sizeName = await page.locator("#look-pop .size-field label:first-child").boundingBox();
+  await page.mouse.click(sizeName.x + sizeName.width / 2, sizeName.y + sizeName.height / 2);
+  assert.ok(Number(await page.locator(".size").inputValue()) < 70, "a press on the name inside Look moves the slider there");
+  await page.locator(".size").fill("70");
+  await page.locator(".size").hover();
+  await shot(page, "settings-popover-desktop");
+  await closeUp(page, "#look-pop", "settings-close-up-desktop");
+  await page.locator(".size").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual([await page.locator(".size").inputValue(), await page.locator(".size").evaluate((el) => getComputedStyle(el).outlineStyle)], ["72", "none"], "arrow keys move it");
+  assert.equal(await page.locator(".size-field").evaluate((el) => getComputedStyle(el).outlineStyle), "solid", "the ring goes round the whole field");
+  await page.keyboard.press("ArrowLeft");
+  const narrowCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width - parseFloat(getComputedStyle(el).paddingLeft) * 2);
+  assert.ok(Math.abs(narrowCol - 600) < 2, `narrow column is ${narrowCol}px`);
+  await page.keyboard.press("Escape");
+  assert.equal(await page.evaluate(() => document.activeElement.id), "look-btn", "focus returns to Look");
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual(await page.evaluate(() => [
+    getComputedStyle(document.documentElement).getPropertyValue("--size").trim(),
+    document.querySelector(".size").value, document.querySelector(".speed").value, document.querySelector('[data-width-step][aria-pressed="true"]').dataset.widthStep,
+    document.querySelector(".line-height").value, document.querySelector(".para-space").value,
+    document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout,
+  ]), ["70px", "70", "120", "narrow", "180", "120", "paragraphs", "paragraphs"]);
+  await page.keyboard.press("+");
+  await page.keyboard.press("]");
+  assert.deepEqual(await page.evaluate(() => [document.querySelector(".size").value, document.querySelector(".speed").value]), ["74", "130"]);
+  await page.keyboard.press("-");
+  await scrollToSection(page, 2);
+  await page.waitForTimeout(250);
+  await shot(page, "narrow-column-desktop");
+  await (await dock(page, "#look-btn")).click();
+  await page.locator("[data-width-step=full]").click();
+  const fullCol = await page.locator(".script").evaluate((el) => el.getBoundingClientRect().width);
+  assert.ok(fullCol > 1300, `full column is ${fullCol}px`);
+  assert.deepEqual(await widthState(page), ["92", "92", ["Full"]], "Full sits at 92% (4% room each side, as always)");
+  // The slider: a share of the window from 20 to 100%, 100 edge to edge with 16px room on each side.
+  const textCol = () => page.locator(".script").evaluate((el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return { left: Math.round(r.left + parseFloat(cs.paddingLeft)), w: Math.round(r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)), page: document.documentElement.clientWidth };
+  });
+  await page.locator(".width").fill("100");
+  let col = await textCol();
+  assert.deepEqual([col.left, col.w], [16, col.page - 32], `100%: edge to edge with 16px room on each side (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["100", "100", []], "no step lights up at 100%");
+  await page.locator(".width").fill("20");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.2) < 1.5 && Math.abs(col.left * 2 + col.w - col.page) < 2, `20%: a fifth of the window, centred (${JSON.stringify(col)})`);
+  await page.locator(".width-val").fill("57");
+  col = await textCol();
+  assert.ok(Math.abs(col.w - col.page * 0.57) < 1.5, `a typed 57% (${JSON.stringify(col)})`);
+  assert.deepEqual(await widthState(page), ["57", "57", []], "the slider follows the typed value");
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-width")), "57", "a share is kept as its number");
+  await page.locator(".width").fill("70");
+  assert.deepEqual(await widthState(page), ["70", "70", ["Medium"]], "on Medium's value Medium lights up");
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual([await widthState(page), Math.abs((await textCol()).w - 0.7 * (await textCol()).page) < 1.5], [["70", "70", ["Medium"]], true], "the slider's width is remembered after a reload");
+  await scrollToSection(page, 2);
+  await page.waitForTimeout(250);
+  await (await dock(page, "#look-btn")).click();
+  await page.locator("[data-width-step=medium]").click();
+  // Changing the line height, the paragraph spacing or the layout keeps the line at the reading line where it was.
+  const CHANGES = [["line-height", 200], ["para-space", 0], ["layout", "lines"], ["line-height", 110], ["para-space", 200], ["layout", "paragraphs"], ["line-height", 165], ["layout", "lines"]];
+  // What sits at the reading line: the script line (or reminder) and the word under it, its place
+  // in the page, and how far below the reading line its row starts (negative: the line is in it).
+  const atLine = () => page.evaluate(() => {
+    const line = document.querySelector(".reading-line");
+    const y = line.getBoundingClientRect().top;
+    const els = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")];
+    const i = els.findIndex((el) => el.getBoundingClientRect().bottom > y);
+    const r = [...els[i].getClientRects()].find((f) => f.bottom > y);
+    // The line's drag band sits over the text there: look past it.
+    line.style.visibility = "hidden";
+    const hit = document.caretRangeFromPoint(r.left + 8, Math.min(Math.max(y, r.top + 1), r.bottom - 1));
+    line.style.visibility = "";
+    const t = hit?.startContainer?.textContent ?? "";
+    return [els[i].textContent, t.slice(Math.max(0, t.lastIndexOf(" ", hit.startOffset) + 1)).split(" ")[0], i, Math.round(r.top - y)];
+  });
+  // After a layout change the rows are new: the same script line is still under the reading line
+  // (or, when the reading line was above it or in the room between two of its rows, one of its rows
+  // starts as far below it as before).
+  const stillUnder = ([, , i, below]) => page.evaluate(([i, below]) => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    const rows = [...[...document.querySelectorAll(".script [data-k], .script p:not(.para)")][i].getClientRects()];
+    return rows.some((f) => (f.top <= y + 1 && f.bottom >= y - 1) || (below > 0 && Math.abs(f.top - y - below) <= 4));
+  }, [i, below]);
+  const keepsPlace = async (label, { textOnly = false } = {}) => {
+    for (const [what, value] of CHANGES) {
+      const before = await atLine();
+      await spaceTo(page, what, value);
+      if (what === "layout") assert.equal(await stillUnder(before), true, `${label}: the same line stays at the reading line (layout ${value})`);
+      else if (textOnly) assert.equal((await atLine())[0], before[0], `${label}: the same line stays at the reading line (${what} ${value})`);
+      else assert.deepEqual((await atLine()).slice(0, 2), before.slice(0, 2), `${label}: the same word stays at the reading line (${what} ${value})`);
+    }
+  };
+  await keepsPlace("mid-script");
+  // A paragraph that wraps onto several rows, with the reading line on one of its last rows.
+  await page.locator("[data-width-step=narrow]").evaluate((el) => el.click());
+  await page.locator(".size-val").fill("70");
+  await page.evaluate(() => {
+    const p = [...document.querySelectorAll(".script .para")].reduce((a, b) => (b.getBoundingClientRect().height > a.getBoundingClientRect().height ? b : a));
+    const r = p.getBoundingClientRect();
+    window.scrollBy(0, r.top + r.height * 0.8 - document.querySelector(".reading-line").getBoundingClientRect().top);
+  });
+  await keepsPlace("wrapped paragraph");
+  // At the very top too: the page cannot scroll above 0.
+  await scrollToSection(page, 0);
+  await keepsPlace("at the top", { textOnly: true });
+  // The reading line on a section's row of links: that row stays under it.
+  await page.evaluate(() => {
+    const l = document.querySelector(".links");
+    window.scrollBy(0, l.getBoundingClientRect().top + l.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
+  });
+  const underLine = () => page.evaluate(() => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    const r = document.querySelector(".links").getBoundingClientRect();
+    return r.top <= y && r.bottom > y;
+  });
+  assert.equal(await underLine(), true, "the links row starts under the reading line");
+  for (const [what, value] of CHANGES) {
+    await spaceTo(page, what, value);
+    assert.equal(await underLine(), true, `links row: still under the reading line (${what} ${value})`);
   }
-  if (on("small-windows")) {
+  // Just after Next (the section's top at the reading line) and with the line in a gap between lines:
+  // the section stays the active one and nothing moves under the line.
+  await (await dock(page, ".next")).click();
+  await page.waitForTimeout(400);
+  await (await dock(page, "#look-btn")).click();
+  await page.locator("#look-pop:popover-open").waitFor();
+  const secState = () => page.evaluate(() => {
+    const a = document.querySelector(".section.active");
+    return [a.dataset.i, Math.round(a.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top)];
+  });
+  const secBefore = await secState();
+  for (const [what, value] of CHANGES) {
+    await spaceTo(page, what, value);
+    await page.waitForTimeout(150);
+    const now = await secState();
+    assert.equal(now[0], secBefore[0], `after Next, ${what} ${value}: the same section stays active`);
+    assert.ok(Math.abs(now[1]) <= 4, `after Next, ${what} ${value}: the section's top is not pushed below the reading line (${now[1]})`);
+  }
+  // The reading line in the room between two paragraphs: the next line keeps its distance below it.
+  await page.evaluate(() => {
+    const brk = [...document.querySelectorAll(".script .brk")].find((el) => el.previousElementSibling && !el.previousElementSibling.matches(".title"));
+    const top = brk.previousElementSibling.getBoundingClientRect().bottom;
+    window.scrollBy(0, (top + brk.getBoundingClientRect().top) / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
+  });
+  const belowGap = () => page.evaluate(() => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    const p = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")].find((el) => el.getBoundingClientRect().top > y);
+    return [p.textContent, Math.round(p.getBoundingClientRect().top - y)];
+  });
+  // (Paragraph spacing only so far that the reading line stays in the room between them.)
+  for (const [what, value] of [["line-height", 200], ["para-space", 160], ["layout", "paragraphs"], ["line-height", 110], ["para-space", 200], ["layout", "lines"], ["line-height", 165]]) {
+    const gapBefore = await belowGap();
+    await spaceTo(page, what, value);
+    const gapAfter = await belowGap();
+    assert.equal(gapAfter[0], gapBefore[0], `between paragraphs: the same line is next below the reading line (${what} ${value})`);
+    assert.ok(Math.abs(gapAfter[1] - gapBefore[1]) < 4, `between paragraphs: it is no further away (${what} ${value}: ${gapBefore[1]} → ${gapAfter[1]})`);
+  }
+  // The reading line on a section's title (a heading does not grow): the title stays under it.
+  await page.evaluate(() => {
+    const h = document.querySelectorAll(".script .title")[1];
+    window.scrollBy(0, h.getBoundingClientRect().top + h.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
+  });
+  const titleUnder = () => page.evaluate(() => {
+    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+    return [...document.querySelectorAll(".script .title")].map((h) => h.getBoundingClientRect()).some((r) => r.top <= y && r.bottom > y);
+  });
+  assert.equal(await titleUnder(), true, "the reading line starts on a section title");
+  for (const [what, value] of CHANGES) {
+    await spaceTo(page, what, value);
+    assert.equal(await titleUnder(), true, `title: still under the reading line (${what} ${value})`);
+  }
+  // Scrolled below the last line (into the bottom padding): the last line keeps its distance from the reading line.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const lastDist = () => page.evaluate(() => {
+    const lines = [...document.querySelectorAll(".script [data-k], .script p:not(.para)")];
+    return Math.round(lines.at(-1).getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top);
+  });
+  for (const [what, value] of CHANGES) {
+    const lastBefore = await lastDist();
+    await spaceTo(page, what, value);
+    // (When the script gets shorter, the page may end before that distance: then it is scrolled to its end.)
+    const atEnd = await page.evaluate(() => scrollY >= document.documentElement.scrollHeight - innerHeight - 1);
+    const dist = await lastDist();
+    assert.ok(Math.abs(dist - lastBefore) <= 4 || (atEnd && dist < 0 && dist > lastBefore), `below the last line: it keeps its distance from the reading line (${what} ${value}: ${lastBefore} → ${dist})`);
+  }
+  // Arrow keys in the layout choices (a radio group) change it like a click, and it is remembered.
+  await page.locator('input[name="layout"]:checked').focus();
+  const layoutNow = () => page.evaluate(() => [document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout, localStorage.getItem("prompter-layout")]);
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual(await layoutNow(), ["paragraphs", "paragraphs", "paragraphs"], "→ goes to Paragraphs");
+  await page.keyboard.press("ArrowLeft");
+  assert.deepEqual(await layoutNow(), ["lines", "lines", "lines"], "← goes back to Lines");
+  // Unknown remembered values fall back to the defaults.
+  await page.evaluate(() => { localStorage.setItem("prompter-layout", "columns"); localStorage.setItem("prompter-line-height", "tall"); });
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual(await page.evaluate(() => [document.querySelector('input[name="layout"]:checked').value, document.documentElement.dataset.layout, document.querySelector(".line-height").value]), ["lines", "lines", "165"]);
+  await (await dock(page, "#look-btn")).click();
+  await page.locator("#look-pop:popover-open").waitFor();
+  // Type an exact value: off the slider's step, past its end, half typed, empty, too small.
+  const typed = () => page.evaluate(() => [getComputedStyle(document.documentElement).getPropertyValue("--size").trim(), document.querySelector(".size").value, document.querySelector(".size-val").value]);
+  await page.locator(".size-field .range-value span").click();
+  assert.equal(await page.evaluate(() => document.activeElement.className), "size-val", "clicking next to the value focuses it");
+  await page.keyboard.type("47");
+  assert.deepEqual(await typed(), ["47px", "48", "47"], "the value was selected, so typing replaces it; it applies at once and keeps the exact number; the slider sits nearest");
+  await page.keyboard.press("Enter");
+  assert.deepEqual(await typed(), ["47px", "48", "47"]);
+  await page.locator(".size-val").fill("60");
+  assert.equal(await page.locator(".size").getAttribute("aria-valuetext"), "60 px", "screen readers hear the value with its unit");
+  await page.locator(".size").focus();
+  await page.keyboard.press("ArrowRight");
+  assert.deepEqual([...(await typed()), await page.locator(".size").getAttribute("aria-valuetext")], ["62px", "62", "62", "62 px"], "also after a key move");
+  await page.locator(".size-val").fill("999");
+  await page.locator(".size-val").press("Tab");
+  assert.deepEqual([...(await typed()), await page.evaluate(() => localStorage.getItem("prompter-size"))], ["300px", "110", "300", "300"], "Tab with a value above the maximum: the largest allowed, like Enter");
+  await page.locator(".size-val").fill("150");
+  assert.deepEqual(await typed(), ["150px", "110", "150"], "past the slider's end: the slider stops there");
+  assert.equal(await page.locator(".size").getAttribute("aria-valuetext"), "150 px", "and names the exact value for screen readers");
+  await page.locator(".size-val").fill("");
+  await page.locator(".size-val").press("Tab");
+  assert.deepEqual(await typed(), ["150px", "110", "150"], "an empty box goes back to the last value");
+  await page.locator(".size-val").fill("5");
+  assert.equal((await typed())[0], "150px", "half typed (below the box's minimum): nothing changes yet");
+  await page.locator(".size-val").press("Escape");
+  assert.deepEqual([...(await typed()), await page.evaluate(() => localStorage.getItem("prompter-size"))], ["150px", "110", "150", "150"], "Escape while half typed: back to the last value, not the smallest");
+  await (await dock(page, "#look-btn")).click();
+  await page.locator(".size-val").fill("5");
+  await page.locator(".size-val").press("Enter");
+  assert.deepEqual(await typed(), ["10px", "20", "10"], "too small: the smallest allowed on Enter");
+  // Values past the slider's ends survive a reload.
+  await page.evaluate(() => { localStorage.setItem("prompter-size", "150"); localStorage.setItem("prompter-speed", "5"); });
+  await page.reload();
+  await page.locator(".section").first().waitFor();
+  assert.deepEqual([...(await typed()), await page.evaluate(() => [document.querySelector(".speed").value, document.querySelector(".speed-val").value].join())], ["150px", "110", "150", "10,5"], "remembered past the slider's ends");
+  await (await dock(page, "#look-btn")).click();
+  await page.locator(".speed-val").fill("75");
+  await page.locator(".speed-val").press("Enter");
+  assert.deepEqual(await page.evaluate(() => [document.querySelector(".speed").value, document.querySelector(".speed-val").value, localStorage.getItem("prompter-speed")]), ["80", "75", "75"], "speed takes any whole number too");
+  await page.locator(".size-val").fill("70");
+  await page.locator(".size-val").press("Enter");
+  await page.locator(".speed-val").fill("120");
+  await page.locator(".speed-val").press("Enter");
+  assert.equal(await page.locator("#look-pop:popover-open").count(), 1, "Enter in a value box keeps Look open");
+  await page.keyboard.press("Escape");
+  ok("Look popover above its button: Text size, Scroll speed, Line height, Paragraph spacing, a Width slider from 20 to 100% (100: 16px from each edge) with Narrow/Medium/Full buttons that light up on their value, and a Lines/Paragraphs layout choice only; remembered after a reload; a change of line height, paragraph spacing or layout keeps the line at the reading line (mid-script, a wrapped paragraph, the top, the links row, after Next, between paragraphs, a title, below the last line); damaged values fall back; keys move the sliders; exact values typed into their boxes (also past the slider's ends); focus returns");
+
   // Without CSS anchor positioning the page places the popovers itself.
   const noAnchor = await browser.newContext(DESKTOP);
   await noAnchor.addInitScript(() => {
@@ -2494,6 +2170,327 @@ export async function run({ browser, base, mode, dist, out, part }) {
   }
   await slim.close();
   ok("a short window (1280×360): Look stays inside the window and scrolls inside; a phone held sideways (740×340): OBS and Files open below their button inside the window; a phone-wide window (390px): the bar's first and last tips stay inside it");
+
+  // A link made for the default preset keeps it, even after Lex was chosen.
+  await page.goto(await makeLink(EXAMPLE_SCRIPT.replace("Thanks for watching.", "Thanks a lot for watching."), "default", base));
+  await page.locator(".section").first().waitFor();
+  assert.doesNotMatch(await page.evaluate(() => location.hash), /&p=/);
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "default");
+  ok("default links keep the default preset");
+
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`${base}/`);
+  await showsStart(page);
+  await page.goto(`${base}/${new URL(link).hash}`);
+  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
+  await page.goBack();
+  await showsStart(page);
+  assert.equal(await page.locator(".section").count(), 0);
+  assert.equal(await page.evaluate(() => location.hash), "");
+  assert.equal(await card.locator(".continue").textContent(), "Continue: 1 · ONE QUESTION", "the link's script is offered by its first section after PREP and INTRO");
+  ok("Back from a link to the plain address returns to the start screen");
+
+  // A link made with the script's save date (&d=) shows it on Continue; one without shows none.
+  await page.goto(`${base}/`);
+  await showsStart(page);
+  // A file the browser only dates "just now" (it does not know) shows no date: the day is never guessed.
+  const [freshChooser] = await Promise.all([page.waitForEvent("filechooser"), card.locator('[data-action="open-file"]').click()]);
+  await freshChooser.setFiles({ name: "fresh.md", mimeType: "text/markdown", buffer: Buffer.from("### **FRESH TALK · 00:00**\n\nQL: Is this new?\n\nYes, new.") });
+  await page.locator(".section").first().waitFor();
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  assert.doesNotMatch(await page.evaluate(() => location.hash), /&d=/);
+  await page.goBack();
+  await showsStart(page);
+  assert.equal(await card.locator(".continue").textContent(), "Continue: FRESH TALK", "a file dated just now shows no save date");
+  await page.goto(await makeLink(EXAMPLE_SCRIPT, "lex", base, "2026-11-03"));
+  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
+  assert.match(await page.evaluate(() => location.hash), /&p=lex&d=2026-11-03$/, "the address keeps the link as made");
+  await page.goBack();
+  await showsStart(page);
+  assert.equal(await card.locator(".continue-title").textContent(), "Continue: 1 · ONE QUESTION");
+  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026");
+  assert.equal(await card.locator(".continue-saved").getAttribute("datetime"), "2026-11-03");
+  const [titleBox, savedBox, buttonBox] = await Promise.all([".continue-title", ".continue-saved", ".continue"].map((sel) => card.locator(sel).boundingBox()));
+  assert.ok(savedBox.y >= titleBox.y + titleBox.height - 1 && savedBox.x === titleBox.x && savedBox.y + savedBox.height <= buttonBox.y + buttonBox.height, "the date sits under the title, inside the button");
+  assert.equal(await card.locator(".continue-saved").evaluate((el) => getComputedStyle(el).fontSize), "13px");
+  await shot(page, "start-continue-saved-desktop");
+  await page.reload();
+  await showsStart(page);
+  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026", "the date is remembered with the script");
+  await card.locator(".continue").click();
+  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
+  assert.match(await page.evaluate(() => location.hash), /&p=lex&d=2026-11-03$/, "Continue opens the script with its date in the address");
+  await page.goto(`${base}/`);
+  await showsStart(page);
+  await page.goto(await makeLink(EXAMPLE_SCRIPT, "lex", base));
+  await page.waitForFunction(() => document.querySelectorAll(".section").length === 5);
+  await page.goBack();
+  await showsStart(page);
+  assert.equal(await card.locator(".continue-saved").isVisible(), false, "a link without a date shows no date");
+  assert.equal(await card.locator(".continue").textContent(), "Continue: 1 · ONE QUESTION");
+  ok("a link's save date (&d=) shows on Continue as “Saved 3 Nov 2026”, stays with the remembered script and its address, and a script without a date shows none");
+
+  await page.goto(`${base}/#s=@@@`);
+  await page.locator(".note-row.alert:not([hidden])").waitFor();
+  assert.match(await page.locator(".alert-text").textContent(), /could not be opened: Link data is damaged/);
+  await showsStart(page);
+  assert.equal(await page.locator(".section").count(), 0);
+  ok("a damaged link shows a plain error over the start screen");
+
+  // A link that opens nothing leaves the saved style preset alone: damaged, or without sections.
+  await page.evaluate(() => localStorage.setItem("prompter-preset", "lex"));
+  await page.goto(`${base}/#s=@@@`);
+  await page.locator(".note-row.alert:not([hidden])").waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "lex", "a damaged link (made for the default preset) does not change the saved preset");
+  await page.goto(await makeLink("No sections in here.", "default", base));
+  await page.waitForFunction(() => /no sections/.test(document.querySelector(".alert-text").textContent));
+  assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "lex", "a link without sections does not change the saved preset");
+  ok("a damaged link, or one without sections, keeps the saved style preset");
+
+  // Opened from the paste window on the start screen.
+  const pasteOpen = async (text) => {
+    await page.goto(`${base}/`);
+    await showsStart(page);
+    await card.locator('[data-action="paste"]').click();
+    await page.locator("#paste-text").fill(text);
+    await page.locator('[data-action="open-paste"]').click();
+    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  };
+  // When the script cannot be packed into a link, the address shows no script at all, never the one before:
+  // opened over another script, and opened from the start screen (Back still returns to the start).
+  await pasteOpen("### **FIRST · 00:00**\n\nThe first script.");
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  await page.evaluate(() => {
+    window.CompressionStream = class { constructor() { throw new Error("no compression here"); } };
+    document.querySelector('[data-action="paste"]').click();
+  });
+  await page.locator("#paste-text").fill("### **SECOND · 00:00**\n\nThe second script.");
+  await page.locator('[data-action="open-paste"]').click();
+  await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  assert.equal(await page.locator(".section .title span").first().textContent(), "SECOND");
+  assert.equal(await page.evaluate(() => location.hash), "", "the first script's link does not stay in the address");
+  const backToStart = async () => {
+    await (await dock(page, ".open-btn")).click();
+    await page.locator('#open-menu [data-action="start"]').click();
+    await showsStart(page);
+  };
+  const pasteFromStart = async (title) => {
+    await card.locator('[data-action="paste"]').click();
+    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
+    await page.locator('[data-action="open-paste"]').click();
+    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+    assert.equal(await page.locator(".section .title span").first().textContent(), title);
+  };
+  await backToStart();
+  const entries = await page.evaluate(() => history.length);
+  await pasteFromStart("FROM START");
+  assert.equal(await page.evaluate(() => location.hash), "", "opened from the start screen: no link either");
+  assert.equal(await page.evaluate(() => history.length), entries + 1, "a new history entry, so Back returns to the start");
+  await page.goBack();
+  await showsStart(page);
+  ok("a script that cannot be packed into a link leaves no older script's link in the address (over a script, or from the start screen, where Back returns to the start)");
+
+  // Packing a script into its link takes a moment. A script, or the start screen, that comes first in the
+  // meantime keeps the address: the older script's link never lands late over it.
+  const slowPack = () => page.evaluate(() => {
+    const Real = window.CompressionStream;
+    const gate = new Promise((done) => { window.__releasePack = done; });
+    window.CompressionStream = class {
+      constructor(format) {
+        window.CompressionStream = Real; // only this one is slow
+        const real = new Real(format);
+        this.writable = real.writable;
+        this.readable = real.readable.pipeThrough(new TransformStream({ start: () => gate }));
+      }
+    };
+  });
+  const releasePack = () => page.evaluate(async () => {
+    window.__releasePack();
+    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
+  });
+  const pasteOver = async (title) => {
+    await page.evaluate(() => document.querySelector('[data-action="paste"]').click());
+    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
+    await page.locator('[data-action="open-paste"]').click();
+    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+    assert.equal(await page.locator(".section .title span").first().textContent(), title);
+  };
+  await page.goto(`${base}/`); // a fresh page: the one above cannot pack at all
+  await showsStart(page);
+  // Opened from a file: nothing waits for the link, so the page can move on before it is packed.
+  const fileOpen = async (title) => {
+    await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`) });
+    await page.waitForFunction((t) => document.querySelector(".section .title span")?.textContent === t, title);
+  };
+  await pasteFromStart("SLOW ONE");
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  const first = await page.evaluate(() => location.hash);
+  await slowPack();
+  await fileOpen("SLOW TWO"); // its link waits
+  await pasteOver("QUICK THREE");
+  await page.waitForFunction((before) => location.hash.startsWith("#s=") && location.hash !== before, first);
+  const third = await page.evaluate(() => location.hash);
+  await releasePack();
+  assert.equal(await page.evaluate(() => location.hash), third, "the newer script's link stays in the address");
+  await slowPack();
+  await fileOpen("SLOW FOUR"); // its link waits
+  await backToStart();
+  const startEntries = await page.evaluate(() => history.length);
+  await releasePack();
+  await showsStart(page);
+  assert.equal(await page.evaluate(() => location.hash), "", "the start screen keeps its clean address");
+  assert.equal(await page.evaluate(() => history.length), startEntries, "and gets no extra history entry");
+  // From the start screen, a script opened while the first one's link is packed still leaves the start
+  // screen one Back away.
+  await slowPack();
+  await fileOpen("SLOW FIVE"); // its link (and its new history entry) waits
+  await pasteOver("QUICK SIX");
+  await releasePack();
+  assert.equal(await page.locator(".section .title span").first().textContent(), "QUICK SIX");
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  await page.goBack();
+  await showsStart(page);
+  assert.equal(await page.evaluate(() => location.hash), "", "Back from it returns to the start screen");
+  ok("a script's link that is still being packed never lands late: a newer script, or the start screen, keeps the address (no older script comes back on reload)");
+
+  // Unpacking a link's script takes a moment too. Two links opened fast in a row (Back, then Forward): only
+  // the newest may open, even when the older one finishes unpacking last; the same for the start screen.
+  const slowUnpack = () => page.evaluate(() => {
+    const Real = window.DecompressionStream;
+    window.__unpacking = false;
+    const gate = new Promise((done) => { window.__releaseUnpack = done; });
+    window.DecompressionStream = class {
+      constructor(format) {
+        window.DecompressionStream = Real; // only this one is slow
+        window.__unpacking = true;
+        const real = new Real(format);
+        this.writable = real.writable;
+        this.readable = real.readable.pipeThrough(new TransformStream({ start: () => gate }));
+      }
+    };
+  });
+  const releaseUnpack = () => page.evaluate(async () => {
+    window.__releaseUnpack();
+    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
+  });
+  const shownTitle = () => page.locator(".section .title span").first().textContent();
+  const linkHash = async (title) => new URL(await makeLink(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`, "default", base)).hash;
+  const [linkOne, linkTwo, linkThree] = await Promise.all(["LINK ONE", "LINK TWO", "LINK THREE"].map(linkHash));
+  await page.goto(`${base}/${linkOne}`);
+  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK ONE");
+  await page.evaluate(([two, three]) => { history.pushState(null, "", two); history.pushState(null, "", three); }, [linkTwo, linkThree]);
+  await slowUnpack();
+  await page.evaluate(() => history.back()); // LINK TWO: its unpacking waits
+  await page.waitForFunction(() => window.__unpacking);
+  await page.evaluate(() => history.forward()); // LINK THREE, unpacked at once
+  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK THREE");
+  await releaseUnpack();
+  assert.equal(await shownTitle(), "LINK THREE", "the older link never opens over the newer one");
+  assert.equal(await page.evaluate(() => location.hash), linkThree);
+  // A damaged link that fails to unpack after a newer link opened says nothing and changes nothing.
+  await page.evaluate((one) => { history.pushState(null, "", "#s=AAAA"); history.pushState(null, "", one); }, linkOne);
+  await slowUnpack();
+  await page.evaluate(() => history.back()); // the damaged link: its unpacking waits
+  await page.waitForFunction(() => window.__unpacking);
+  await page.evaluate(() => history.forward()); // LINK ONE, unpacked at once
+  await page.waitForFunction(() => document.querySelector(".section .title span")?.textContent === "LINK ONE");
+  await releaseUnpack();
+  assert.equal(await shownTitle(), "LINK ONE", "the damaged link never brings the start screen back");
+  assert.equal(await page.locator(".note-row.alert").isVisible(), false, "and shows no alert over the newer script");
+  await slowUnpack();
+  await page.evaluate(() => history.back()); // LINK TWO again: its unpacking waits
+  await page.waitForFunction(() => window.__unpacking);
+  await page.evaluate(() => { history.replaceState(null, "", location.pathname); window.dispatchEvent(new PopStateEvent("popstate")); });
+  await showsStart(page);
+  await releaseUnpack();
+  assert.equal(await page.locator(".empty").isVisible(), true, "the older link never opens over the start screen");
+  assert.equal(await page.evaluate(() => location.hash), "", "the start screen keeps its clean address");
+  // A file still being read: a script pasted meanwhile stays, and the file never opens over it.
+  await page.evaluate(() => {
+    const real = Blob.prototype.text;
+    const gate = new Promise((done) => { window.__releaseRead = done; });
+    Blob.prototype.text = async function () { Blob.prototype.text = real; await gate; return real.call(this); };
+  });
+  await page.locator(".file-input").setInputFiles({ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from("### **SLOW FILE · 00:00**\n\nThe slow file.") });
+  await pasteFromStart("PASTED MEANWHILE");
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  const pastedLink = await page.evaluate(() => location.hash);
+  await page.evaluate(async () => {
+    window.__releaseRead();
+    for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
+  });
+  assert.equal(await shownTitle(), "PASTED MEANWHILE", "the file read before it never opens over it");
+  assert.equal(await page.evaluate(() => location.hash), pastedLink, "and the address keeps its link");
+  ok("two links opened fast in a row: only the newest opens, even when the older one finishes unpacking last (the start screen stays when it came after, a damaged older link says nothing, and a file still being read never opens over a newer script)");
+
+  // Browser storage that cannot keep the last script: a short note naming it, just under Continue.
+  const failSave = (failing) => page.evaluate((k) => {
+    window.__setItem ||= Storage.prototype.setItem;
+    const set = window.__setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === k) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+      return set.call(this, key, value);
+    };
+  }, failing);
+  const saveWorks = () => page.evaluate(() => { if (window.__setItem) Storage.prototype.setItem = window.__setItem; });
+  const note = card.locator(".save-note");
+  await page.reload();
+  await page.goto(await makeLink("### **DATED · 00:00**\n\nA dated script.", "default", base, "2026-11-03"));
+  await page.locator(".section").first().waitFor();
+  await page.goto(`${base}/`);
+  await showsStart(page);
+  assert.equal(await note.isVisible(), false, "no note while saving works");
+  assert.deepEqual([await card.locator(".continue-title").textContent(), await card.locator(".continue-saved").textContent()], ["Continue: DATED", "Saved 3 Nov 2026"]);
+  await failSave("prompter-last-script");
+  await pasteFromStart("THIRD");
+  assert.equal(await page.locator(".save-note").isVisible(), false, "nothing shows over the script");
+  await backToStart();
+  assert.equal(await note.textContent(), "Couldn’t save “THIRD” on this device", "the note names the script that was not kept");
+  assert.equal(await note.isVisible(), true);
+  assert.deepEqual([await card.locator(".continue-title").textContent(), await card.locator(".continue-saved").textContent()], ["Continue: DATED", "Saved 3 Nov 2026"], "Continue keeps the script it had, with its own date");
+  assert.equal(await card.locator(".continue").getAttribute("aria-describedby"), "save-note", "Continue is described by the note while it shows");
+  const [noteBox, continueBox] = await Promise.all([note.boundingBox(), card.locator(".continue").boundingBox()]);
+  assert.ok(noteBox.y >= continueBox.y + continueBox.height && noteBox.y - (continueBox.y + continueBox.height) < 24, `the note sits just under Continue: ${JSON.stringify([continueBox, noteBox])}`);
+  await closeUp(page, ".empty .card", "save-note-close-up-desktop");
+  // A newer copy with the name Continue shows is "your latest".
+  await pasteFromStart("DATED");
+  await backToStart();
+  assert.equal(await note.textContent(), "Couldn’t save your latest “DATED” on this device");
+  assert.equal(await card.locator(".continue-saved").textContent(), "Saved 3 Nov 2026");
+  // The script kept but not its date: Continue shows no date rather than the one before.
+  await failSave("prompter-last-saved");
+  await pasteFromStart("FOURTH");
+  await backToStart();
+  assert.equal(await note.isVisible(), false, "the note goes once a script is kept again");
+  assert.equal(await card.locator(".continue-title").textContent(), "Continue: FOURTH");
+  assert.equal(await card.locator(".continue-saved").isVisible(), false, "no older script's date on Continue");
+  // Nothing kept at all (storage blocked from the start): the note stands alone at the top of the list.
+  await saveWorks();
+  await page.evaluate(() => localStorage.clear());
+  await failSave("prompter-last-script");
+  const LONG = "ALEKSANDRA WIŚNIEWSKA-KOWALCZYK’S QUARTERLY REVIEW 四半期レビュー 🎬";
+  await pasteFromStart(LONG);
+  await backToStart();
+  assert.equal(await card.locator(".continue").isVisible(), false);
+  assert.equal(await note.textContent(), `Couldn’t save “${LONG}” on this device`);
+  assert.equal(await card.locator(".choices > :not([hidden])").first().evaluate((el) => el.classList.contains("save-note")), true, "first in the list");
+  await page.setViewportSize({ width: 320, height: 700 });
+  assert.deepEqual(await page.evaluate(() => {
+    const n = document.querySelector(".save-note").getBoundingClientRect();
+    const c = document.querySelector(".empty .card").getBoundingClientRect();
+    return [document.documentElement.scrollWidth <= innerWidth, n.left >= c.left && n.right <= c.right];
+  }), [true, true], "a long name wraps inside the card at 320px, no sideways scroll");
+  await page.setViewportSize(MOBILE.viewport);
+  await closeUp(page, ".empty .card", "save-note-close-up-mobile");
+  await page.setViewportSize(DESKTOP.viewport);
+  await saveWorks();
+  await pasteFromStart("SIXTH");
+  await backToStart();
+  assert.equal(await note.isVisible(), false);
+  assert.equal(await card.locator(".continue").getAttribute("aria-describedby"), null);
+  assert.equal(await card.locator(".continue-title").textContent(), "Continue: SIXTH");
+  ok("when the browser cannot keep the last script, the start screen names it (“Couldn’t save “THIRD” on this device”) just under Continue, or alone when there is no Continue, only then; Continue keeps the script and date it had, and never shows another script's date");
+  await desktop.close();
   }
   if (on("voice")) {
 
