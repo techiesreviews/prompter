@@ -972,5 +972,39 @@ export async function run({ browser, base, out }) {
     } finally { await context.close(); }
   }
 
+  // The screen stays on while a script is read (src/stay-awake.mjs): one lock, given back with the script closed.
+  {
+    const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    await context.addInitScript(() => {
+      window.__locks = [];
+      Object.defineProperty(navigator, "wakeLock", { value: { request: async (type) => {
+        const lock = new EventTarget();
+        lock.type = type;
+        lock.on = true;
+        lock.release = async () => { lock.on = false; lock.dispatchEvent(new Event("release")); };
+        window.__locks.push(lock);
+        return lock;
+      } } });
+    });
+    const page = await context.newPage();
+    const locks = () => page.evaluate(() => window.__locks.map((l) => `${l.type} ${l.on ? "on" : "off"}`));
+    try {
+      await page.goto(base);
+      await page.locator('.empty [data-action="paste"]').click();
+      assert.deepEqual(await locks(), [], "the start screen leaves the screen alone");
+      await page.locator("#paste-text").fill(SCRIPT);
+      await page.locator('[data-action="open-paste"]').click();
+      await page.locator(".section").nth(3).waitFor();
+      await page.waitForFunction(() => window.__locks.length > 0);
+      await page.mouse.move(683, 500);
+      await page.mouse.wheel(0, 400);
+      await settle(page);
+      assert.deepEqual(await locks(), ["screen on"], "one lock, however much the reader scrolls");
+      await page.evaluate(() => { document.documentElement.dataset.view = "empty"; });
+      await page.waitForFunction(() => !window.__locks[0].on);
+      ok("the screen stays on while a script is open, and may switch off again once it is closed");
+    } finally { await context.close(); }
+  }
+
   return { checks, screenshots };
 }

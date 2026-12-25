@@ -57,6 +57,14 @@ Each entry:
 
 ## Reading
 
+### F-read-03 The screen stays on while you read
+- Try: On a phone or tablet whose screen switches off after a short time, open a script and leave it alone for longer than that time. Then go back to the start screen and wait again.
+- Good: The screen stays on while the script is open, also when you read without touching it. After 20 minutes without a touch, a scroll, Follow my voice, auto-scroll or a recording it may switch off. On the start screen the device's own setting counts. A device that saves battery may refuse; the script then works as before, with no message.
+- Files: `src/stay-awake.mjs`, `src/app.js`
+- Phone: yes
+- Spec: `test/browser/hand-scroll.mjs`
+- Steps: none yet (no kit shots command)
+
 ### F-read-02 Say “again” to retake a sentence
 - Try: Open the demo, go to INTRO and turn on Follow my voice. Read “I keep missing this line.” Pause for a second and say “again” on its own. Read on through “Every time I start again, those words trip me up.” Open the folder menu and choose Download retakes.
 - Good: The first sentence comes back ready to read. The second sentence reads straight through. One mark downloads with the first line and the time. No pop-up covers the script.

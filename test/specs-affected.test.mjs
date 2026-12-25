@@ -37,6 +37,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite checks that Follow my voice stops there`);
   for (const file of ["src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite opens the Producer's cue over a reminder`);
   assert.deepEqual(reached("src/own-words.mjs"), ["hand-scroll", "own-words", "page", "record-light", "studio"], "every speech result goes through it");
+  assert.deepEqual(reached("src/stay-awake.mjs"), ["hand-scroll", "page"], "the hand scroll suite checks that the screen stays on while a script is read");
   assert.deepEqual(reached("test/browser/own-words.mjs"), ["own-words"]);
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);
   assert.deepEqual(reached("test/browser/helper.mjs"), ["helper"]);
