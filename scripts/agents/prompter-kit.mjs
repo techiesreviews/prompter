@@ -19,7 +19,7 @@ const oneLine = (text) => String(text).replace(/\s+/g, " ").trim();
 const kitResult = (status, text) => console.log(`RESULT: ${status} ${oneLine(text)}`);
 const usage = {
   doctor: "Usage: node scripts/agents/prompter-kit.mjs doctor (run by kit doctor)\nChecks Node >=24, the required files, a scratch build, Playwright + Chromium launch, cached Wrangler (reported, not required) and conflict markers.",
-  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own private network (unshare -rn; KIT_SPECS_ISOLATE=0 or no unshare: one worker, one job at a time), with up to KIT_SPECS_SLOTS (default 3; 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, and a job not named there counts as using both. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
+  specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field; and suite:part only that part: kit specs page:mobile).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as scripts/agents/specs-affected.mjs says: range-field for src/ui/, the page suite for anything under src/ (src/ui/ too), fonts/, the build and wrangler.jsonc; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own private network (unshare -rn; KIT_SPECS_ISOLATE=0 or no unshare: one worker, one job at a time), with up to KIT_SPECS_SLOTS (default 3; 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, a job not named there counts as using both, and one marked "alone" has its browser to itself. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
   size: "Usage: kit size\nReports raw and gzip bytes of the built page and the Worker sources. Report only; no budget.",
 };
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
@@ -33,14 +33,17 @@ const SPECS_COST = {
 
 // The fixed ports a job may use: OBS (4455) and CamFrame (47833), as a stand-in listening there or as the
 // page's link turned on and looking (which finds the other job's stand-in). A job not named here may use both.
-// Jobs that share a port never run at once in the same worker.
+// Jobs that share a port never run at once in the same worker. "alone": the job has its browser to itself,
+// for checks that time a scroll closely (beside others they fail now and then on a busy machine) and for
+// jobs that open real windows, which take the focus from the other jobs' pages (a page without focus stops
+// auto-scroll).
 const BOTH = ["obs", "camframe"];
 const SPECS_PORTS = {
-  "page:desktop": BOTH, "page:agent": [], "page:camframe-off": BOTH, "page:small-windows": [], "page:voice": [], "page:links": [],
-  "page:cuts": [], "page:windows": [], "page:reading-line": [], "page:mobile": ["camframe"], "page:camframe": BOTH,
+  "page:desktop": BOTH, "page:agent": [], "page:camframe-off": [...BOTH, "alone"], "page:small-windows": [], "page:voice": [], "page:links": [],
+  "page:cuts": ["alone"], "page:windows": ["alone"], "page:reading-line": [], "page:mobile": ["camframe"], "page:camframe": [...BOTH, "alone"],
   "page:text-only": ["camframe"], "page:offline": BOTH, "record-light:main": BOTH, "record-light:more": BOTH, "best-mark": ["obs"],
-  helper: ["obs"], "own-words:first": BOTH, "own-words:later": BOTH, studio: ["obs"], "take-script": ["obs"], "hand-scroll:early": [], "hand-scroll:letting-go": [],
-  "hand-scroll:late": [], paragraphs: [], "preview-label": [], "range-field": [], "reading-wrap": [],
+  helper: ["obs", "alone"], "own-words:first": BOTH, "own-words:later": BOTH, studio: ["obs"], "take-script": ["obs"], "hand-scroll:early": ["alone"], "hand-scroll:letting-go": ["alone"],
+  "hand-scroll:late": ["alone"], paragraphs: ["alone"], "preview-label": [], "range-field": [], "reading-wrap": [],
 };
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -85,7 +88,7 @@ try {
     const at = args.indexOf("--base");
     const base = at < 0 ? landBase : args[at + 1];
     if (at >= 0 && (!base || base.startsWith("-") || !args.includes("--affected"))) throw Error(`--base needs a branch or commit after it, and --affected beside it (${usage.specs.split("\n")[0]})`);
-    const pick = args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "--base");
+    const [pick, pickPart] = (args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "--base") || "").split(":");
     let names = readdirSync(join(root, "test/browser")).filter((f) => f.endsWith(".mjs")).map((f) => f.slice(0, -4)).filter((n) => !pick || n.includes(pick));
     if (args.includes("--affected")) {
       const { changedSince, suitesFor } = await import(pathToFileURL(join(root, "scripts/agents/specs-affected.mjs")));
@@ -103,7 +106,8 @@ try {
     // Inside one worker a few jobs run at once, each in its own browser contexts, but never two that may
     // touch the same fixed port (SPECS_PORTS); through wrangler one at a time, as /mcp limits per address.
     const key = (job) => (job.part ? `${job.name}:${job.part}` : job.name);
-    const jobs = suites.flatMap(([name, suite]) => (suite.parts || [null]).map((part) => ({ name, part, needsServer: suite.needsServer !== false })));
+    const jobs = suites.flatMap(([name, suite]) => (suite.parts || [null]).filter((part) => !pickPart || part === pickPart).map((part) => ({ name, part, needsServer: suite.needsServer !== false })));
+    if (!jobs.length) throw Error(`no part ${pickPart} in ${names.join(", ")}`);
     const queue = [...jobs].sort((a, b) => (SPECS_COST[key(b)] ?? 30) - (SPECS_COST[key(a)] ?? 30));
     const pool = Math.max(1, Math.min(queue.length, Number(process.env.KIT_SPECS_POOL) || 4));
     const isolated = pool > 1 && canIsolate();
@@ -123,7 +127,8 @@ try {
           const pump = () => {
             while (!failure && running.size < slots) {
               const busy = new Set([...running].flatMap(portsOf));
-              const at = queue.findIndex((job) => !portsOf(job).some((p) => busy.has(p)));
+              if (busy.has("alone")) break;
+              const at = queue.findIndex((job) => !portsOf(job).some((p) => busy.has(p)) && !(running.size && portsOf(job).includes("alone")));
               if (at < 0) break;
               const [job] = queue.splice(at, 1);
               running.add(job);

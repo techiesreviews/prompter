@@ -41,7 +41,8 @@ file wins.
     `record-light.mjs`, `hand-scroll.mjs` and `own-words.mjs` export `parts`). Two jobs that may use
     the same fixed port (OBS 4455, CamFrame 47833) never run at once in one browser: a new suite or
     part goes in `SPECS_PORTS` and `SPECS_COST` in `scripts/agents/prompter-kit.mjs` (one not named
-    there counts as using both ports). `kit specs --help` names the settings.
+    there counts as using both ports; jobs that time scrolls closely or open real windows, such as
+    `hand-scroll.mjs`, `paragraphs.mjs` and `helper.mjs`, have their browser to themselves). `kit specs --help` names the settings.
     Screenshots and close-ups (`*-close-up-*`, `range-field-*`) land in the evidence folder; open the
     close-ups first, they are a fraction of a full page.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.

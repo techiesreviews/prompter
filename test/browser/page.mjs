@@ -4344,11 +4344,16 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await P.evaluate(([y]) => { const el = document.querySelectorAll(".section")[3]; window.scrollTo(0, el.offsetTop - y + 1); }, [Y]);
     await settle(P);
     assert.equal(await activeIs(P), "3", `${frac}: section 3 becomes active as its title crosses the line`);
+    // Auto-scroll from section 2 at the line: once the fonts are in, section 3 can sit at the line only
+    // with the page already at its end, where auto-scroll has nowhere to go.
+    await P.evaluate(([y]) => { const el = document.querySelectorAll(".section")[2]; window.scrollTo(0, el.offsetTop - y + 1); }, [Y]);
+    await settle(P);
     const y0 = await P.evaluate(() => window.scrollY);
     await P.keyboard.press(" ");
-    await P.waitForTimeout(600);
+    await P.waitForFunction((y) => scrollY > y + 5, y0, { timeout: 10000 }).catch(() => {}); // the check below says what failed
     await P.keyboard.press(" ");
-    assert.ok((await P.evaluate(() => window.scrollY)) > y0 + 5, `${frac}: auto-scroll runs`);
+    const after = await P.evaluate(() => [window.scrollY, document.documentElement.scrollHeight - innerHeight, document.querySelector(".dock .auto").getAttribute("aria-pressed")]);
+    assert.ok(after[0] > y0 + 5, `${frac}: auto-scroll runs (from ${y0}; now, the page's end, playing: ${JSON.stringify(after)})`);
     await P.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await settle(P);
     const last = await P.evaluate(() => [...document.querySelectorAll("[data-k]")].at(-1).getBoundingClientRect().top);
