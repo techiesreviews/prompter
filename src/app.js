@@ -231,7 +231,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
   if (!parsed.length) return false;
   if (!byHand && !quiet) {
     request ??= scripts.ask();
-    if (scripts.held() && request()) setStatus(obs.asking ? "The new script opens once OBS has said that it does not record." : "The new script opens when the take has ended.");
+    if (scripts.held() && request.out()) setStatus(obs.asking && !takeRuns(obs) ? "The new script opens once OBS has said that it does not record." : "The new script opens when the take has ended.");
     if ((scripts.held() || !request()) && !(await scripts.turn(request))) return true;
   }
   if (itsPreset !== undefined) preset = prefs.save("preset", itsPreset);

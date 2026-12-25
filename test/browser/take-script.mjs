@@ -110,6 +110,28 @@ export async function run({ browser, base }) {
     await end();
   }
 
+  { // The same, with the newer one read while the take still runs.
+    const { page, end } = await start();
+    const says = page.getByText("The new script opens when the take has ended.");
+    await record(page);
+    await page.evaluate(() => {
+      const slow = File.prototype.text;
+      const go = new Promise((done) => { window.__readOlder = done; });
+      File.prototype.text = async function () { if (this.name === "second.md") await go; return slow.call(this); };
+    });
+    await page.locator(".file-input").setInputFiles(file("second"));
+    await page.locator(".file-input").setInputFiles({ ...file("slow-empty"), buffer: Buffer.from("Plain words with no section.") });
+    await page.evaluate(() => window.__readOlder());
+    await says.waitFor({ state: "attached", timeout: 5000 });
+    await page.evaluate(() => window.__read());
+    await page.locator("[role=alert]", { hasText: "No sections found" }).waitFor({ timeout: 5000 });
+    await stays(page, "first");
+    await stop(page);
+    await shows(page, "second");
+    ok("a file read behind a newer one says that it waits, and opens after the take when that one has no sections");
+    await end();
+  }
+
   { // A video folder with no script in it, and a file read only after a paste took its place.
     const { page, end } = await start();
     await record(page);

@@ -1077,7 +1077,7 @@ test("TOOLS-658: a link just turned on does not know whether OBS records until O
 test("TOOLS-658: OBS, back after a drop while nothing recorded, may record by now: not known until it answers, or for the same short wait", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
-  const { l, changes } = link(obs, { delays: { ...FAST, first: 500 } });
+  const { l } = link(obs, { delays: { ...FAST, first: 500 } });
   await until(() => l.state === "on" && !l.asking);
   const back = async (answer) => {
     obs.answer = (type) => (type === "GetRecordStatus" ? answer : null);
@@ -1108,7 +1108,6 @@ test("TOOLS-658: OBS, back after a drop while nothing recorded, may record by no
 
   obs.answer = null;
   await until(() => l.state === "on" && !l.asking);
-  changes.length = 0;
   l.turn(false);
   assert.equal(l.asking, false);
 });
@@ -1185,18 +1184,20 @@ test("TOOLS-659: only the OBS a take was left at can say it has stopped", async 
   }
 });
 
-test("TOOLS-658: a recording OBS began by itself is no longer waited for once OBS, back again, wants a password", async (t) => {
-  const obs = await startObsStandin();
-  t.after(() => obs.stop());
-  const { l } = link(obs);
-  await until(() => l.state === "on" && !l.asking);
-  obs.sayStarting();
-  await until(() => takeRuns(l), 300);
-  obs.password = "made-up";
-  obs.drop();
-  await until(() => l.state === "password");
-  await until(() => !takeRuns(l), 3 * FAST.wait);
-  l.turn(false);
+test("TOOLS-658: a recording OBS began by itself is no longer waited for once OBS, back again, wants a password or refuses the one it had", async (t) => {
+  for (const [password, state] of [[null, "password"], ["old", "wrong"]]) {
+    const obs = await startObsStandin({ password });
+    t.after(() => obs.stop());
+    const { l } = link(obs, { password: password ?? "" });
+    await until(() => l.state === "on" && !l.asking);
+    obs.sayStarting();
+    await until(() => takeRuns(l), 300);
+    obs.password = "made-up";
+    obs.drop();
+    await until(() => l.state === state);
+    await until(() => !takeRuns(l), 3 * FAST.wait);
+    l.turn(false);
+  }
 });
 
 test("TOOLS-659: a take OBS never answered ends once, also when the next take took its place or the password was typed again", async (t) => {
