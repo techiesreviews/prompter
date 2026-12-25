@@ -4479,7 +4479,7 @@ if (navigator.wakeLock) {
     busy: () => voiceOn || autoOn || Boolean(obs.recording),
   });
   for (const type of ["scroll", "keydown", "pointerdown"]) window.addEventListener(type, awake.used, { passive: true, capture: true });
-  document.addEventListener("visibilitychange", awake.check);
+  document.addEventListener("visibilitychange", awake.used); // coming back to the script is reading it; a hidden page gives the lock back
   new MutationObserver(awake.used).observe(root, { attributeFilter: ["data-view"] }); // a script opened or closed
   if (!isEmpty()) awake.used(); // a script opened while this page loaded, before the observer
   setInterval(awake.check, 1000); // sees a voice, auto-scroll or recording that stops by itself; it only compares a few values

@@ -1022,6 +1022,31 @@ export async function run({ browser, base, out }) {
       ok("a script that opens from its link keeps the screen on without a touch");
     } finally { await linked.context.close(); }
 
+    // Twenty minutes and more, on a clock the check moves itself.
+    const timed = await awakeTab(false);
+    try {
+      const { page } = timed;
+      const show = (state) => page.evaluate((v) => {
+        Object.defineProperty(document, "visibilityState", { value: v, configurable: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, state);
+      const held = () => page.evaluate(() => window.__locks.filter((l) => l.on).length);
+      await page.clock.install();
+      await page.goto(`${base}#demo`);
+      await page.waitForFunction(() => window.__locks.length > 0);
+      await page.clock.runFor(19 * 60_000);
+      assert.equal(await held(), 1, "still on after 19 minutes");
+      await page.clock.runFor(2 * 60_000);
+      assert.equal(await held(), 0, "a script nobody touches lets the screen switch off after 20 minutes");
+      await show("hidden");
+      await page.clock.runFor(30 * 60_000);
+      assert.equal(await held(), 0, "a hidden tab never keeps the screen on");
+      await show("visible");
+      await page.clock.runFor(1000);
+      assert.equal(await held(), 1, "coming back to the script counts as reading, without a touch");
+      ok("the screen may switch off after 20 minutes, and stays on again when the reader comes back to the tab");
+    } finally { await timed.context.close(); }
+
     const refused = await awakeTab(true);
     try {
       const { page } = refused;

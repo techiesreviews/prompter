@@ -27,6 +27,7 @@ The words themselves, and what they mean, are in [GLOSSARY.md](../GLOSSARY.md). 
 | reading line | `.reading-line`; the fade above it is `--read-veil` |
 | control bar | `.dock` ("Prompter controls") |
 | snap to the line | `snapScroller` (`src/snap.mjs`) |
+| screen that stays on | `keepAwake` (`src/stay-awake.mjs`) |
 | show clock | `clock` |
 | Look | `#look-pop` |
 | Main screen popover | `#screen-pop` |
