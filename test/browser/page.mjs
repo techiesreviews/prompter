@@ -350,7 +350,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const screenshots = [];
   const ok = (name, detail = "") => checks.push(detail ? `${name}: ${detail}` : name);
   const shot = async (page, name, fullPage = false) => {
-    await transitionsDone(page); // let the 200 ms colour change finish
+    await page.waitForTimeout(300); // let the 200 ms colour change finish
     const file = join(out, `${name}.png`);
     await page.screenshot({ path: file, fullPage });
     screenshots.push(file);

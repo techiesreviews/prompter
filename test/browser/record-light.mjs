@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
 import { OBS_PORT } from "../specs-ports.mjs";
-import { transitionsDone } from "../waits.mjs";
 import { SCREEN_STUB, SPEECH_STUB } from "./page.mjs";
 
 const FILL = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of this part.`).join("\n");
@@ -42,7 +41,7 @@ export async function run({ browser, base, mode, out, part }) {
   const errors = [];
   const ok = (name) => checks.push(name);
   const shot = async (page, name, clip) => {
-    await transitionsDone(page);
+    await page.waitForTimeout(300);
     const file = join(out, `${name}.png`);
     await page.screenshot({ path: file, ...(clip ? { clip } : {}) });
     screenshots.push(file);
