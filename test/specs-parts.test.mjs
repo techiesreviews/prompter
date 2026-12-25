@@ -14,7 +14,7 @@ const table = (name) => {
 
 test("each suite's parts are the names of its on() blocks", () => {
   for (const [name, src] of suites) {
-    const listed = src.match(/export const parts = \[([^\]]*)\]/)?.[1].match(/"[\w-]+"/g).map((s) => s.slice(1, -1)) ?? [];
+    const listed = src.match(/export const parts = \[([^\]]*)\]/)?.[1].match(/"[\w-]+"/g)?.map((s) => s.slice(1, -1)) ?? [];
     const blocks = [...new Set([...src.matchAll(/^ {2}if \(on\("([\w-]+)"\)\) \{$/gm)].map((m) => m[1]))];
     assert.deepEqual(blocks, listed, `${name}: the parts in the order of their blocks`);
   }
@@ -25,4 +25,5 @@ test("the runner's port table names every suite and part", () => {
   const jobs = suites.flatMap(([name, src]) => (src.match(/export const parts = \[([^\]]*)\]/)?.[1].match(/"[\w-]+"/g) ?? [null]).map((p) => (p ? `${name}:${p.slice(1, -1)}` : name)));
   assert.deepEqual(jobs.filter((j) => !ports.has(j)), [], "jobs missing from SPECS_PORTS");
   assert.deepEqual([...ports].filter((k) => !jobs.includes(k)), [], "SPECS_PORTS names no job that is gone");
+  assert.deepEqual([...table("SPECS_COST")].filter((k) => !jobs.includes(k)), [], "SPECS_COST names no job that is gone (a typo falls back to 30 s)");
 });
