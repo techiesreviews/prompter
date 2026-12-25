@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
+import { transitionsDone } from "../waits.mjs";
 import { SCREEN_STUB, SPEECH_STUB } from "./page.mjs";
 
 const FILL = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of this part.`).join("\n");
@@ -30,13 +31,17 @@ const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch
 const SIDEWAYS = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }; // a phone held sideways
 const LAPTOP = { viewport: { width: 1280, height: 800 } };
 
-export async function run({ browser, base, mode, out }) {
+// The suite runs as two parts that `kit specs` can run side by side (all of it, in order, without `part`).
+export const parts = ["main", "more"];
+
+export async function run({ browser, base, mode, out, part }) {
+  const on = (name) => !part || part === name;
   const checks = [];
   const screenshots = [];
   const errors = [];
   const ok = (name) => checks.push(name);
   const shot = async (page, name, clip) => {
-    await page.waitForTimeout(300);
+    await transitionsDone(page);
     const file = join(out, `${name}.png`);
     await page.screenshot({ path: file, ...(clip ? { clip } : {}) });
     screenshots.push(file);
@@ -129,7 +134,9 @@ export async function run({ browser, base, mode, out }) {
     return after > before;
   };
 
-  let obs = await startObsStandin({ port: 4455 });
+  let obs;
+  if (on("main")) {
+  obs = await startObsStandin({ port: 4455 });
   const ctx = await browser.newContext(DESKTOP);
   const page = await ctx.newPage();
   watch(page);
@@ -849,6 +856,8 @@ export async function run({ browser, base, mode, out }) {
     await obs.stop();
   }
 
+  }
+  if (on("more")) {
   // Phone: the light fits and nothing scrolls sideways.
   obs = await startObsStandin({ port: 4455 });
   const phone = await browser.newContext(MOBILE);
@@ -1927,7 +1936,9 @@ export async function run({ browser, base, mode, out }) {
   }
   ok("OBS on another address: the address typed by the OBS dot is kept on this device and the link connects there afresh; a bad address is marked and not used; nothing at the address says Not found at that address; an empty box is this computer again; a browser refusal says Blocked by the browser; CamFrame's switch is under Saves to");
 
+  }
+
   assert.deepEqual(errors, [], errors.join("\n"));
-  ok("no page or console errors");
+  ok(part ? `no page or console errors (${part})` : "no page or console errors");
   return { checks, screenshots };
 }

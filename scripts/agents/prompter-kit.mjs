@@ -25,7 +25,23 @@ const usage = {
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
 
 // Rough seconds per job (a part as suite:part), longest first so the pool ends together; a new suite counts 30.
-const SPECS_COST = { "record-light": 130, "hand-scroll": 70, "own-words": 57, helper: 38, "best-mark": 15 };
+const SPECS_COST = {
+  "record-light:main": 75, "record-light:more": 75, "hand-scroll:early": 45, "hand-scroll:letting-go": 40, "hand-scroll:late": 45, "own-words:first": 42, "own-words:later": 42, helper: 59, "page:camframe": 78, "page:cuts": 50, "page:text-only": 45,
+  "page:windows": 45, "page:voice": 35, "page:links": 30, "page:desktop": 30, "page:reading-line": 25, "take-script": 20,
+  "page:camframe-off": 18, studio: 16, "best-mark": 16, "page:mobile": 12, "reading-wrap": 4, "page:small-windows": 4, paragraphs: 4,
+};
+
+// The fixed ports a job may use: OBS (4455) and CamFrame (47833), as a stand-in listening there or as the
+// page's link turned on and looking (which finds the other job's stand-in). A job not named here may use both.
+// Jobs that share a port never run at once in the same worker.
+const BOTH = ["obs", "camframe"];
+const SPECS_PORTS = {
+  "page:desktop": BOTH, "page:agent": [], "page:camframe-off": BOTH, "page:small-windows": [], "page:voice": [], "page:links": [],
+  "page:cuts": [], "page:windows": [], "page:reading-line": [], "page:mobile": ["camframe"], "page:camframe": BOTH,
+  "page:text-only": ["camframe"], "page:offline": BOTH, "record-light:main": BOTH, "record-light:more": BOTH, "best-mark": ["obs"],
+  helper: ["obs"], "own-words:first": BOTH, "own-words:later": BOTH, studio: ["obs"], "take-script": ["obs"], "hand-scroll:early": [], "hand-scroll:letting-go": [],
+  "hand-scroll:late": [], paragraphs: [], "preview-label": [], "range-field": [], "reading-wrap": [],
+};
 
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const out = command === "specs-worker" ? JSON.parse(args[0]).out : join(root, ".scratch/prompter", `${command}-${stamp}`);
@@ -84,27 +100,45 @@ try {
     // A suite with `parts` (page.mjs) runs as one job per part; the jobs share a small pool of workers, each
     // with its own browser, its own server and, where the machine allows it, its own private network
     // (unshare -rn), so the fixed ports (OBS 4455, CamFrame 47833) and /mcp's per-address limits never clash.
+    // Inside one worker a few jobs run at once, each in its own browser contexts, but never two that may
+    // touch the same fixed port (SPECS_PORTS); through wrangler one at a time, as /mcp limits per address.
+    const key = (job) => (job.part ? `${job.name}:${job.part}` : job.name);
     const jobs = suites.flatMap(([name, suite]) => (suite.parts || [null]).map((part) => ({ name, part, needsServer: suite.needsServer !== false })));
-    const order = (job) => -(SPECS_COST[job.part ? `${job.name}:${job.part}` : job.name] ?? 30);
-    const queue = [...jobs].sort((a, b) => order(a) - order(b));
+    const queue = [...jobs].sort((a, b) => (SPECS_COST[key(b)] ?? 30) - (SPECS_COST[key(a)] ?? 30));
     const pool = Math.max(1, Math.min(queue.length, Number(process.env.KIT_SPECS_POOL) || 4));
     const isolated = pool > 1 && canIsolate();
     const workers = isolated ? pool : 1;
+    const mode = args.includes("--static") || !jobs.some((j) => j.needsServer) || !findWrangler() ? "static" : "auto";
+    const slots = isolated && mode === "static" ? Math.max(1, Number(process.env.KIT_SPECS_SLOTS) || 3) : 1;
     const results = new Map();
     let failure = null;
     const startedAt = Date.now();
-    await Promise.all(Array.from({ length: workers }, (_, w) => (async () => {
-      if (!queue.length) return;
-      const worker = startWorker({ dist, isolated, wantServer: jobs.some((j) => j.needsServer), mode: args.includes("--static") ? "static" : "auto", id: w });
+    const portsOf = (job) => SPECS_PORTS[key(job)] ?? ["obs", "camframe"];
+    await Promise.all(Array.from({ length: Math.min(workers, queue.length) }, (_, w) => (async () => {
+      const worker = startWorker({ dist, isolated, wantServer: jobs.some((j) => j.needsServer), mode, id: w });
       cleanups.push(worker.stop);
+      const running = new Set();
       try {
-        while (queue.length && !failure) {
-          const job = queue.shift();
-          const t0 = Date.now();
-          const reply = await worker.run(job);
-          if (reply.error) { failure ||= { job, ...reply.error }; break; }
-          results.set(job, { result: reply.result, mode: reply.mode, seconds: Math.round((Date.now() - t0) / 100) / 10 });
-        }
+        await new Promise((allDone) => {
+          const pump = () => {
+            while (!failure && running.size < slots) {
+              const busy = new Set([...running].flatMap(portsOf));
+              const at = queue.findIndex((job) => !portsOf(job).some((p) => busy.has(p)));
+              if (at < 0) break;
+              const [job] = queue.splice(at, 1);
+              running.add(job);
+              const t0 = Date.now();
+              worker.run(job).then((reply) => {
+                running.delete(job);
+                if (reply.error) failure ||= { job, ...reply.error };
+                else results.set(job, { result: reply.result, mode: reply.mode, seconds: Math.round((Date.now() - t0) / 100) / 10 });
+                pump();
+              });
+            }
+            if (!running.size) allDone();
+          };
+          pump();
+        });
       } finally { await worker.stop(); }
     })()));
     if (failure) {
@@ -114,11 +148,11 @@ try {
       throw error;
     }
     // One entry per suite, its parts' checks and screenshots in the file's order, as one browser would give them.
-    const report = { mode: null, pool: workers, isolated, seconds: Math.round((Date.now() - startedAt) / 1000), suites: {}, timings: {} };
+    const report = { mode: null, pool: workers, slots, isolated, seconds: Math.round((Date.now() - startedAt) / 1000), suites: {}, timings: {} };
     for (const job of jobs) {
       const { result, mode, seconds } = results.get(job);
       if (mode !== "none") report.mode = mode;
-      report.timings[job.part ? `${job.name}:${job.part}` : job.name] = seconds;
+      report.timings[key(job)] = seconds;
       const into = report.suites[job.name] ??= { ...result, checks: [], screenshots: [] };
       into.checks.push(...result.checks);
       into.screenshots.push(...result.screenshots);
@@ -126,7 +160,7 @@ try {
     report.mode ??= "none";
     writeFileSync(join(out, "specs.json"), JSON.stringify(report, null, 2));
     const all = Object.values(report.suites);
-    console.log(`specs (${report.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots; ${report.seconds} s on ${workers} browser${workers > 1 ? "s" : ""}${isolated ? " (private networks)" : ""}`);
+    console.log(`specs (${report.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots; ${report.seconds} s on ${workers} browser${workers > 1 ? "s" : ""}${isolated ? `, ${slots} jobs at once in each (private networks)` : ""}`);
     for (const shot of all.flatMap((r) => r.screenshots)) console.log(`  ${shot}`);
   } else if (command === "specs-worker") {
     // One worker of `specs`: its own server and browser; runs the jobs the parent sends, one at a time.
@@ -143,15 +177,15 @@ try {
     const suites = {};
     process.send({ ready: true });
     await new Promise((done) => {
-      process.on("message", async (job) => {
+      process.on("message", async ({ id, ...job }) => {
         if (job.stop) return done();
         try {
           const suite = suites[job.name] ??= await import(pathToFileURL(join(root, "test/browser", `${job.name}.mjs`)));
           const result = await suite.run({ browser, base: job.needsServer ? server.base : undefined, mode: job.needsServer ? server.mode : "none", dist: opts.dist, out: opts.out, part: job.part ?? undefined });
-          process.send({ result, mode: server.mode });
+          process.send({ id, result, mode: server.mode });
         } catch (error) {
           const hasValues = "actual" in Object(error);
-          process.send({ error: { message: String(error.message), stack: error.stack, details: error.details, hasValues, actual: hasValues ? inspect(error.actual, { depth: 6 }) : undefined, expected: hasValues ? inspect(error.expected, { depth: 6 }) : undefined } });
+          process.send({ id, error: { message: String(error.message), stack: error.stack, details: error.details, hasValues, actual: hasValues ? inspect(error.actual, { depth: 6 }) : undefined, expected: hasValues ? inspect(error.expected, { depth: 6 }) : undefined } });
         }
       });
     });
@@ -203,14 +237,17 @@ function startWorker({ dist, isolated, wantServer, mode, id }) {
     gone.then(({ code }) => fail(Error(`specs worker ${id} exited ${code} before it started: ${oneLine(logs).slice(-600)}`)));
   });
   let stopped = false;
+  let next = 0;
+  const waiting = new Map();
+  child.on("message", (m) => { waiting.get(m.id)?.(m); waiting.delete(m.id); });
   return {
     async run(job) {
       await ready;
       return new Promise((ok) => {
-        const onExit = ({ code, signal }) => ok({ error: { message: `specs worker ${id} exited (${code ?? signal}) during the job: ${oneLine(logs).slice(-600)}`, stack: logs } });
-        gone.then(onExit);
-        child.once("message", (m) => ok(m));
-        child.send(job);
+        const jobId = next++;
+        waiting.set(jobId, ok);
+        gone.then(({ code, signal }) => ok({ error: { message: `specs worker ${id} exited (${code ?? signal}) during the job: ${oneLine(logs).slice(-600)}`, stack: logs } }));
+        child.send({ id: jobId, ...job });
       });
     },
     async stop() {

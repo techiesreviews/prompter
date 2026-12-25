@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
+import { transitionsDone } from "../waits.mjs";
 
 // Exercise a saved script with the old silent question in the link and voice checks.
 const EXAMPLE_SCRIPT = GUIDE.replace(/\[Your words: .*?\]/, "QL: Why one question per section?");
@@ -348,7 +349,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const screenshots = [];
   const ok = (name, detail = "") => checks.push(detail ? `${name}: ${detail}` : name);
   const shot = async (page, name, fullPage = false) => {
-    await page.waitForTimeout(300); // let the 200 ms colour change finish
+    await transitionsDone(page); // let the 200 ms colour change finish
     const file = join(out, `${name}.png`);
     await page.screenshot({ path: file, fullPage });
     screenshots.push(file);
@@ -422,7 +423,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     const { width, height } = page.viewportSize();
     await page.mouse.move(width / 2, height - 30);
     await page.locator(`.dock[data-tucked="false"], .dock:not([data-tucked])`).waitFor();
-    await page.waitForTimeout(300);
+    await transitionsDone(page, ".dock"); // the bar has slid in
     return page.locator(`.dock ${sel}`);
   };
   const watch = (page, label) => {

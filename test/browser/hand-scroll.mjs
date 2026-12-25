@@ -47,7 +47,11 @@ Tango dancers spin in circles.
 const LINES = SCRIPT.split("\n").filter((l) => /^[A-Z][a-z]+ /.test(l));
 const spoken = (k) => LINES[k].toLowerCase().replace(/[^a-z ]/g, "");
 
-export async function run({ browser, base, out }) {
+// The suite runs as three parts that `kit specs` can run side by side (all of it, in order, without `part`).
+export const parts = ["early", "letting-go", "late"];
+
+export async function run({ browser, base, out, part }) {
+  const on = (name) => !part || part === name;
   const checks = [];
   const screenshots = [];
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
@@ -114,6 +118,7 @@ export async function run({ browser, base, out }) {
   };
 
   // The wheel, scrolling back up while a phrase is still being heard.
+  if (on("early")) {
   {
     const { context, page } = await start();
     try {
@@ -340,6 +345,8 @@ export async function run({ browser, base, out }) {
   // A scrollbar the page hears no press on, dragged the same way as the voice's own move and held short of
   // where that move was going: the move is over there, and a line read meanwhile does not move the page
   // under the held thumb once the move's 2 s are up; the page waits for the thumb to be let go.
+  }
+  if (on("letting-go")) {
   {
     const { context, page } = await start();
     try {
@@ -553,6 +560,8 @@ export async function run({ browser, base, out }) {
   ok("Follow my voice: a scrollbar press whose release never comes does not stop the page following the voice (a press elsewhere, a mouse move, the window losing focus or a wheel turn, also over Reading look, lets it go)");
 
   // A clicker (Page Up: the section before) while a phrase is still being heard.
+  }
+  if (on("late")) {
   {
     const { context, page } = await start();
     try {
@@ -1065,5 +1074,6 @@ export async function run({ browser, base, out }) {
     } finally { await refused.context.close(); }
   }
 
+  }
   return { checks, screenshots };
 }
