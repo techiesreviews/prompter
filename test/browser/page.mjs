@@ -798,13 +798,13 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.match(await page.evaluate(() => location.hash), /&p=lex(&n=[^&]+)?$/, "the preset, then the file name when the link has one (TOOLS-499)");
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  await page.waitForTimeout(250);
+  await page.locator('.section.active[data-i="2"]').waitFor();
   assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
   await (await dock(page, ".next")).click();
-  await page.waitForTimeout(150);
+  await page.locator('.section.active[data-i="3"]').waitFor();
   assert.equal(await page.locator(".section.active").getAttribute("data-i"), "3");
   await (await dock(page, ".prev")).click();
-  await page.waitForTimeout(150);
+  await page.locator('.section.active[data-i="2"]').waitFor();
   assert.equal(await page.locator(".section.active").getAttribute("data-i"), "2");
   await shot(page, "ql-section-desktop");
   ok("link opens the example: 5 sections, 4 links in the top rows, &p=lex kept; arrow keys and the bar's previous/next move sections");
@@ -1714,7 +1714,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     const boxEdge = await askBox.evaluate((b) => { const s = getComputedStyle(b); return [s.borderTopWidth, s.outlineStyle, s.boxShadow.includes("inset")]; });
     assert.deepEqual(boxEdge, ["0px", "none", false], "no border, edge band or ring on the box");
     const atPause = await A.evaluate(() => scrollY);
-    await A.waitForTimeout(400);
+    await A.waitForTimeout(400); // fixed wait on purpose: the check is that nothing moves for a while
     assert.equal(await A.evaluate(() => scrollY), atPause, "the script stands still while the box shows");
     await shot(A, "cue-box-desktop");
     // Play while the box shows turns auto-scroll off and on as always, and the button shows which (pressed
@@ -1733,7 +1733,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     assert.ok(Math.abs(atOff - atPause) < lineH, `off only settles onto the nearest line: ${atPause} -> ${atOff} (line ${lineH}px)`);
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_ON_WAITING, "a second click turns it on again, and Play shows it");
-    await A.waitForTimeout(300);
+    await A.waitForTimeout(300); // fixed wait on purpose: the check is that nothing moves for a while
     assert.equal(await A.evaluate(() => scrollY), atOff, "on or off, the script waits for the box");
     // Space on a focused button of the control bar means auto-scroll while the box shows too, as it does without
     // the box: Play shows the change, the script still waits, and Look does not open.
@@ -1743,7 +1743,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await (await dock(A, "#look-btn")).focus();
     await A.keyboard.press(" ");
     assert.deepEqual(await playLook(), PLAY_ON_WAITING, "Space on the focused Look turns it on again, and Play shows it");
-    await A.waitForTimeout(300);
+    await A.waitForTimeout(300); // fixed wait on purpose: the check is that nothing moves for a while
     assert.deepEqual(
       [await A.evaluate(() => scrollY), await A.locator("#look-pop").evaluate((p) => p.matches(":popover-open")), await askBox.isVisible()],
       [atOff, false, true],
@@ -1802,7 +1802,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_ON_WAITING);
     const waiting = await A.evaluate(() => scrollY);
-    await A.waitForTimeout(300);
+    await A.waitForTimeout(300); // fixed wait on purpose: the check is that nothing moves for a while
     assert.equal(await A.evaluate(() => scrollY), waiting, "turned on while the box shows: the script still waits");
     await A.mouse.click(12, 12);
     await askBox.waitFor({ state: "hidden" });
@@ -1817,7 +1817,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await A.mouse.click(12, 12);
     await askBox.waitFor({ state: "hidden" });
     const stopped = await A.evaluate(() => scrollY);
-    await A.waitForTimeout(300);
+    await A.waitForTimeout(300); // fixed wait on purpose: the check is that nothing moves for a while
     assert.deepEqual([await A.evaluate(() => scrollY), await playLook()], [stopped, ["false", "Auto-scroll · Space", false]], "the box closed: auto-scroll stays off, as Play showed");
     // On touch screens the pill, Skip and Use are 44px targets.
     const touchRule = await A.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((r) => r.media?.mediaText === "(pointer: coarse)" && [...r.cssRules].some((x) => /\.ask-pill/.test(x.selectorText) && /\.ask-foot \.btn/.test(x.selectorText) && x.style.minBlockSize === "44px")));
@@ -1926,7 +1926,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     const cardClear = () => B.evaluate(() => [...document.querySelectorAll(".empty .card button")].filter((btn) => btn.offsetParent).every((btn) => { const r = btn.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("button") === btn; }));
     assert.deepEqual([await cardClear(), await livePill.getAttribute("data-place")], [true, "corner"], "the start screen's buttons can be reached; the pill waits in the corner");
     await B.setViewportSize(MOBILE.viewport);
-    await B.waitForTimeout(100);
+    await B.waitForTimeout(100); // fixed wait on purpose: the page places the pill on its own after a resize, with nothing to wait on
     const cardBox = await B.locator(".empty .card").boundingBox();
     const pillBox = await livePill.boundingBox();
     assert.deepEqual([await cardClear(), pillBox.y + pillBox.height <= cardBox.y], [true, true], "on a phone too, the pill is clear of the start card");

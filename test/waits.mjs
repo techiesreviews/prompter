@@ -7,7 +7,7 @@ export const transitionsDone = (page, sel = null) => page.evaluate(async (sel) =
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const all = sel ? document.querySelector(sel)?.getAnimations() ?? [] : document.getAnimations();
   const ending = all.filter((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity);
-  await Promise.race([Promise.all(ending.map((a) => a.finished.catch(() => {}))), new Promise((done) => setTimeout(done, 5000))]);
+  await Promise.race([Promise.all(ending.map((a) => a.finished.catch(() => {}) /* a cancelled animation has ended too */)), new Promise((done) => setTimeout(done, 5000))]);
 }, sel);
 
 /** Until the page has stood still for `ms` (it stopped scrolling), looked at on every frame; 5 s at most. */
