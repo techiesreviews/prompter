@@ -85,7 +85,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * `settle(fn, ms)` runs `fn` after `ms` unless a newer settle, `unsettle()` or another script comes first.
  *
  * `ask()`, called before a script is fetched (a link unpacked, a file read, a video chosen), gives that request.
- * Calling it says whether it is the newest that can still open. Each request ends in one of three ways:
+ * Calling it says whether it is the newest that can still open, `request.out()` whether it may still open at all. Each request ends in one of three ways:
  *   - its script opens: `open(fields, { request })`, or `request.done()` when that script is already there. The
  *     requests before it are dropped;
  *   - it opens nothing: `request.undo()`, and the one before it is the newest again;
@@ -119,6 +119,7 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
     const n = ++asked;
     const request = () => requests.at(-1) === request;
     request.n = n;
+    request.out = () => requests.includes(request);
     request.done = () => keep((other) => other.n > n);
     request.undo = () => keep((other) => other !== request);
     requests.push(request);
@@ -127,8 +128,8 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   const mayOpen = (request, busy) => request() && !held() && !busy();
   async function turn(request, busy = () => false) {
-    while (requests.includes(request) && !mayOpen(request, busy)) await new Promise((go) => { waiters.push(go); });
-    return requests.includes(request);
+    while (request.out() && !mayOpen(request, busy)) await new Promise((go) => { waiters.push(go); });
+    return request.out();
   }
 
   function replace(next, { quiet = false, request = null } = {}) {
