@@ -4859,7 +4859,7 @@ export async function run({ browser, base, mode, dist, out }) {
   await C.waitForTimeout(2500);
   assert.equal(await C.locator(".camframe").getAttribute("data-state"), "on", "the old cue's answer changes nothing");
   cam.answer = null;
-  assert.ok(cam.seen.every((r) => r.origin === new URL(base).origin), "the page's own origin, nothing else");
+  assert.deepEqual([...new Set(cam.seen.map((r) => r.origin))], [new URL(base).origin], "the page's own origin, nothing else (another one is another Prompter tab on this computer)");
   assert.ok(cam.seen.every((r) => !r.body || Object.keys(r.body).every((k) => ["size", "position", "scene"].includes(k))), "only the cue is sent, never script text");
   // Auto-scroll reaches a cue too.
   await passCue(1, -60);
