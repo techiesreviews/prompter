@@ -24,8 +24,11 @@ const usage = {
 };
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
 
+// Rough seconds per job (a part as suite:part), longest first so the pool ends together; a new suite counts 30.
+const SPECS_COST = { "record-light": 130, "hand-scroll": 70, "own-words": 57, helper: 38, "best-mark": 15 };
+
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-const out = join(root, ".scratch/prompter", `${command}-${stamp}`);
+const out = command === "specs-worker" ? JSON.parse(args[0]).out : join(root, ".scratch/prompter", `${command}-${stamp}`);
 mkdirSync(out, { recursive: true });
 const run = (cmd, argv, opts = {}) => execFileSync(cmd, argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts });
 
@@ -78,23 +81,80 @@ try {
     const suites = await Promise.all(names.map(async (name) => [name, await import(pathToFileURL(join(root, "test/browser", `${name}.mjs`)))]));
     const dist = join(out, "dist");
     await buildInto(dist);
+    // A suite with `parts` (page.mjs) runs as one job per part; the jobs share a small pool of workers, each
+    // with its own browser, its own server and, where the machine allows it, its own private network
+    // (unshare -rn), so the fixed ports (OBS 4455, CamFrame 47833) and /mcp's per-address limits never clash.
+    const jobs = suites.flatMap(([name, suite]) => (suite.parts || [null]).map((part) => ({ name, part, needsServer: suite.needsServer !== false })));
+    const order = (job) => -(SPECS_COST[job.part ? `${job.name}:${job.part}` : job.name] ?? 30);
+    const queue = [...jobs].sort((a, b) => order(a) - order(b));
+    const pool = Math.max(1, Math.min(queue.length, Number(process.env.KIT_SPECS_POOL) || 4));
+    const isolated = pool > 1 && canIsolate();
+    const workers = isolated ? pool : 1;
+    const results = new Map();
+    let failure = null;
+    const startedAt = Date.now();
+    await Promise.all(Array.from({ length: workers }, (_, w) => (async () => {
+      if (!queue.length) return;
+      const worker = startWorker({ dist, isolated, wantServer: jobs.some((j) => j.needsServer), mode: args.includes("--static") ? "static" : "auto", id: w });
+      cleanups.push(worker.stop);
+      try {
+        while (queue.length && !failure) {
+          const job = queue.shift();
+          const t0 = Date.now();
+          const reply = await worker.run(job);
+          if (reply.error) { failure ||= { job, ...reply.error }; break; }
+          results.set(job, { result: reply.result, mode: reply.mode, seconds: Math.round((Date.now() - t0) / 100) / 10 });
+        }
+      } finally { await worker.stop(); }
+    })()));
+    if (failure) {
+      const error = Error(`${failure.job.name}${failure.job.part ? `:${failure.job.part}` : ""}: ${failure.message}`);
+      Object.assign(error, { stack: failure.stack, details: failure.details });
+      if (failure.hasValues) Object.assign(error, { actual: failure.actual, expected: failure.expected });
+      throw error;
+    }
+    // One entry per suite, its parts' checks and screenshots in the file's order, as one browser would give them.
+    const report = { mode: null, pool: workers, isolated, seconds: Math.round((Date.now() - startedAt) / 1000), suites: {}, timings: {} };
+    for (const job of jobs) {
+      const { result, mode, seconds } = results.get(job);
+      if (mode !== "none") report.mode = mode;
+      report.timings[job.part ? `${job.name}:${job.part}` : job.name] = seconds;
+      const into = report.suites[job.name] ??= { ...result, checks: [], screenshots: [] };
+      into.checks.push(...result.checks);
+      into.screenshots.push(...result.screenshots);
+    }
+    report.mode ??= "none";
+    writeFileSync(join(out, "specs.json"), JSON.stringify(report, null, 2));
+    const all = Object.values(report.suites);
+    console.log(`specs (${report.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots; ${report.seconds} s on ${workers} browser${workers > 1 ? "s" : ""}${isolated ? " (private networks)" : ""}`);
+    for (const shot of all.flatMap((r) => r.screenshots)) console.log(`  ${shot}`);
+  } else if (command === "specs-worker") {
+    // One worker of `specs`: its own server and browser; runs the jobs the parent sends, one at a time.
+    const opts = JSON.parse(args[0]);
     const { chromium } = await import(pathToFileURL(modulePath));
     let server = { mode: "none" };
-    if (suites.some(([, suite]) => suite.needsServer !== false)) {
-      const wrangler = args.includes("--static") ? null : findWrangler();
-      server = wrangler ? await startWrangler(wrangler, dist) : await startStatic(dist);
+    if (opts.wantServer) {
+      const wrangler = opts.mode === "static" ? null : findWrangler();
+      server = wrangler ? await startWrangler(wrangler, opts.dist, `w${opts.id}`) : await startStatic(opts.dist);
       cleanups.push(server.stop);
     }
     const browser = await chromium.launch({ headless: true });
     cleanups.push(() => browser.close());
-    const report = { mode: server.mode, suites: {} };
-    for (const [name, suite] of suites) {
-      report.suites[name] = await suite.run({ browser, base: server.base, mode: server.mode, dist, out });
-      writeFileSync(join(out, "specs.json"), JSON.stringify(report, null, 2));
-    }
-    const all = Object.values(report.suites);
-    console.log(`specs (${server.mode}; ${names.join(", ")}): ${all.flatMap((r) => r.checks).length} checks passed; ${all.flatMap((r) => r.screenshots).length} screenshots`);
-    for (const shot of all.flatMap((r) => r.screenshots)) console.log(`  ${shot}`);
+    const suites = {};
+    process.send({ ready: true });
+    await new Promise((done) => {
+      process.on("message", async (job) => {
+        if (job.stop) return done();
+        try {
+          const suite = suites[job.name] ??= await import(pathToFileURL(join(root, "test/browser", `${job.name}.mjs`)));
+          const result = await suite.run({ browser, base: job.needsServer ? server.base : undefined, mode: job.needsServer ? server.mode : "none", dist: opts.dist, out: opts.out, part: job.part ?? undefined });
+          process.send({ result, mode: server.mode });
+        } catch (error) {
+          const hasValues = "actual" in Object(error);
+          process.send({ error: { message: String(error.message), stack: error.stack, details: error.details, hasValues, actual: hasValues ? inspect(error.actual, { depth: 6 }) : undefined, expected: hasValues ? inspect(error.expected, { depth: 6 }) : undefined } });
+        }
+      });
+    });
   } else if (command === "size") {
     const dist = join(out, "dist");
     await buildInto(dist);
@@ -119,6 +179,50 @@ try {
   process.exitCode = 1;
 } finally {
   for (const stop of cleanups.reverse()) { try { await stop(); } catch { /* best effort */ } }
+  if (command === "specs-worker") process.disconnect?.();
+}
+
+
+// A private network for each worker: user and network namespaces, with only the loopback up.
+function canIsolate() {
+  if (process.env.KIT_SPECS_ISOLATE === "0") return false;
+  try { run("unshare", ["-rn", "sh", "-c", "ip link set lo up"]); return true; } catch { return false; }
+}
+
+function startWorker({ dist, isolated, wantServer, mode, id }) {
+  const self = join(root, "scripts/agents/prompter-kit.mjs");
+  const argv = [self, "specs-worker", JSON.stringify({ dist, out, wantServer, mode, id })];
+  const child = isolated
+    ? spawn("unshare", ["-rn", "sh", "-c", 'ip link set lo up && exec "$0" "$@"', process.execPath, ...argv], { cwd: root, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+    : spawn(process.execPath, argv, { cwd: root, stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  let logs = "";
+  child.stderr.on("data", (d) => { logs += d; });
+  const gone = new Promise((done) => child.once("exit", (code, signal) => done({ code, signal })));
+  const ready = new Promise((ok, fail) => {
+    child.once("message", (m) => (m.ready ? ok() : fail(Error("worker did not start"))));
+    gone.then(({ code }) => fail(Error(`specs worker ${id} exited ${code} before it started: ${oneLine(logs).slice(-600)}`)));
+  });
+  let stopped = false;
+  return {
+    async run(job) {
+      await ready;
+      return new Promise((ok) => {
+        const onExit = ({ code, signal }) => ok({ error: { message: `specs worker ${id} exited (${code ?? signal}) during the job: ${oneLine(logs).slice(-600)}`, stack: logs } });
+        gone.then(onExit);
+        child.once("message", (m) => ok(m));
+        child.send(job);
+      });
+    },
+    async stop() {
+      if (stopped) return;
+      stopped = true;
+      if (child.exitCode === null && child.connected) child.send({ stop: true });
+      const timer = setTimeout(() => child.kill("SIGKILL"), 15000);
+      await gone;
+      clearTimeout(timer);
+      if (logs.trim()) writeFileSync(join(out, `worker-${id}.log`), logs);
+    },
+  };
 }
 
 async function freePort() {
@@ -129,8 +233,8 @@ async function freePort() {
   return port;
 }
 
-async function startWrangler(wrangler, dist) {
-  const temp = join(out, "wrangler-local");
+async function startWrangler(wrangler, dist, tag = "") {
+  const temp = join(out, `wrangler-local${tag && `-${tag}`}`);
   mkdirSync(temp, { recursive: true });
   const config = JSON.parse(readFileSync(join(root, "wrangler.jsonc"), "utf8").replace(/^\s*\/\/.*$/gm, ""));
   delete config.routes;
@@ -147,7 +251,7 @@ async function startWrangler(wrangler, dist) {
     try { process.kill(-child.pid, "SIGTERM"); } catch { /* gone */ }
     await new Promise((ok) => { if (child.exitCode !== null) ok(); else { child.once("close", ok); setTimeout(ok, 5000); } });
     try { process.kill(-child.pid, "SIGKILL"); } catch { /* gone */ }
-    writeFileSync(join(out, "wrangler-local.log"), logs);
+    writeFileSync(join(out, `wrangler-local${tag && `-${tag}`}.log`), logs);
   };
   const base = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 60_000;
