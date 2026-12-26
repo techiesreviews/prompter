@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./runtime.mjs";
-import { CAMFRAME_DOWNLOAD_LINK, CAMFRAME_DOWNLOAD_PATH, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl } from "../src/camframe-download.mjs";
+import { CAMFRAME_DOWNLOAD_LINK, CAMFRAME_RELEASES, camframeComputer, camframeDownloadUrl } from "../src/camframe-download.mjs";
 import { CAMFRAME_LATEST_API, camframeDownloadTarget, pickCamframeAsset } from "../src/camframe-latest.mjs";
 
 const { default: worker } = await import("../src/worker.mjs");
@@ -37,7 +37,6 @@ test("camframeComputer: Windows, or a Mac with its chip; anything it cannot tell
 });
 
 test("camframeDownloadUrl: the site's download for a known computer on the live site; otherwise the release page", () => {
-  assert.equal(CAMFRAME_DOWNLOAD_PATH, "/api/camframe-download");
   assert.equal(camframeDownloadUrl("windows", true), "/api/camframe-download?for=windows");
   assert.equal(camframeDownloadUrl("mac-arm64", true), "/api/camframe-download?for=mac-arm64");
   assert.equal(camframeDownloadUrl("mac-x64", true), "/api/camframe-download?for=mac-x64");

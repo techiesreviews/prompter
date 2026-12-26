@@ -45,7 +45,8 @@ test("the spring lands on its target from rest without swinging back, and starts
 
 test("the spring keeps its speed when the target moves on mid-glide, and holds a skipped frame to 50 ms", () => {
   const mid = snapSpring({ pos: 20, vel: 600 }, 80, 0.016);
-  assert.ok(mid.vel > 0 && mid.pos > 20);
+  const fromRest = snapSpring({ pos: 20, vel: 0 }, 80, 0.016);
+  assert.ok(mid.vel > fromRest.vel && mid.pos > fromRest.pos);
   assert.deepEqual(snapSpring({ pos: 0, vel: 0 }, 40, 5), snapSpring({ pos: 0, vel: 0 }, 40, 0.05));
 });
 

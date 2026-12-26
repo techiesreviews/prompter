@@ -60,12 +60,11 @@ test("the CSP pins the hash of the inline script", () => {
   assert.match(headers, /frame-src https:\/\/www\.youtube\.com;/);
   assert.doesNotMatch(headers, /nocookie/);
   assert.match(headers, /font-src 'self';/);
-  assert.match(headers, /connect-src 'self' wss:\/\/prompter\.techies\.tools http:\/\/127\.0\.0\.1:47833 http:\/\/127\.0\.0\.1:47830 ws:\/\/\*:\*;/, "calls only to this site, Studio Helper and CamFrame on this computer and OBS's WebSocket wherever it is");
 });
 
 test("connect-src names each address in full; the one wildcard is OBS's WebSocket, at any address (TOOLS-541, docs/adr)", () => {
   const sources = headers.match(/connect-src ([^;]*);/)[1].split(" ");
-  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "http://127.0.0.1:47830", "ws://*:*"]);
+  assert.deepEqual(sources, ["'self'", "wss://prompter.techies.tools", "http://127.0.0.1:47833", "http://127.0.0.1:47830", "ws://*:*"], "calls only to this site, Studio Helper and CamFrame on this computer and OBS's WebSocket wherever it is");
   // The exact list above pins today's sources; this loop guards whatever is added to it later. Only
   // WebSockets may go anywhere (OBS on another computer or port); fetches stay with this site, Studio Helper and CamFrame.
   for (const source of sources) {
