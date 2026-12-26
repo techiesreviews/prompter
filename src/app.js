@@ -106,7 +106,7 @@ const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
 const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
 const scenesList = $(".scenes-list");
-const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
+const pasteStatus = $(".paste-status"); // Screen readers use this status line while the modal paste window is open.
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
 const LAST_KEY = STORED.lastScript;
@@ -204,7 +204,7 @@ function gaveUp(request) {
 function scriptFree() {
   if (studio) studio.idle(); else scripts.idle(); // Studio's looks at every waiting script first
 }
-// A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
+// The details of the takes started here, by their name in OBS.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
 let recTimer = 0; // the timer's tick while OBS records
@@ -972,8 +972,8 @@ window.addEventListener("message", (e) => {
 const copied = { on: false, timer: 0 };
 const prefetchToken = () => { if (live) liveLink.prefetchToken(); };
 
-// The action reads Wait for MCP, Waiting for MCP, Disconnect MCP or Use this tab (Copy MCP offline);
-// "Copied" with a check for two seconds after a copy. The Open button shows a dot and names the state.
+// The action reads Wait for MCP, Waiting for MCP, Disconnect MCP or Use this tab (Copy MCP offline).
+// The Open button shows a dot and names the state.
 function renderAgent() {
   const s = liveLink.state;
   const name = agentName(liveLink.info?.name);
@@ -2754,8 +2754,8 @@ function markShown() {
   });
 }
 
-// Pages pre-open by themselves (TOOLS-491 step 5; Lex, 2026-12-03: the Before recording list moves to
-// the Producer; 2026-12-04, TOOLS-540: all at once, and say only what failed). Connecting the main screen
+// Pages pre-open by themselves (TOOLS-491 step 5; TOOLS-540: all at once, and
+// say only what failed). Connecting the main screen
 // opens every page the script opens at the same time, so logins, cookie banners and slow sites are seen
 // to before the take. With the helper each page gets its tab in the main screen's window, one ask after
 // the other with no wait (the tabs stay and keep loading). Without it each page opens in a window of its
@@ -2796,7 +2796,6 @@ function prepState(page) {
 // While a take runs, or may (takeRuns in src/obs.mjs), the main screen may be on the recording, so no page pre-opens.
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
-  // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
   if (takeRuns(obs)) { connect(); notDuringTake(); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
   // A page that didn’t open is not marked opened, so this run tries it once more.
@@ -3443,9 +3442,6 @@ function bringSection(section) {
   followLine(); // at once, so quick repeated presses keep moving
 }
 
-// The browser's speech recognition turns the voice into words (Chrome sends
-// the audio to Google for that, unless it can do it on this device); the
-// script itself never leaves the page.
 // Scrolled by hand, a section jump or the line moved: follow on from the line
 // at the reading line (from the look `at`), marked there without scrolling. Still on
 // the followed line, or on another line of its row, the place in it is kept.
@@ -3463,7 +3459,6 @@ function voiceFromReadingLine(at) {
   ownAtRest(at);
 }
 
-// The line being read is pure white (CSS); the lines after it stay white.
 // The prompter's own scroll is over at its "scrollend" where it was going (voiceTarget), when the reader
 // takes over (handScroll), or after 2 s if none comes. Where the browser says when a scroll ends, a line
 // heard while that move is still going is marked but waits (a scrollbar the page hears no press on can be
@@ -3689,6 +3684,8 @@ function toggleVoice() {
   startVoice();
 }
 
+// The browser's speech recognition turns the voice into words. It can send the audio to the browser's
+// speech service (Chrome: Google) unless it runs on this device; the page never sends it the script.
 // Each start is a fresh recognition object (src/speech.mjs keeps them going).
 const voiceLang = () => navigator.language || "en-US";
 function newRecognition(local) {

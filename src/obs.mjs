@@ -149,8 +149,8 @@ export function titleCase(slug) {
 
 /**
  * best-takes.md in a project's folder (TOOLS-500): each scene in script order with its best take, and where
- * that take's file is in the folder. `scenes` [{ number, words, base, best, count, file? }]: `file` is the
- * favourite's file as it is on disk (with its 0-); without it, the name OBS records it under.
+ * that take's file is in the folder. `scenes` [{ number, words, base, best, count }], each best take
+ * under the name OBS records it with.
  */
 export function bestTakesMd({ folder, updated, scenes }) {
   const lines = [`# ${titleCase(folder)}: best takes`, `Updated ${updated}`, ""];
@@ -353,10 +353,9 @@ export function starTake(book, video, base, take, at = book.videos[video]?.at ||
 }
 
 /**
- * What the light shows for a scene (as the chosen mockup does): while recording the take being
- * recorded (`next`, from nextTake); otherwise the take picked on the rail, or the newest, or before
- * any the take R records next. The star shows once there is a take and nothing records: "on" when
- * the shown take is the best.
+ * What the light shows for a scene while nothing records (as the chosen mockup does): the take picked
+ * on the rail, or the newest, or before any the take R records next (`next`, from nextTake). The star
+ * shows once there is a take: "on" when the shown take is the best.
  */
 export function takeView({ takes, best }, picked, next = (takes.at(-1) || 0) + 1) {
   const take = (takes.includes(picked) ? picked : 0) || takes.at(-1) || next;
@@ -1308,13 +1307,6 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     } catch { return null; }
   }
 
-  /**
-   * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
-   * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
-   * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
-   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed
-   * before it; "favourites" when OBS has the favourites but refused best-takes.md's text (it stays owed).
-   */
   // One send at a time: each reads the list the one before it wrote, so two quick stars keep both.
   let marking = Promise.resolve();
   let owed = []; // take names not yet in OBS, newest first, one per scene folder
@@ -1349,6 +1341,13 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
     marking = run;
     return run;
   }
+  /**
+   * Tells the favourite-take add-on the favourites (TOOLS-500): `names` is a take name or a list of them,
+   * newest first (see favouritesValue); `best` { project, text } is best-takes.md's text for the add-on
+   * to write. What OBS has not taken yet (closed, out of reach, refused) is kept, the newest per scene,
+   * and sent with the next star or as soon as the link is back. True once OBS has this star and what was owed
+   * before it; "favourites" when OBS has the favourites but refused best-takes.md's text (it stays owed).
+   */
   function markFavourite(names, best) {
     for (const name of [names].flat().reverse()) owed = [name, ...owed.filter((n) => folderOf(n) !== folderOf(name))];
     if (best) { owedBest.delete(best.project); owedBest.set(best.project, best.text); }

@@ -127,7 +127,6 @@ export function layoutMatches(detail, want) {
   return want.size === "small" ? detail.followsSmallSize === true : detail.followsSmallSize !== true && detail.size === want.size;
 }
 
-// Not toLocaleLowerCase: a Turkish locale would turn "LIVE" into "lıve" and miss the match.
 /**
  * `detail` is this layout, saved at another size: the same place and kind, so
  * the small size changed since (resizing CamFrame by hand does that). It is
@@ -137,6 +136,7 @@ export function layoutResized(detail, want) {
   return Number.isFinite(want.size) && Number.isFinite(detail?.size) && detail.size !== want.size && layoutMatches({ ...detail, size: want.size }, want);
 }
 
+// Not toLocaleLowerCase: a Turkish locale would turn "LIVE" into "lıve" and miss the match.
 const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 
 /**
@@ -145,8 +145,7 @@ const sameName = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
  * that holds something else), the
  * missing ones to save (small first), and the room: CamFrame keeps at most
  * `sceneLimit` Scenes, shared with Lex's own, so both missing ones must fit
- * before anything is saved. `save` is every missing one that fits, `auto`
- * what goes by itself: nothing when it would fill CamFrame (`tight`), because
+ * before anything is saved. `auto` is what goes by itself: nothing when it would fill CamFrame (`tight`), because
  * the next Scene saved by hand there drops its oldest, maybe one of Lex's.
  */
 export function layoutPlan(status) {
@@ -340,7 +339,7 @@ export function camframeLink({ fetch = globalThis.fetch, clock = globalThis, vis
     set({ misses: 0 });
   }
 
-  // Approved by Lex (2026-11-04, no window since 2026-11-06): when a CamFrame that can save layouts connects,
+  // Approved by Lex (2026-11-04): when a CamFrame that can save layouts connects,
   // the missing layouts are saved by themselves, once per link session, small first, unless that would leave
   // CamFrame no spare slot or no room at all (layoutPlan says which may go; the Camera cues list says why
   // not); never replacing a Scene of Lex's own, moving the camera or changing CamFrame's small size. A save

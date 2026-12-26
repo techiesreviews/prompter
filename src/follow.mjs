@@ -208,7 +208,7 @@ function runTo(flat, heard, j, at) {
  * a `label`, in priority order (the current section's links, then the next
  * section's); `heard` is recent recognised text. A label matches when all its
  * words are heard together as whole words (case and accents ignored) within
- * the last `tailWords` words, so a label said a while ago does not match
+ * the last eight words, so a label said a while ago does not match
  * again. When several match, the one said last wins; a tie goes to the
  * earlier candidate. Returns the candidate or null.
  */
