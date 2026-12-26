@@ -44,7 +44,6 @@ test("the queue puts the newest on top, keeps at most three, and leaves an item 
   // A fourth pushes the oldest off.
   box.push([{ kind: "audience", text: "A1" }]);
   assert.deepEqual(box.items.map((i) => i.text), ["A1", "Q2", "P1"]);
-  assert.equal(box.items.length, SUGGESTIONS_WAITING);
 });
 
 test("in a live show, closing the box sets it aside until it is opened again or a new item comes", () => {

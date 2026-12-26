@@ -4,11 +4,10 @@
 
 local fake = {}
 
-fake.LOG_INFO, fake.LOG_WARNING, fake.LOG_ERROR = 300, 200, 100
+fake.LOG_WARNING = 200
 fake.OBS_FRONTEND_EVENT_RECORDING_STARTED = 8
 fake.OBS_FRONTEND_EVENT_RECORDING_STOPPED = 10
 fake.OBS_FRONTEND_EVENT_PROFILE_CHANGED = 22
-fake.OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN = 34
 
 -- Starts afresh: no files, an empty profile, "D:/Stream" as the record folder, not recording.
 function fake.reset()

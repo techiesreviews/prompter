@@ -3,38 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAMFRAME_CHECK_MS, CAMFRAME_ORIGIN, CUE_RETRY_MS, CUE_SETTLE_MS, camframeLink, LAYOUT_LARGE, LAYOUT_SMALL } from "../src/camframe.mjs";
-
-const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => { setImmediate(done); }); };
-
-/** Timers that run only when the test moves time on with `advance(ms)`. */
-function fakeClock() {
-  let now = 0;
-  let ids = 0;
-  const timers = new Map();
-  const add = (fn, ms, every) => { timers.set(++ids, { fn, at: now + ms, every }); return ids; };
-  return {
-    clock: {
-      setTimeout: (fn, ms) => add(fn, ms, 0),
-      clearTimeout: (id) => { timers.delete(id); },
-      setInterval: (fn, ms) => add(fn, ms, ms),
-      clearInterval: (id) => { timers.delete(id); },
-    },
-    async advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        await flush();
-        const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-        if (!due) break;
-        const [id, t] = due;
-        now = t.at;
-        if (t.every) t.at += t.every; else timers.delete(id);
-        t.fn();
-      }
-      now = end;
-      await flush();
-    },
-  };
-}
+import { fakeClock } from "./fake-clock.mjs";
 
 /**
  * A stand-in for CamFrame behind `fetch`: `down` refuses every call, `reply(path, body)` may answer one
@@ -74,7 +43,7 @@ function fakeCamFrame(status = { app: "camframe", version: "test", scenes: ["Dem
 const api2 = (details = [], { sceneLimit = 10, smallSize = 288 } = {}) => ({ app: "camframe", version: "test", api: 2, sceneLimit, smallSize, scenes: details.map((d) => d.name), sceneDetails: details });
 
 function linkWith(cam, { visible = () => true } = {}) {
-  const time = fakeClock();
+  const time = fakeClock(0);
   const changes = [];
   let link = null;
   link = camframeLink({ fetch: cam.fetch, clock: time.clock, visible, changed: () => changes.push(link?.state) });
@@ -103,7 +72,7 @@ test("connect: turned on, the link looks for CamFrame, says connected when it an
   await time.advance(CAMFRAME_CHECK_MS);
   assert.equal(cam.calls.length, 2, "no check while the page is out of view");
   shown = true;
-  link.check(); // opening Settings checks at once
+  link.check(); // opening the files popover checks at once
   await time.advance(0);
   assert.equal(cam.calls.length, 3);
   const session = link.session;

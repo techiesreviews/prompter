@@ -19,15 +19,12 @@ export const pairs = [];
 globalThis.WebSocketPair ??= class { constructor() { this[0] = new FakeSocket(); this[1] = new FakeSocket(); pairs.push(this); } };
 globalThis.WebSocketRequestResponsePair ??= class { constructor(request, response) { Object.assign(this, { request, response }); } };
 // Node's Response refuses status 101; the Workers runtime allows it with a socket.
-if (!globalThis.Response.workersStub) {
-  const BaseResponse = globalThis.Response;
-  globalThis.Response = class extends BaseResponse {
-    static workersStub = true;
-    constructor(body, init = {}) {
-      if (init?.status !== 101) { super(body, init); return; }
-      super(null, { ...init, status: 200 });
-      Object.defineProperty(this, "status", { value: 101 });
-      this.socket = init.webSocket;
-    }
-  };
-}
+const BaseResponse = globalThis.Response;
+globalThis.Response = class extends BaseResponse {
+  constructor(body, init = {}) {
+    if (init?.status !== 101) { super(body, init); return; }
+    super(null, { ...init, status: 200 });
+    Object.defineProperty(this, "status", { value: 101 });
+    this.socket = init.webSocket;
+  }
+};
