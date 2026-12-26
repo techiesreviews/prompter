@@ -54,14 +54,12 @@ export function helperLink({ post, clock = globalThis, now = () => Date.now(), o
   const waiting = new Map();
   const link = {
     linked: false,
-    version: "",
     hello() { post({ [HELPER_TAG]: "page", type: "hello" }); },
     receive(data) {
       if (!data || typeof data !== "object" || data[HELPER_TAG] !== "helper") return;
       if (data.type === "here") {
         const was = link.linked;
         link.linked = true;
-        link.version = typeof data.version === "string" ? data.version : "";
         if (!was) onChange();
       } else if (data.type === "reply") {
         const done = waiting.get(data.id);

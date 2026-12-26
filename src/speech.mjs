@@ -31,6 +31,9 @@ export const SPEECH_HINT_FAILS = 2;
 /** Nothing heard since turning on and failing this long: this browser cannot do it. */
 export const SPEECH_GIVE_UP_MS = 15_000;
 
+/** How often the watchdog looks, and the wait for an end event after an error. */
+const SPEECH_TICK_MS = 1000;
+
 /** Errors that turn Follow my voice off: they will not go away by starting again. */
 export const SPEECH_FATAL = ["not-allowed", "service-not-allowed", "audio-capture", "language-not-supported"];
 
@@ -50,7 +53,7 @@ export function speechRestartWait(fails) {
  * replaced for tests. Returns { start, stop, useLocal, state }.
  */
 export function speechKeeper({ make, onSession = () => {}, onResult = () => {}, onReconnecting = () => {}, onLocalFailed = () => {}, onFatal = () => {},
-  now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id), tickMs = 1000 }) {
+  now = () => Date.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (id) => clearTimeout(id) }) {
   const s = { on: false, rec: null, gen: 0, local: false, localFailed: false, startedAt: 0, alive: 0, sound: false,
     heard: false, sessionHeard: false, fails: 0, failingSince: 0, lastError: "", reconnecting: false, restart: 0, tick: 0 };
 
@@ -114,7 +117,7 @@ export function speechKeeper({ make, onSession = () => {}, onResult = () => {}, 
     if (s.local && !s.localFailed && (error === "service-not-allowed" || error === "language-not-supported")) { s.localFailed = true; onLocalFailed(); }
     else if (SPEECH_FATAL.includes(error)) { give(error); return; }
     // No end event after an error (some browsers): start again anyway.
-    if (!s.restart) s.restart = setTimer(() => { s.restart = 0; if (s.on) ended(); }, tickMs);
+    if (!s.restart) s.restart = setTimer(() => { s.restart = 0; if (s.on) ended(); }, SPEECH_TICK_MS);
   }
 
   // The session is over: start a fresh one, at once unless it keeps failing quickly.
@@ -133,7 +136,7 @@ export function speechKeeper({ make, onSession = () => {}, onResult = () => {}, 
 
   // The watchdog: a session that has gone quiet is replaced by a fresh one.
   function watch() {
-    s.tick = setTimer(watch, tickMs);
+    s.tick = setTimer(watch, SPEECH_TICK_MS);
     if (!s.on || s.restart) return;
     if (!s.rec) { spawn(); return; }
     if (now() - s.alive >= (s.sound ? SPEECH_STALL_SOUND_MS : SPEECH_STALL_MS)) spawn();
@@ -149,7 +152,7 @@ export function speechKeeper({ make, onSession = () => {}, onResult = () => {}, 
     stop();
     Object.assign(s, { on: true, local, heard: false, fails: 0, failingSince: 0, localFailed: false });
     spawn();
-    s.tick = setTimer(watch, tickMs);
+    s.tick = setTimer(watch, SPEECH_TICK_MS);
   }
 
   function stop() {

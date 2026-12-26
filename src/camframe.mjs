@@ -166,14 +166,10 @@ export function layoutPlan(status) {
   const ok = !missing.length || has + missing.length <= limit;
   const tight = ok && missing.length > 0 && has + missing.length >= limit;
   return {
-    smallSize,
-    largeSize: wants[1].size,
     rows,
-    save: ok ? missing : [],
     auto: ok && !tight ? missing : [],
     tight,
-    room: { has, limit, need: missing.length, ok, free: Math.max(0, limit - has) },
-    done: rows.every((r) => r.state === "ready" || r.state === "resized"),
+    room: { has, limit, need: missing.length, ok },
   };
 }
 

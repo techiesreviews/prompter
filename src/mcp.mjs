@@ -32,7 +32,7 @@ const savedSchema = { type: "string", description: "The day the script was last 
 const titleSchema = { type: "string", description: `The video's title (for example "Black Friday hosting stack"; at most ${NAME_MAX} characters). The prompter saves OBS recordings of this script in a folder named after it. Always pass it; if the user has not named the video yet, pass a short working title. A # Title line at the top of the script wins over it.` };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
-export const TOOLS = [
+const TOOLS = [
   {
     name: "get_format",
     title: "Get the prompter script format",
@@ -57,7 +57,7 @@ export const TOOLS = [
 ];
 
 // Only with an agent token: they act on the person's open prompter tab.
-export const TAB_TOOLS = [
+const TAB_TOOLS = [
   {
     name: "show_script",
     title: "Show a script in the prompter",
@@ -110,7 +110,7 @@ export const TAB_TOOLS = [
   },
 ];
 
-export const PROMPTS = [
+const PROMPTS = [
   {
     name: "write_prompter_script",
     title: "Write a prompter script",
@@ -348,7 +348,7 @@ function describeLimit({ max, ms }) {
 }
 
 /** The agent token from an Authorization header, with its birth time, or null when it is malformed or past its time. */
-export function bearer(header, now = Date.now()) {
+function bearer(header, now = Date.now()) {
   const m = String(header || "").match(/^Bearer\s+(\S+)$/i);
   const t = m ? checkToken(m[1], now) : null;
   return t?.ok ? { token: m[1], born: t.born } : null;

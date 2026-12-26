@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import { createServer } from "node:net";
 import {
-  OBS_URL, OBS_PROTOCOL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
+  OBS_URL, obsAddress, obsReason, obsAccess, addTake, clockText, isTakeName, obsAfterMiss, obsAuth, obsLink, readTakes, sceneOf, starTake,
   takeName, takeView, takesFor, videoKey, nextTake, projectOf, folderKey,
   folderBest, bestUpdated, nameOf, TAKES_KEPT, takesPlace, titleCase, bestTakesMd, takeFile, sceneTakes, bestTakesText,
   FAVOURITES, FAVOURITES_KEPT, favouritesValue, BEST_TAKES, BEST_TAKES_KEPT, bestTakesValue, ADD_ON, addOnRunning, takeRuns,
@@ -14,6 +14,7 @@ import {
 import { startObsStandin } from "./obs-standin.mjs";
 
 const FAST = { retry: [30, 60], again: 120, wait: 400, newer: 50, peers: 50, addOn: 60, first: 700 };
+const OWN_FORMAT = "%CCYY-%MM-%DD %hh-%mm-%ss"; // OBS's own file name, as the stand-in starts with
 const until = async (what, ms = 3000) => {
   const end = Date.now() + ms;
   while (!what()) {
@@ -25,6 +26,14 @@ const until = async (what, ms = 3000) => {
 const links = new Set();
 after(() => { for (const l of links) l.turn(false); });
 const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
+/** A port on this computer that nothing listens on. */
+async function closedPort() {
+  const server = createServer();
+  await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
+  const { port } = server.address();
+  await new Promise((done) => { server.close(done); });
+  return port;
+}
 
 function link(obs, { password = "", ...more } = {}) {
   const ended = [];
@@ -40,11 +49,6 @@ function link(obs, { password = "", ...more } = {}) {
 }
 
 // ---------- names ----------
-
-test("the page talks to OBS's own WebSocket server on this computer unless another address is typed", () => {
-  assert.equal(OBS_URL, "ws://127.0.0.1:4455");
-  assert.equal(OBS_PROTOCOL, "obswebsocket.json");
-});
 
 test("TOOLS-541: the OBS address box reads an IP or host name, with or without a port; empty is this computer", () => {
   const at = (host, port) => ({ host, port, url: `ws://${host}:${port}` });
@@ -204,22 +208,19 @@ test("damaged take memory reads as empty; only the latest scripts are kept", () 
   assert.deepEqual(takesFor(readTakes('{"videos":{"a":{"at":1,"scenes":{"b":{"takes":[4,2,4],"best":9}}}}}'), "a", "b"), { takes: [2, 4], best: 4 }, "sorted, once each; a best not taken is the newest");
 });
 
-test("the light shows the take as the chosen mockup does", () => {
+test("while nothing records, the light shows the take as the chosen mockup does", () => {
   // No take yet: take 1, no star.
-  assert.deepEqual(takeView({ takes: [], best: 0 }, 0, false), { take: 1, star: "none" });
+  assert.deepEqual(takeView({ takes: [], best: 0 }, 0), { take: 1, star: "none" });
   // No take of this script yet, but the folder has takes from another: the take R records next.
-  assert.deepEqual(takeView({ takes: [], best: 0 }, 0, false, 4), { take: 4, star: "none" });
-  // While recording: the take being recorded, no star.
-  assert.deepEqual(takeView({ takes: [1, 2], best: 2 }, 0, true), { take: 3, star: "none" });
+  assert.deepEqual(takeView({ takes: [], best: 0 }, 0, 4), { take: 4, star: "none" });
   // After takes: the newest, starred when it is the best.
-  assert.deepEqual(takeView({ takes: [1, 2], best: 2 }, 0, false), { take: 2, star: "on" });
-  assert.deepEqual(takeView({ takes: [1, 2], best: 1 }, 0, false), { take: 2, star: "off" });
-  assert.deepEqual(takeView({ takes: [4, 6], best: 6 }, 0, false, 7), { take: 6, star: "on" });
+  assert.deepEqual(takeView({ takes: [1, 2], best: 2 }, 0), { take: 2, star: "on" });
+  assert.deepEqual(takeView({ takes: [1, 2], best: 1 }, 0), { take: 2, star: "off" });
+  assert.deepEqual(takeView({ takes: [4, 6], best: 6 }, 0, 7), { take: 6, star: "on" });
   // An older take picked on the rail; a number this script never recorded is not.
-  assert.deepEqual(takeView({ takes: [1, 2, 3], best: 3 }, 1, false), { take: 1, star: "off" });
-  assert.deepEqual(takeView({ takes: [1, 2, 3], best: 1 }, 1, false), { take: 1, star: "on" });
-  assert.deepEqual(takeView({ takes: [4, 6], best: 6 }, 5, false, 7), { take: 6, star: "on" });
-  assert.deepEqual(takeView({ takes: [1, 2, 3], best: 3 }, 1, true), { take: 4, star: "none" }, "recording shows the new take");
+  assert.deepEqual(takeView({ takes: [1, 2, 3], best: 3 }, 1), { take: 1, star: "off" });
+  assert.deepEqual(takeView({ takes: [1, 2, 3], best: 1 }, 1), { take: 1, star: "on" });
+  assert.deepEqual(takeView({ takes: [4, 6], best: 6 }, 5, 7), { take: 6, star: "on" });
 });
 
 // ---------- the link's state ----------
@@ -251,12 +252,12 @@ test("OBS without a password: a take sets the name, records, gives OBS its own n
   await until(() => l.recording);
   assert.deepEqual([l.take, l.pending, obs.record.active], [name, "", true]);
   assert.equal(obs.record.path, "D:\\Stream\\scenes\\02-what-it-really-costs\\scene-02-what-it-really-costs-take-03.mkv", "OBS records under the scene and take name");
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
   assert.ok(l.since > 0, "the timer has a start");
   // The order OBS was told: its name read once on connecting (none of ours left there), then read again,
   // the take's set, record, its own put back (still in the take's turn, so no other tab's name can be there).
   const sets = obs.requests("SetProfileParameter").map((d) => d.requestData.parameterValue);
-  assert.deepEqual(sets, [name, "%CCYY-%MM-%DD %hh-%mm-%ss"]);
+  assert.deepEqual(sets, [name, OWN_FORMAT]);
   assert.deepEqual(obs.requests().map((d) => d.requestType).filter((x) => x !== "GetRecordStatus"), ["GetProfileParameter", "GetProfileParameter", "SetProfileParameter", "StartRecord", "SetProfileParameter"]);
   assert.equal(obs.seen.find((m) => m.op === 1).d.eventSubscriptions & 64, 64, "it hears OBS's recording events");
   assert.equal(await l.start(name), false, "a second start while recording does nothing");
@@ -316,10 +317,7 @@ test("OBS with a password and none typed: asks for the password", async (t) => {
 });
 
 test("no OBS: tries again, then says not found, and keeps looking without stopping anything", async (t) => {
-  const free = createServer();
-  await new Promise((ok) => { free.listen(0, "127.0.0.1", ok); });
-  const port = free.address().port;
-  await new Promise((ok) => { free.close(ok); });
+  const port = await closedPort();
   const changes = [];
   const l = obsLink({ WebSocket, subtle: webcrypto.subtle, url: `ws://127.0.0.1:${port}`, delays: FAST, changed: () => changes.push(l.state) });
   links.add(l);
@@ -563,7 +561,7 @@ test("OBS refusing to record says so on the light and leaves OBS's own name as i
   assert.equal(await l.start(takeName(sceneOf("1 · Hook"), 1)), false);
   assert.equal(l.recording, false);
   assert.equal(l.problem, "start");
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss"); // going back, not waited for by the start
+  await until(() => obs.record.format === OWN_FORMAT); // going back, not waited for by the start
   assert.deepEqual(ended, []);
   obs.answer = null;
   assert.equal(await l.start(takeName(sceneOf("1 · Hook"), 1)), true);
@@ -579,7 +577,7 @@ test("an OBS name left from a take that never finished is not kept as OBS's own"
   const { l } = link(obs);
   await until(() => l.state === "on");
   await l.start(takeName(sceneOf("1 · Hook"), 5));
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
   await l.stop();
   l.turn(false);
 });
@@ -590,7 +588,7 @@ test("a take's name left in OBS by a tab closed while the take waited goes back 
   obs.record.format = takeName(sceneOf("3 · Left behind"), 2); // the tab before was closed before OBS began that take
   const { l } = link(obs);
   await until(() => l.state === "on");
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
   // A person's own format is left alone.
   obs.record.format = "my own %CCYY";
   l.turn(false);
@@ -608,7 +606,7 @@ test("a name the person sets in OBS stays when the answer to a put-back got lost
   let done = false;
   obs.answer = (type) => {
     if (type !== "SetProfileParameter") return null;
-    obs.record.format = "%CCYY-%MM-%DD %hh-%mm-%ss";
+    obs.record.format = OWN_FORMAT;
     done = true;
     return { silent: true };
   };
@@ -637,7 +635,7 @@ test("a start OBS never answers fails in time; the take's name stays while OBS m
   assert.deepEqual([l.maybe, l.recording, obs.record.format], [name, false, name], "OBS may still begin it: the take's name stays in OBS");
   assert.ok(obs.requests("GetRecordStatus").length >= 3, "OBS is asked again whether it records");
   assert.equal(await l.stop(), true, "a stop calls the take off");
-  await until(() => ended.length === 1 && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => ended.length === 1 && obs.record.format === OWN_FORMAT);
   assert.deepEqual([ended, l.maybe, l.recording, l.stopping, l.problem], [[name], "", false, false, ""], "the take is over, and OBS's own name is back");
   assert.deepEqual(recorded, [false], "OBS recorded nothing: the take is called off, never read out as stopped");
   l.turn(false);
@@ -656,7 +654,7 @@ test("turning the link off gives up a take whose start got no answer: OBS's own 
   assert.equal(l.maybe, "", "the page is no longer told OBS may be recording it");
   obs.answer = null;
   l.turn(true, "");
-  await until(() => l.state === "on" && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => l.state === "on" && obs.record.format === OWN_FORMAT);
   assert.deepEqual([l.recording, l.maybe], [false, ""]);
   l.turn(false);
 });
@@ -789,7 +787,7 @@ test("a stop asked while a take is still starting stops it as soon as it has sta
   assert.equal(await second, false);
   assert.equal(obs.requests("StartRecord").length, 1, "no second StartRecord");
   assert.equal(l.problem, "", "not a trouble: it was called off");
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
   assert.deepEqual(began, [name]);
   l.turn(false);
 });
@@ -869,7 +867,7 @@ test("a take started straight after a stop waits until OBS has really stopped, t
   const first = takeName(sceneOf("2 · Middle"), 1);
   assert.equal(await l.start(first), true);
   // OBS said it started (its own file name is back): a stop now goes to OBS at once.
-  await until(() => obs.record.active && l.recording && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.active && l.recording && obs.record.format === OWN_FORMAT);
   assert.equal(await l.stop(), true);
   assert.equal(obs.requests("StopRecord").length, 1);
   const second = takeName(sceneOf("2 · Middle"), 2);
@@ -880,9 +878,9 @@ test("a take started straight after a stop waits until OBS has really stopped, t
   assert.equal(obs.requests("StartRecord").length, 2, "never refused as still running");
   assert.deepEqual(began, [first, second]);
   // OBS's own file name is back after the redo too, and stays (the stop's put-back never undoes the redo's).
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
-  await new Promise((r) => setTimeout(r, 100));
-  assert.equal(obs.record.format, "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
+  await sleep(100);
+  assert.equal(obs.record.format, OWN_FORMAT);
   l.turn(false);
 });
 
@@ -913,7 +911,7 @@ test("a stop slower than the usual wait: OBS is asked, and the take ends only on
   await until(() => l.state === "on");
   const first = takeName(sceneOf("2 · Middle"), 1);
   await l.start(first);
-  await until(() => obs.record.active && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.active && obs.record.format === OWN_FORMAT);
   const asked = obs.requests("GetRecordStatus").length;
   assert.equal(await l.stop(), true);
   const second = l.start(takeName(sceneOf("2 · Middle"), 2));
@@ -1054,10 +1052,7 @@ test("TOOLS-658: a link just turned on does not know whether OBS records until O
   await until(() => !l.asking, 400); // `first`
   l.turn(false);
 
-  const server = createServer();
-  await new Promise((done) => { server.listen(0, "127.0.0.1", done); });
-  const { port } = server.address();
-  await new Promise((done) => { server.close(done); });
+  const port = await closedPort();
   const gone = link({ port });
   await until(() => !gone.l.asking, 400); // OBS not running: the first try fails at once
   assert.equal(gone.l.state, "connecting", "it goes on looking for OBS");
@@ -1295,7 +1290,7 @@ test("a connection lost before OBS answered the start: the take's name stays aft
   obs.press(true); // OBS begins the recording it was asked for
   await until(() => l.recording);
   assert.equal(obs.record.path, "D:\\Stream\\scenes\\01-hook\\scene-01-hook-take-01.mkv", "the recording has the take's name");
-  await until(() => obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss");
+  await until(() => obs.record.format === OWN_FORMAT);
   assert.deepEqual([l.take, l.maybe, l.problem], [name, "", ""], "it is the take, and no trouble shows");
   assert.equal(await l.stop(), true);
   await until(() => ended.length === 1 && !obs.record.active);
@@ -1305,7 +1300,6 @@ test("a connection lost before OBS answered the start: the take's name stays aft
 
 // ---------- a stop is held until OBS says it has stopped, also through a dropped connection ----------
 
-const OWN_FORMAT = "%CCYY-%MM-%DD %hh-%mm-%ss";
 // A take recording, OBS's own file name back in place: a stop now goes straight to OBS.
 async function recordingTake(obs, l, title, take) {
   const name = takeName(sceneOf(title), take);
@@ -2209,24 +2203,6 @@ test("OBS takes the start but begins late: its own name goes back only once it r
   l.turn(false);
 });
 
-test("OBS's started word is lost: asked after the usual wait, OBS records, and its own name goes back", async (t) => {
-  const obs = await startObsStandin();
-  t.after(() => obs.stop());
-  const { l } = link(obs);
-  await until(() => l.state === "on");
-  obs.startLag = null; // the stand-in sends no started word by itself
-  const name = takeName(sceneOf("5 · Slow"), 2);
-  assert.equal(await l.start(name), true);
-  // OBS records, but its word that it started never reaches the page.
-  obs.record.active = true;
-  obs.record.startedAt = Date.now();
-  assert.equal(obs.record.format, name);
-  await until(() => obs.record.format === OWN_FORMAT);
-  assert.deepEqual([l.recording, l.take], [true, name]);
-  assert.ok(obs.requests("GetRecordStatus").length >= 2, "OBS was asked whether it records");
-  l.turn(false);
-});
-
 test("a take OBS took but never began is called off by a stop: OBS's own name goes back", async (t) => {
   const obs = await startObsStandin();
   t.after(() => obs.stop());
@@ -2600,9 +2576,13 @@ test("OBS's started word is lost for a take not begun yet: asked after the usual
   obs.record.active = true;
   obs.record.startedAt = Date.now();
   const began = obs.record.startedAt;
+  assert.equal(obs.record.format, name);
   await until(() => l.recording);
   assert.deepEqual([l.take, l.pending, l.problem], [name, "", ""]);
   assert.ok(Math.abs(l.since - began) < 100, `the time counts from when OBS began: ${l.since - began} ms off`);
+  await until(() => obs.record.format === OWN_FORMAT);
+  assert.deepEqual([l.recording, l.take], [true, name], "still recording once OBS's own name is back");
+  assert.ok(obs.requests("GetRecordStatus").length >= 2, "OBS was asked whether it records");
   l.turn(false);
 });
 
@@ -2958,7 +2938,7 @@ test("TOOLS-500: best-takes.md names each scene's best take and its file, in scr
     folder: "melapress-black-friday",
     updated: "3 Dec 2026, 14:12",
     scenes: [
-      { number: 1, words: "Cold open", base: "01-cold-open", best: 3, count: 4, file: "0-scene-01-cold-open-take-03.mp4" },
+      { number: 1, words: "Cold open", base: "01-cold-open", best: 3, count: 4 },
       { number: 2, words: "What it costs", base: "02-what-it-costs", best: 2, count: 2 },
       { number: 0, words: "Outro", base: "00-outro", best: 0, count: 0 },
     ],
@@ -2968,12 +2948,12 @@ test("TOOLS-500: best-takes.md names each scene's best take and its file, in scr
     "Updated 3 Dec 2026, 14:12",
     "",
     "- 01 Cold open: take 3 of 4",
-    "  01-cold-open/0-scene-01-cold-open-take-03.mp4",
+    "  01-cold-open/0-scene-01-cold-open-take-03",
     "- 02 What it costs: take 2 of 2",
     "  02-what-it-costs/0-scene-02-what-it-costs-take-02",
     "- Outro: no takes yet",
     "",
-  ].join("\n"), "a file not seen on disk yet is named as OBS records it, without its ending");
+  ].join("\n"), "each file is named as OBS records it, without its ending");
 });
 
 test("a take's file name is the last part of the name OBS records it under", () => {

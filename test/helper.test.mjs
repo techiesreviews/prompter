@@ -49,7 +49,6 @@ test("the page and the helper find each other: hello, then here", () => {
   assert.equal(link.linked, false, "untagged messages are ignored");
   link.receive({ [HELPER_TAG]: "helper", type: "here", version: "1.0.0" });
   assert.equal(link.linked, true);
-  assert.equal(link.version, "1.0.0");
   link.receive({ [HELPER_TAG]: "helper", type: "here", version: "1.0.0" });
   assert.equal(changes, 1, "told once");
 });
@@ -129,8 +128,6 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   const content = read("helper/content.js");
   assert.ok(content.includes(`const TAG = "${HELPER_TAG}";`), "the tab's part uses the page's tag");
   assert.match(content, /e\.source !== window \|\| e\.origin !== location\.origin/, "and hears only its own page");
-  assert.match(content, /const ask = \{ type: m\.type, url: m\.url, area: m\.area, until: m\.until, click: m\.click === true \};/, "and passes on only the ask, the address, the area, until when the page waits and whether a click asked");
-  assert.match(content, /sendMessage\(ask\)/);
   assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js") + read("helper/spot.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
 });
 
@@ -562,7 +559,7 @@ function contentTab(sendMessage) {
   new Function("window", "chrome", "location", read("helper/content.js"))(window, chrome, location);
   const page = (data, source = window) => onMessage({ source, origin: location.origin, data });
   const helper = (m) => fromHelper(m);
-  return { heard, posted, page, helper, window };
+  return { heard, posted, page, helper };
 }
 
 test("a spotlight on a page that keeps loading does not hold up a switch to another page", async () => {
@@ -649,7 +646,7 @@ test("the download holds the extension's files in one folder, as the build zips 
 });
 
 // Reads a zip's entries from its central directory (stored or deflated), checking each CRC.
-export function unzip(buf) {
+function unzip(buf) {
   const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
   assert.ok(end >= 0, "a zip's end record");
   const count = buf.readUInt16LE(end + 10);

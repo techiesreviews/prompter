@@ -83,7 +83,7 @@ export function zipStore(entries) {
 }
 
 /** Shared component styles inlined into the page's style at its marker. */
-export const UI_CSS = ["src/ui/range-field.css"];
+const UI_CSS = ["src/ui/range-field.css"];
 
 /** Inline the page script: the shared modules, then the app, in one function scope. */
 export function pageScript(files = INLINED, source = read) {
@@ -164,7 +164,7 @@ ${host === LIVE_HOST ? "" : "  X-Robots-Tag: noindex\n"}/fonts/*
   for (const file of FONTS) copyFileSync(join(root, "fonts", file), join(dir, "fonts", file));
   mkdirSync(join(dir, "helper"), { recursive: true });
   writeFileSync(join(dir, "helper", "prompter-helper.zip"), zipStore(HELPER_FILES.map((file) => [`prompter-helper/${file}`, readFileSync(join(root, "helper", file))])));
-  return { html, headers, hash, dir };
+  return { html, headers, dir };
 }
 
 if (import.meta.main) {

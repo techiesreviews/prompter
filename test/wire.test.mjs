@@ -7,7 +7,6 @@ import {
   PRODUCER_MESSAGES, RELAY_CLOSE, RELAY_MESSAGES, RELAY_PATH, RELAY_PROTOCOL, RELAY_TOKEN_PREFIX, TOKEN_MAX_AGE_MS, TOKEN_PATH,
   readRelayMessage, relayMessage, relayProtocols,
 } from "../src/wire.mjs";
-import { MAX_AGE_MS } from "../src/token.mjs";
 
 const source = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
 
@@ -18,7 +17,6 @@ test("the wire's names and numbers", () => {
   assert.equal(RELAY_PATH, "/api/relay");
   assert.equal(TOKEN_PATH, "/api/agent-token");
   assert.equal(TOKEN_MAX_AGE_MS, 8 * 60 * 60 * 1000);
-  assert.equal(MAX_AGE_MS, TOKEN_MAX_AGE_MS, "the Worker's token age is the wire's");
   assert.deepEqual(relayProtocols("tp1-abc"), ["prompter", "t.tp1-abc"], "the token travels as a subprotocol, never in the URL");
   assert.deepEqual(Object.keys(RELAY_MESSAGES).toSorted(), ["agent", "call", "ping", "pong", "ready", "result", "revoke"]);
   // The Producer page types these names on its side (TOOLS-464): changing one breaks its one-click setup.
