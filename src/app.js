@@ -1647,7 +1647,7 @@ function drawRecord() {
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
   const trouble = state !== "on" ? OBS_LIGHT[why] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
-  const view = takeView(counts, scene ? picked[folder] : 0, false, next);
+  const view = takeView(counts, scene ? picked[folder] : 0, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
   // A stop asked while OBS is out of reach waits for it: the light says so before the trouble. Also for
@@ -1709,7 +1709,7 @@ function drawRail(book, video) {
   const project = projectHere();
   const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
     const { i, scene, folder } = t;
-    const view = takeView(t, picked[folder], false);
+    const view = takeView(t, picked[folder]);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
@@ -1881,7 +1881,6 @@ async function starFile(i, take) {
   const keys = [`${folder}:${take}`, ...(was ? [`${folder}:${was}`] : [])];
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
-  drawFiles();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
   const sent = await sendFavourites(scene.base);
   if (!sent || !prefs.read("bestMark")) return; // the moved files flash only once OBS has the star (Plain picked meanwhile: none sent)
@@ -2005,7 +2004,7 @@ function starShownTake() {
   const video = videoHere();
   const folder = folderHere(scene);
   const book = takesBook();
-  const { take } = takeView(takesFor(book, video, folder), picked[folder], false, nextTake(book, folder));
+  const { take } = takeView(takesFor(book, video, folder), picked[folder], nextTake(book, folder));
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
@@ -2365,7 +2364,7 @@ function takeSites() {
 // A page through the helper: its tab comes to the front, opened there the first time. Failing (no
 // answer, the helper gone), the words keep scrolling, nothing pops up and the screen stays as it was:
 // Text only's strip says Missed, with Open.
-function helperShow(script, si, li, url, fromUser, opens) {
+function helperShow(script, si, li, url, fromUser) {
   const link = script.sections[si].links[li];
   const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
   if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
@@ -2378,7 +2377,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
   if (!fromUser && url === script.shownUrl) return;
   const n = ++helperSeq;
   // Only a click (a link button, a key 1 to 9, Missed's Open) may open a new main screen in the helper.
-  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(fromUser) }).then((reply) => {
     if (!scripts.current(script)) return;
     // The pre-open state of the page: a page whose tab could not be made or found failed (also when a
     // newer page went meanwhile), and is ready once shown.
@@ -2637,12 +2636,10 @@ function screenUrl(url) {
   } catch { return url; }
 }
 
-// `opens`: with the helper, whether this may open a new main screen; a pre-open run's steps pass
-// false, as their window is already open and one closed meanwhile must stay closed.
-function showLink(si, li, fromUser, opens = fromUser) {
+function showLink(si, li, fromUser) {
   // A link chosen by hand (its button, a key 1 to 9, Missed's Open) is the newest choice: the run stops
   // and the main screen keeps it; the pages left open on the next Connect.
-  if (fromUser && opens && prepRun) endPrep(false);
+  if (fromUser && prepRun) endPrep(false);
   if (fromUser) scripts.unsettle(); // a scroll just before the click sends no page over it
   if (!fromUser && prepRun) return; // the pages are pre-opening on the main screen; the run puts the reading line's back after
   const script = scripts.now;
@@ -2650,7 +2647,7 @@ function showLink(si, li, fromUser, opens = fromUser) {
   if (!s || !s.links[li]) return;
   const link = s.links[li];
   const url = screenUrl(link.url);
-  if (helper.linked) { helperShow(script, si, li, url, fromUser, opens); return; } // no cut-off sites there: its tabs keep no link to this page
+  if (helper.linked) { helperShow(script, si, li, url, fromUser); return; } // no cut-off sites there: its tabs keep no link to this page
   // During the first Connect's placement wait, a link button is the newest choice: nothing held
   // before it goes over it when the wait ends.
   if (placing && fromUser) placingHeld = { script, done: true };
@@ -3832,8 +3829,10 @@ function onVoiceResult(e) {
   const place = retakeSpeech?.first === first ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
   retakeSpeech = { ...retakeHearing(retakeSpeech, heard, now), first, place };
   const hold = voiceHeld(voiceHold, heard, now, askShowing);
-  // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
-  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
+  // Held back: none of its words are followed. Once the speech service has finished every result, the wait
+  // after a hand scroll (voiceAt) ends here too, and only the results after these count, so the reader's
+  // first phrase after the hold is followed.
+  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceSettled(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const follow = retakeSpeech.pending || retakeSpeech.command ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;

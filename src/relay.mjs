@@ -6,8 +6,7 @@
 // expiresAt erases the note. Nothing is logged. What it says on the wire comes from wire.mjs.
 import { DurableObject } from "cloudflare:workers";
 import { agentInfo } from "./guard.mjs";
-import { MAX_AGE_MS } from "./token.mjs";
-import { RELAY_CLOSE, RELAY_PROTOCOL, readRelayMessage, relayMessage } from "./wire.mjs";
+import { RELAY_CLOSE, RELAY_PROTOCOL, readRelayMessage, relayMessage, TOKEN_MAX_AGE_MS } from "./wire.mjs";
 
 export const ALARM_SLACK_MS = 60_000;
 const MAX_CALL_MS = 35_000;
@@ -28,7 +27,7 @@ export class Relay extends DurableObject {
   }
   valid(meta) {
     const now = this.now();
-    return !!meta && !meta.revoked && now - meta.createdAt < MAX_AGE_MS && now < meta.expiresAt;
+    return !!meta && !meta.revoked && now - meta.createdAt < TOKEN_MAX_AGE_MS && now < meta.expiresAt;
   }
   // Every write sets the alarm, so no note outlives its expiry.
   async save(meta) {
@@ -49,14 +48,14 @@ export class Relay extends DurableObject {
     const now = this.now();
     let meta = await this.meta();
     const [client, server] = Object.values(new WebSocketPair());
-    const late = !meta && !(born > 0 && now - born < MAX_AGE_MS);
+    const late = !meta && !(born > 0 && now - born < TOKEN_MAX_AGE_MS);
     if (late || (meta && !this.valid(meta))) {
       // Not kept: accepted only to say why (`forget` makes the tab forget the token), then closed.
       server.accept();
       server.close(RELAY_CLOSE.forget, meta?.revoked ? "revoked" : "expired");
     } else {
       if (!meta) {
-        meta = { createdAt: born, expiresAt: born + MAX_AGE_MS, revoked: false, agent: this.earlyAgent ?? null };
+        meta = { createdAt: born, expiresAt: born + TOKEN_MAX_AGE_MS, revoked: false, agent: this.earlyAgent ?? null };
         this.earlyAgent = null;
         await this.save(meta);
       }
@@ -81,7 +80,7 @@ export class Relay extends DurableObject {
       // Disconnect MCP. The revoked note stays until its alarm, so the token is refused until it
       // would have expired anyway. Without a note (rare) it is kept as long as any token could live.
       const now = this.now();
-      const meta = (await this.meta()) ?? { createdAt: now, expiresAt: now + MAX_AGE_MS };
+      const meta = (await this.meta()) ?? { createdAt: now, expiresAt: now + TOKEN_MAX_AGE_MS };
       await this.save({ ...meta, revoked: true, agent: null });
       for (const p of this.pending.values()) p.done({ status: "unauthorized" });
       for (const s of this.ctx.getWebSockets()) { try { s.close(RELAY_CLOSE.forget, "revoked"); } catch { /* closed */ } }
@@ -105,7 +104,7 @@ export class Relay extends DurableObject {
   // Called by the Worker for each MCP request; message.born is the token's birth time.
   // Answers { status: "ok" | "unauthorized" | "no-tab" | "timeout", result?, error? }.
   async op(message) {
-    if (!(message.born > 0) || this.now() - message.born >= MAX_AGE_MS) return { status: "unauthorized" };
+    if (!(message.born > 0) || this.now() - message.born >= TOKEN_MAX_AGE_MS) return { status: "unauthorized" };
     const meta = await this.meta();
     // No note yet: the tab has not reached the relay (still connecting, or its socket is blocked).
     // A young token without a note was never revoked (a revoked note stays until its alarm), so

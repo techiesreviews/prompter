@@ -10,7 +10,6 @@
 // The Worker, the relay and the tests share this file; its only import is the wire list (its age).
 import { TOKEN_MAX_AGE_MS } from "./wire.mjs";
 
-export const MAX_AGE_MS = TOKEN_MAX_AGE_MS;
 export const FUTURE_SLACK_MS = 60_000;
 export const TOKEN_RE = /^tp1-([0-9a-z]{8,10})-([A-Za-z0-9_-]{43})$/;
 const SALT = "techies-prompter/relay/v1";
@@ -27,7 +26,7 @@ export function checkToken(token, now = Date.now()) {
   if (!m) return { ok: false, reason: "invalid" };
   const born = parseInt(m[1], 36);
   if (born > now + FUTURE_SLACK_MS) return { ok: false, reason: "invalid" };
-  return now - born < MAX_AGE_MS ? { ok: true, born } : { ok: false, reason: "expired" };
+  return now - born < TOKEN_MAX_AGE_MS ? { ok: true, born } : { ok: false, reason: "expired" };
 }
 
 /** The relay object's name: a salted SHA-256 of the token, so the object never sees the token itself. */

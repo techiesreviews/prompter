@@ -145,8 +145,14 @@ export function suggestionQueue({ now = Date.now } = {}) {
       return take();
     },
     boxOpen: (liveShow) => items.length > 0 && (opened || (Boolean(liveShow) && !aside)),
-    shown: (t = now()) => pushedAt !== null && t - pushedAt < SUGGESTION_STALE_MS && items.length > 0,
-    staleIn: (t = now()) => (pushedAt === null ? 0 : Math.max(0, pushedAt + SUGGESTION_STALE_MS - t)),
+    shown() {
+      const t = now();
+      return pushedAt !== null && t - pushedAt < SUGGESTION_STALE_MS && items.length > 0;
+    },
+    staleIn() {
+      const t = now();
+      return pushedAt === null ? 0 : Math.max(0, pushedAt + SUGGESTION_STALE_MS - t);
+    },
     get items() { return items.map(copy); },
     get at() { return at; },
     get current() { return items[at] ? copy(items[at]) : null; },

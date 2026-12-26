@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEMO_SCRIPT, parse } from "../src/core.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { retakeHearing, retakeLines, retakeSentence, commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHeldStep, voiceHoldSession, voiceSession, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
+import { retakeHearing, retakeLines, retakeSentence, commonWord, followStart, followWords, heardLink, sameWord, speechWords, voiceAt, wordSpans, voiceHeld, voiceHoldSession, voiceSession, voiceSettled, voiceStart, voiceStep, voiceLinks, voiceUnheld, VOICE_FREE, VOICE_PAUSE_MS } from "../src/follow.mjs";
 
 const script = [
   "Writing scripts takes too long.",
@@ -510,7 +510,7 @@ test("voice at the reading line: a phrase heard at a hand scroll that finishes w
       if (next !== hold) {
         hold = next;
         heard = results;
-        voice = voiceHeldStep(voice, results);
+        voice = voiceSettled(voice, results);
         continue;
       }
       heard = voiceUnheld(results, hold);
@@ -543,7 +543,7 @@ test("voice at the reading line: a phrase heard at a hand scroll that finishes w
   const again = voiceAt(quiet.voice, 6, 6, finished);
   assert.deepEqual([again.from, again.waiting], [2, false]);
   assert.equal(run(again, [[[...finished, said("one question keeps you", false)], 300 + VOICE_PAUSE_MS, false]]).line, 6);
-  assert.match(readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8"), /voiceHeard = heard; script\.voice = voiceHeldStep\(script\.voice, heard\)/, "the page ends the wait on held events too");
+  assert.match(readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8"), /voiceHeard = heard; script\.voice = voiceSettled\(script\.voice, heard\)/, "the page ends the wait on held events too");
   // Scrolled by hand while the box holds an unfinished phrase: a wait starts, and the held event that
   // finishes the phrase ends it, so the new phrase after the pause is followed from line 3.
   const start = voiceStep(lines, voiceStart(6), [before[0]]).voice;
@@ -552,10 +552,10 @@ test("voice at the reading line: a phrase heard at a hand scroll that finishes w
   assert.deepEqual([run(start, [...during, held[1]]).voice.waiting, run(start, [...during, held[1]]).voice.from], [false, 2], "the held phrase finishing ends the wait");
   assert.deepEqual(run(start, [...during, ...after.slice(1)]).line, 4, "the new phrase after the pause is followed from line 3");
   // A held event with a result still unfinished keeps the wait: the words still being heard never count.
-  assert.equal(voiceHeldStep(moved, held[0][0]), moved);
+  assert.equal(voiceSettled(moved, held[0][0]), moved);
   // Without a hand scroll there is no wait to end.
   const plain = voiceStep(lines, voiceStart(0), [said("writing scripts takes")]).voice;
-  assert.equal(voiceHeldStep(plain, [said("writing scripts takes"), said("one question")]), plain);
+  assert.equal(voiceSettled(plain, [said("writing scripts takes"), said("one question")]), plain);
 });
 
 test("voice at the reading line: a new speech session after a hand scroll starts clean", () => {

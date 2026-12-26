@@ -157,7 +157,7 @@ export function bestTakesMd({ folder, updated, scenes }) {
   for (const s of scenes) {
     const name = `${s.number ? `${pad2(s.number)} ` : ""}${s.words}`;
     if (!s.best) { lines.push(`- ${name}: no takes yet`); continue; }
-    const file = s.file || `${BEST_MARK}${takeFile(s.base, s.best)}`;
+    const file = `${BEST_MARK}${takeFile(s.base, s.best)}`;
     lines.push(`- ${name}: take ${s.best} of ${s.count}`, `  ${s.base}/${file}`);
   }
   return `${lines.join("\n")}\n`;
@@ -287,7 +287,7 @@ export function sceneTakes(sections, project, book, video) {
  * must never come back.
  */
 export function nextTake(book, base) {
-  let most = Object.hasOwn(book.highest || {}, base) ? book.highest[base] : 0;
+  let most = Object.hasOwn(book.highest, base) ? book.highest[base] : 0;
   for (const v of Object.values(book.videos)) if (Object.hasOwn(v.scenes, base)) most = Math.max(most, ...v.scenes[base].takes);
   return most + 1;
 }
@@ -298,7 +298,7 @@ export function nextTake(book, base) {
  * moves the mark; kept in `favourite` too, so letting that script go never moves it either. 0 before any take.
  */
 export function folderBest(book, base) {
-  const kept = Object.hasOwn(book.favourite || {}, base) ? book.favourite[base] : null;
+  const kept = Object.hasOwn(book.favourite, base) ? book.favourite[base] : null;
   let most = kept ? { best: kept.take, seen: [kept.chose, Infinity] } : null;
   for (const v of Object.values(book.videos)) {
     if (!Object.hasOwn(v.scenes, base)) continue;
@@ -319,8 +319,8 @@ function withScene(book, video, base, scene, at, name = "") {
   const kept = name || v.name;
   const videos = { ...book.videos, [video]: { at, ...(kept ? { name: kept } : {}), scenes: { ...v.scenes, [base]: scene } } };
   const keep = Object.entries(videos).sort((a, b) => b[1].at - a[1].at).slice(0, TAKES_KEPT);
-  const highest = { ...book.highest, [base]: Math.max(book.highest?.[base] || 0, ...scene.takes) };
-  const was = book.favourite?.[base];
+  const highest = { ...book.highest, [base]: Math.max(book.highest[base] || 0, ...scene.takes) };
+  const was = book.favourite[base];
   const favourite = !was || scene.chose >= was.chose ? { ...book.favourite, [base]: { take: scene.best, chose: scene.chose } } : { ...book.favourite };
   return { videos: Object.fromEntries(keep), highest, favourite };
 }
@@ -358,8 +358,7 @@ export function starTake(book, video, base, take, at = book.videos[video]?.at ||
  * any the take R records next. The star shows once there is a take and nothing records: "on" when
  * the shown take is the best.
  */
-export function takeView({ takes, best }, picked, recording, next = (takes.at(-1) || 0) + 1) {
-  if (recording) return { take: next, star: "none" };
+export function takeView({ takes, best }, picked, next = (takes.at(-1) || 0) + 1) {
   const take = (takes.includes(picked) ? picked : 0) || takes.at(-1) || next;
   return { take, star: takes.length ? (best === take ? "on" : "off") : "none" };
 }
@@ -617,7 +616,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
   /** `asking` never lasts longer than this, whatever OBS does. */
   function waitForAnswer() {
     cancel(askingWait);
-    askingWait = later(() => { if (link.asking) set({ asking: false }); }, delays.first ?? OBS_DELAYS.first);
+    askingWait = later(() => { if (link.asking) set({ asking: false }); }, delays.first);
   }
 
   /** Try again now (a click on the light while OBS is not there or refused the password). */
@@ -707,7 +706,7 @@ export function obsLink({ WebSocket = globalThis.WebSocket, subtle = globalThis.
 
   function miss() {
     if (!link.on) return;
-    const next = obsAfterMiss(link.state === "on" ? "on" : link.state, link.misses);
+    const next = obsAfterMiss(link.state, link.misses);
     set({ state: next.state, misses: next.misses, asking: false });
     cancel(timer);
     timer = later(() => { if (link.on && !sock) connect(); }, next.retry >= 0 ? delays.retry[next.retry] : delays.again);

@@ -6,7 +6,8 @@ import { decodeScript, EXAMPLE_SCRIPT, PRESETS, readHash } from "../src/core.mjs
 import { RATE_LIMIT } from "../src/limiter.mjs";
 import { memoryLimiter } from "../src/guard.mjs";
 import { handleMcp, MAX_BODY_BYTES, NOT_OPEN } from "../src/mcp.mjs";
-import { MAX_AGE_MS, newToken } from "../src/token.mjs";
+import { newToken } from "../src/token.mjs";
+import { TOKEN_MAX_AGE_MS } from "../src/wire.mjs";
 
 const { default: worker } = await import("../src/worker.mjs");
 
@@ -156,11 +157,9 @@ test("make_prompter_link can put the script's save date in the link", async () =
     assert.match(refused.content[0].text, /"saved" must be a date like 2026-11-10/);
   }
   const { result } = await rpc("tools/list");
-  for (const name of ["make_prompter_link"]) {
-    const tool = result.tools.find((t) => t.name === name);
-    assert.equal(tool.inputSchema.properties.saved.type, "string", `${name} lists saved`);
-    assert.equal(tool.inputSchema.required.includes("saved"), false, "saved is optional");
-  }
+  const tool = result.tools.find((t) => t.name === "make_prompter_link");
+  assert.equal(tool.inputSchema.properties.saved.type, "string", "make_prompter_link lists saved");
+  assert.equal(tool.inputSchema.required.includes("saved"), false, "saved is optional");
 });
 
 test("tool argument errors are tool results with isError", async () => {
@@ -507,7 +506,7 @@ test("token: Disconnect MCP (revoked) or expiry → 401 for every request, also 
   const notification = await live("notifications/initialized", undefined, { relay: fakeRelay({ authorized: false }), id: null });
   assert.equal(notification.status, 401);
   const old = fakeRelay();
-  const expired = await live("tools/list", undefined, { relay: old, now: () => BORN + MAX_AGE_MS });
+  const expired = await live("tools/list", undefined, { relay: old, now: () => BORN + TOKEN_MAX_AGE_MS });
   assert.equal(expired.status, 401);
   assert.equal(old.ops.length, 0, "an expired token never reaches a relay");
   const malformed = await live("tools/list", undefined, { token: "tp1-nope" });

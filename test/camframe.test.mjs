@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAMFRAME_MISSES, CAMFRAME_ORIGIN, CAMFRAME_RETRY_MS, camframeAfterCheck, camframeCall, cueCrossing, cueRest, cueWords, LAYOUT_LARGE, LAYOUT_SMALL, layoutMatches, layoutPlan, layoutProblem, layoutRoomWords, layoutsLine, layoutsWithSaved, layoutsSupported, layoutWants } from "../src/camframe.mjs";
+import { CAMFRAME_ORIGIN, camframeAfterCheck, camframeCall, cueCrossing, cueRest, cueWords, LAYOUT_LARGE, LAYOUT_SMALL, layoutMatches, layoutPlan, layoutProblem, layoutRoomWords, layoutsLine, layoutsWithSaved, layoutsSupported, layoutWants } from "../src/camframe.mjs";
 import { check, classify, faceCue, FACE_SPOTS, formatGuide, parse } from "../src/core.mjs";
 
 test("faceCue: Lex's existing cue lines still work", () => {
@@ -115,8 +115,6 @@ test("cue lines in plain words: what the camera does, and the line's other words
 });
 
 test("camframeAfterCheck: one missed check is not \"not found\"; several in a row are; an answer reconnects", () => {
-  assert.equal(CAMFRAME_MISSES, 3);
-  assert.deepEqual(CAMFRAME_RETRY_MS, [1000, 2000]);
   let s = camframeAfterCheck("on", 0, false);
   assert.deepEqual(s, { state: "reconnecting", misses: 1, retry: 1000 }, "one miss while connected: reconnecting, check again in a second");
   s = camframeAfterCheck(s.state, s.misses, true);
@@ -153,13 +151,10 @@ test("layoutWants: the small corner follows the small size; the large one is 1.5
   assert.deepEqual(layoutWants(288), [
     { name: LAYOUT_SMALL, size: "small", position: "bottom-right" },
     { name: LAYOUT_LARGE, size: 432, position: "right", withinRight: 0.3 },
-  ]);
-  assert.equal(LAYOUT_SMALL, "Live small corner");
-  assert.equal(LAYOUT_LARGE, "Live right large");
+  ], "never replaces or moves the camera by itself");
   assert.equal(layoutWants(300)[1].size, 450, "whatever small size CamFrame shows now");
   assert.equal(layoutWants(500)[1].size, 640, "never past CamFrame's largest camera");
   assert.equal(layoutWants(undefined)[1].size, 432, "no small size given: CamFrame's standard 288");
-  for (const want of layoutWants(288)) assert.equal("replace" in want || "apply" in want, false, "never replaces or moves the camera by itself");
 });
 
 test("layoutMatches: same layout only when kind, size, place and right share agree", () => {
@@ -179,34 +174,30 @@ test("layoutMatches: same layout only when kind, size, place and right share agr
 test("layoutPlan: what is saved, what is missing, what differs, and whether there is room", () => {
   const fresh = layoutPlan(api2());
   assert.deepEqual(fresh.rows.map((r) => [r.name, r.state]), [[LAYOUT_SMALL, "missing"], [LAYOUT_LARGE, "missing"]]);
-  assert.deepEqual(fresh.save.map((s) => s.name), [LAYOUT_SMALL, LAYOUT_LARGE], "small first, while the camera is at its original size");
-  assert.deepEqual(fresh.room, { has: 1, limit: 6, need: 2, ok: true, free: 5 });
-  assert.equal(fresh.smallSize, 288);
-  assert.equal(fresh.largeSize, 432);
-  assert.equal(fresh.done, false);
+  assert.deepEqual(fresh.auto.map((s) => s.name), [LAYOUT_SMALL, LAYOUT_LARGE], "small first, while the camera is at its original size");
+  assert.deepEqual(fresh.room, { has: 1, limit: 6, need: 2, ok: true });
+  assert.deepEqual(fresh.rows.map((r) => r.scene.size), ["small", 432]);
 
   const both = layoutPlan(api2({ scenes: ["Interview", "Live small corner", "Live right large"], sceneDetails: [SMALL_DETAIL, LARGE_DETAIL] }));
   assert.deepEqual(both.rows.map((r) => r.state), ["ready", "ready"]);
-  assert.deepEqual(both.save, []);
-  assert.equal(both.done, true);
+  assert.deepEqual(both.auto, []);
   assert.equal(both.room.ok, true);
 
   // Names match without regard to case, as in CamFrame.
   const lower = layoutPlan(api2({ scenes: ["live small corner"], sceneDetails: [{ ...SMALL_DETAIL, name: "live small corner" }] }));
   assert.deepEqual(lower.rows.map((r) => r.state), ["ready", "missing"]);
-  assert.deepEqual(lower.save.map((s) => s.name), [LAYOUT_LARGE]);
+  assert.deepEqual(lower.auto.map((s) => s.name), [LAYOUT_LARGE]);
 
   // Upper case too, whatever the user's language (toLocaleLowerCase would miss it in Turkish).
   assert.deepEqual(layoutPlan(api2({ scenes: ["LIVE SMALL CORNER"], sceneDetails: [{ ...SMALL_DETAIL, name: "LIVE SMALL CORNER" }] })).rows.map((r) => r.state), ["ready", "missing"]);
 
-  // A small size of 0 or less is not a size: CamFrame's standard 288, the same for both numbers.
-  for (const bad of [0, -5]) assert.deepEqual([layoutPlan(api2({ smallSize: bad })).smallSize, layoutPlan(api2({ smallSize: bad })).largeSize], [288, 432]);
+  // A small size of 0 or less is not a size: CamFrame's standard 288, so the large one is 432.
+  for (const bad of [0, -5]) assert.deepEqual(layoutPlan(api2({ smallSize: bad })).rows.map((r) => r.scene.size), ["small", 432]);
 
   // A Scene of Lex's own with the same name is never saved over without asking.
   const other = layoutPlan(api2({ scenes: ["Live right large"], sceneDetails: [{ ...LARGE_DETAIL, kind: "snapshot" }] }));
   assert.deepEqual(other.rows.map((r) => r.state), ["missing", "different"]);
-  assert.deepEqual(other.save.map((s) => s.name), [LAYOUT_SMALL], "only the missing one; the different one waits for a yes");
-  assert.equal(other.done, false);
+  assert.deepEqual(other.auto.map((s) => s.name), [LAYOUT_SMALL], "only the missing one; the different one waits for a yes");
 
   // A small size that is not 288: the large one is 1.5 times it, and an older 432 Scene now differs.
   const smallOf300 = { smallSize: 300, scenes: ["Live small corner", "Live right large"], sceneDetails: [{ ...SMALL_DETAIL, size: 300 }, { ...LARGE_DETAIL, position: "left" }] };
@@ -214,21 +205,20 @@ test("layoutPlan: what is saved, what is missing, what differs, and whether ther
   assert.equal(layoutPlan(api2({ ...smallOf300, sceneDetails: [SMALL_DETAIL, { ...LARGE_DETAIL, kind: "snapshot" }] })).rows[1].state, "different", "a snapshot Scene is not this layout");
   assert.equal(layoutPlan(api2({ ...smallOf300, sceneDetails: [SMALL_DETAIL, { ...LARGE_DETAIL, followsSmallSize: true }] })).rows[1].state, "different");
   const bigger = layoutPlan(api2({ smallSize: 300, scenes: ["Live small corner", "Live right large"], sceneDetails: [{ ...SMALL_DETAIL, size: 300 }, LARGE_DETAIL] }));
-  assert.equal(bigger.largeSize, 450);
+  assert.deepEqual(bigger.rows.map((r) => r.scene.size), ["small", 450]);
   assert.deepEqual(bigger.rows.map((r) => r.state), ["ready", "resized"], "its own layout at an older size is not someone else's Scene");
   assert.equal(bigger.rows[1].saved, 432, "what was saved");
-  assert.equal(bigger.done, true, "still saved and working, so nothing needs a look");
 });
 
 test("layoutPlan: never saves one of two and then runs out of room; blocks up front", () => {
   const five = ["A", "B", "C", "D", "E"];
   const full = layoutPlan(api2({ scenes: five, sceneDetails: five.map((name) => ({ name, kind: "snapshot" })) }));
-  assert.deepEqual(full.room, { has: 5, limit: 6, need: 2, ok: false, free: 1 });
-  assert.deepEqual(full.save, [], "nothing is saved without room for both");
+  assert.deepEqual(full.room, { has: 5, limit: 6, need: 2, ok: false });
+  assert.deepEqual(full.auto, [], "nothing is saved without room for both");
   const fourPlusOne = ["A", "B", "C", "D", "Live small corner"];
   const roomForLarge = layoutPlan(api2({ scenes: fourPlusOne, sceneDetails: [...fourPlusOne.slice(0, 4).map((name) => ({ name, kind: "snapshot" })), SMALL_DETAIL] }));
   assert.equal(roomForLarge.room.ok, true, "one already there: one more fits");
-  assert.deepEqual(roomForLarge.save.map((s) => s.name), [LAYOUT_LARGE]);
+  assert.deepEqual([roomForLarge.tight, roomForLarge.auto], [true, []], "but it would take the last spare slot, so it does not go by itself");
   const six = ["A", "B", "C", "D", "Live small corner", "Live right large"];
   assert.equal(layoutPlan(api2({ scenes: six, sceneDetails: [...six.slice(0, 4).map((name) => ({ name, kind: "snapshot" })), SMALL_DETAIL, LARGE_DETAIL] })).room.ok, true, "both there: nothing needed");
 });
@@ -244,11 +234,11 @@ test("layoutProblem: CamFrame's refusals and a missed call in plain words", () =
 });
 
 test("layoutRoomWords: how many Scenes to delete in CamFrame, true also after another layout was saved", () => {
-  assert.equal(layoutRoomWords({ has: 1, limit: 6, need: 2, ok: true, free: 5 }), "");
-  assert.equal(layoutRoomWords({ has: 5, limit: 6, need: 2, ok: false, free: 1 }), "No room to save the layouts: CamFrame keeps at most 6 Scenes and has 5, and 2 more are needed, with one slot left free. Delete 2 Scenes you do not use in CamFrame, then turn CamFrame off and on by the record light.");
-  assert.match(layoutRoomWords({ has: 6, limit: 6, need: 1, ok: false, free: 0 }), /has 6, and 1 more is needed, with one slot left free\. Delete 2 Scenes /);
-  assert.match(layoutRoomWords({ has: 6, limit: 6, need: 2, ok: false, free: 0 }), /Delete 3 Scenes /);
-  assert.match(layoutRoomWords({ has: 8, limit: 6, need: 2, ok: false, free: 0 }), /has 8, .* Delete 5 Scenes /, "more Scenes than the limit: all of the extra ones count");
+  assert.equal(layoutRoomWords({ has: 1, limit: 6, need: 2, ok: true }), "");
+  assert.equal(layoutRoomWords({ has: 5, limit: 6, need: 2, ok: false }), "No room to save the layouts: CamFrame keeps at most 6 Scenes and has 5, and 2 more are needed, with one slot left free. Delete 2 Scenes you do not use in CamFrame, then turn CamFrame off and on by the record light.");
+  assert.match(layoutRoomWords({ has: 6, limit: 6, need: 1, ok: false }), /has 6, and 1 more is needed, with one slot left free\. Delete 2 Scenes /);
+  assert.match(layoutRoomWords({ has: 6, limit: 6, need: 2, ok: false }), /Delete 3 Scenes /);
+  assert.match(layoutRoomWords({ has: 8, limit: 6, need: 2, ok: false }), /has 8, .* Delete 5 Scenes /, "more Scenes than the limit: all of the extra ones count");
 });
 
 test("layoutPlan: both layouts ready needs no room, even with more Scenes than the limit", () => {
