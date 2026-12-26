@@ -2,8 +2,8 @@
 // Nothing is stored: scripts arrive in the request body, are checked or
 // encoded in memory, and leave only in the response.
 // With an agent token (Authorization: Bearer, from the page's Wait for MCP)
-// two more tools reach the person's open prompter tab through their relay
-// (see relay.mjs): show_script and get_open_script, plus push_suggestions and
+// four more tools reach the person's open prompter tab through their relay
+// (see relay.mjs): show_script and get_open_script, and push_suggestions and
 // clear_suggestions for the Producer's cues (src/suggestions.mjs). Their scripts
 // and suggestions pass through memory only. Without a token /mcp stays open and stateless.
 import { check, describeProblems, formatGuide, isPreset, makeLink, MAX_SCRIPT_CHARS, NAME_MAX, PRESET_NAMES, readCapped, savedDate, scriptName, SITE } from "./core.mjs";

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Builds dist/: one self-contained index.html (core, the settings table, follow, the open script's state, speech, agent, the relay's wire list and tab
-// link, the Producer's suggestions strip, camframe, the reading line, the main screen's rules, the spotlight's rules, the browser helper link, the range field + app inlined, and the range field's styles), the _headers file whose
+// Builds dist/: one self-contained index.html (the shared modules in INLINED, then app.js, and the range field's styles), the _headers file whose
 // Content-Security-Policy pins that inline script's hash, the two font files
 // (the page falls back to system fonts without them), and the browser helper's zip (helper/prompter-helper.zip).
 // Usage: node scripts/build.mjs [outDir=dist] [--host <host> | --host=<host>]
