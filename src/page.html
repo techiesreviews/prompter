@@ -86,7 +86,6 @@
   /* The record light's popovers and the voice question: focus is a fill, never a ring (3:1 on the panel and the lists). */
   :is(#files-pop, #obs-pop, #screen-pop, #voice-pop) :focus-visible { outline: none; background: var(--strip-focus); }
   #files-pop .star:not([aria-pressed="true"]):focus-visible { color: var(--text); } /* the empty star's dim grey would vanish on the fill */
-  kbd, code { font: 500 0.88em/1.3 var(--font-mono); background: var(--panel-2); border-radius: 4px; padding: 0.05em 0.35em; }
   svg { flex: none; }
   .sr-only, .file-input { position: absolute; inline-size: 1px; block-size: 1px; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
   .btn {
@@ -181,7 +180,7 @@
     overflow-wrap: break-word;
   }
   .section { margin: 0 0 1.4em; padding: 0.5em 0 0.2em; color: var(--text); }
-  .section :is(p, .title) { transition: color 200ms ease-out, border-color 200ms ease-out; }
+  .section :is(p, .title) { transition: color 200ms ease-out; }
   .title {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0.35em 0.8em;
     margin: 0 0 0.6em; font: 500 max(13px, 0.3em)/1.3 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim);
@@ -193,8 +192,7 @@
   .time:empty { display: none; }
   .time { flex: none; max-inline-size: 100%; font-size: min(1em, 2rem); overflow-wrap: anywhere; margin-inline-start: auto; color: var(--muted); background: var(--chip); border-radius: 999px; padding: 0.2em 0.7em; font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
   :where(.script) p { margin: 0; }
-  /* Reminder, camera cue and spotlight lines: half the text size, never under 18px (TOOLS-552, Lex 2026-12-05:
-     three quarters was "way too big. The minimum size should be 18 pixels"). */
+  /* Reminder, camera cue and spotlight lines: half the text size, never under 18px (TOOLS-552). */
   .note { color: var(--muted); font-size: max(18px, 0.5em); font-weight: 500; }
   /* The question and its landing line stay in the same column at every text size. */
   .own { color: var(--ql); font-size: 1.3em; line-height: 1.18; letter-spacing: -0.025em; text-wrap: balance; }
@@ -279,7 +277,6 @@
     inline-size: var(--strip); margin: 0; padding: 0;
     font: 500 13px/1.4 var(--font-body); color: var(--muted);
   }
-  .next-up[hidden], .next-up li[hidden] { display: none; }
   .next-up[data-up] { inset-block: auto calc(100% - var(--line) + 28px); } /* a wide strip with no room under the line: above it */
   /* The column keeps its set width where the strip fits beside it, and narrows only as much as the strip
      needs, centred all the same. Under 1240px wide the card at the top takes the strip's place. */
@@ -307,7 +304,7 @@
     .next-up {
       inset-block-start: calc(8px + env(safe-area-inset-top, 0px)); inset-inline: 8px; inline-size: auto;
       padding: 8px 12px; font-size: 12px; background: var(--panel); border-radius: 14px;
-      box-shadow: 0 1px 1px oklch(4% 0.06 282 / 0.5), 0 4px 8px oklch(4% 0.06 282 / 0.4), 0 16px 32px oklch(4% 0.06 282 / 0.3); /* no 1px top highlight: no edge line */
+      box-shadow: var(--lift); /* no 1px top highlight: no edge line */
     }
     /* The record light (TOOLS-467) sits at the top centre too: while it shows, the card starts below it. */
     :root:has(.rec:not([hidden], [data-off])) .next-up:not([data-low]) { inset-block-start: var(--rec-room); }
@@ -331,7 +328,7 @@
     pointer-events: none; opacity: 0; visibility: hidden;
   }
   .toast[data-show] { opacity: 1; visibility: visible; }
-  .toast svg { flex: none; color: var(--muted); }
+  .toast svg { color: var(--muted); }
   @media (prefers-reduced-motion: no-preference) {
     .toast { translate: 0 6px; transition: opacity 400ms var(--ease-out), translate 400ms var(--ease-out), visibility 0s linear 400ms; }
     .toast[data-show] { translate: 0 0; transition: opacity 200ms var(--ease-out), translate 200ms var(--ease-out), visibility 0s; }
@@ -351,7 +348,6 @@
      card. The control bar (z-index 20) stays above the veil. Dark page text on each kind's colour is AA. */
   .ask-pill, .ask-box {
     --kind: var(--ql);
-    --ask-lift: var(--lift);
   }
   :is(.ask-pill, .ask-box)[data-kind="point"] { --kind: var(--ok); }
   :is(.ask-pill, .ask-box)[data-kind="audience"] { --kind: var(--next); }
@@ -360,7 +356,7 @@
     position: fixed; z-index: 6; inset-block-start: var(--line); inset-inline-end: 16px; translate: 0 -50%;
     display: inline-flex; align-items: center; gap: 0.45em; padding: 8px 15px; min-block-size: 40px;
     font: 700 17px/1.2 var(--font-body); color: var(--bg); background: var(--kind);
-    border: 0; border-radius: 999px; box-shadow: var(--ask-lift); cursor: pointer; white-space: nowrap;
+    border: 0; border-radius: 999px; box-shadow: var(--lift); cursor: pointer; white-space: nowrap;
   }
   .ask-pill:focus-visible { outline: none; filter: brightness(1.15); scale: 1.06; } /* focus shows without a ring (Lex: never a border) */
   .ask-pill-mark { font-weight: 800; }
@@ -385,7 +381,7 @@
     position: fixed; z-index: 16; inset: 0; margin: auto; block-size: fit-content;
     inline-size: min(900px, calc(100vw - 32px)); max-block-size: calc(100dvh - 2 * 104px);
     display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 22px; padding: 30px 32px 22px;
-    background: var(--panel); border-radius: 16px; box-shadow: var(--ask-lift);
+    background: var(--panel); border-radius: 16px; box-shadow: var(--lift);
   }
   @media (max-height: 520px) { /* a phone on its side: more room for the words, the control bar still clear */
     .ask-box {
@@ -467,7 +463,7 @@
   .clock[data-late="true"] { color: var(--accent); }
   /* Main screen and Follow my voice: a dot when on (green) or opening (grey, blinking); the main
      screen's dot takes the accent once a page did not open (warn). */
-  .screen-btn { display: inline-flex; gap: 7px; align-items: center; }
+  .screen-btn { display: inline-flex; align-items: center; }
   .dock-btn .state-dot { position: absolute; inset-block-start: 7px; inset-inline-end: 7px; inline-size: 7px; block-size: 7px; border-radius: 50%; background: var(--ok); display: none; }
   .dock-btn:is([data-state="on"], [data-state="warn"]) .state-dot { display: block; }
   .dock-btn[data-state="warn"] .state-dot { background: var(--accent); }
@@ -657,7 +653,6 @@
   .dock-btn[data-show-tip]::after { opacity: 1; visibility: visible; }
   .mcp-label { margin-inline-end: 12px; }
   .mcp-prompt { display: block; min-inline-size: min(300px, 100%); min-block-size: 9em; margin: 6px 0 2px; font-size: 12px; resize: vertical; }
-  .mcp-prompt[hidden] { display: none; }
 
   /* The record light (OBS, as the chosen mockup shows): a dim dot with the scene and take at the
      top centre; a click (or R) starts a take in OBS and again stops it. Recording: the dot is red
@@ -683,7 +678,6 @@
     --fly-show: opacity var(--fly-in) var(--fly-ease), translate var(--fly-in) var(--fly-ease), scale var(--fly-in) var(--fly-ease), filter var(--fly-in) var(--fly-ease), visibility 0s;
     --fly-hide: opacity var(--fly-out) var(--fly-out-ease) var(--fly-grace), translate var(--fly-out) var(--fly-out-ease) var(--fly-grace), scale var(--fly-out) var(--fly-out-ease) var(--fly-grace), filter var(--fly-out) var(--fly-out-ease) var(--fly-grace), visibility 0s var(--fly-gone);
   }
-  .rec[hidden], .rec-rail[hidden] { display: none; }
   .rec > * { pointer-events: auto; }
   .rec-row { display: flex; gap: 4px; align-items: center; }
   .rec > .rec-row { position: relative; z-index: 1; }
@@ -729,7 +723,6 @@
     opacity: 0; visibility: hidden; translate: -8px 0; scale: .97; filter: blur(var(--fly-blur)); transform-origin: left center; will-change: translate, filter;
     transition: var(--fly-hide), background-color .15s, transform .15s ease-out;
   }
-  .rec-star[hidden] { display: none; }
   .rec-star[data-best] { color: var(--star); }
   .rec-star[data-busy] { animation: blink 1s infinite; }
   .rec:is(:hover, .near, :has(:focus-visible)) .rec-star { opacity: 1; visibility: visible; translate: none; scale: none; filter: none; transition: var(--fly-show), background-color .15s, transform .15s ease-out; }
@@ -772,7 +765,6 @@
     font: 600 13px/1 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 8px; white-space: nowrap; cursor: pointer;
     opacity: 0; pointer-events: none;
   }
-  .rail-all svg { flex: none; }
   .rail-go {
     flex: none; max-inline-size: 5ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-inline-size: 24px; min-block-size: 24px; padding: 6px 2px;
     color: var(--dim); background: transparent; border: 0; border-radius: 6px; font: 700 14px/1 var(--font-body); text-align: start; cursor: pointer;
@@ -836,21 +828,17 @@
   }
   /* OBS's address (TOOLS-541) and password, under its row. */
   :is(.obs-addr, .obs-pass) { display: grid; gap: 6px; margin-block: 4px 8px; }
-  :is(.obs-addr, .obs-pass)[hidden] { display: none; }
   :is(.obs-addr, .obs-pass) label { font-weight: 600; font-size: 14px; }
   :is(.obs-addr, .obs-pass) input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
   :is(.obs-addr, .obs-pass) input::placeholder { color: var(--muted); opacity: 1; }
   .obs-addr input[aria-invalid="true"] { background: color-mix(in oklch, var(--accent) 22%, var(--chip)); } /* an address that does not read: kept, not used */
   .obs-addr-hint { margin: 0; font-size: 13px; color: var(--muted); }
-  .obs-addr-hint[hidden] { display: none; }
   /* CamFrame's link, in the folder popover under the 0- mark; first with OBS off (TOOLS-541). */
   .camframe-rows { margin-block-start: 12px; }
   .camframe-rows:first-child { margin-block: 0 12px; }
   /* The 0- mark (TOOLS-500): where the takes go, and whether the best take's files get 0- in front. */
-  .obs-mark[hidden] { display: none; }
   .obs-mark-note { margin: 8px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
   .obs-mark-note b { color: var(--text); font-weight: 600; }
-  .obs-mark-note[hidden] { display: none; }
   .obs-mark-note a { color: var(--text); text-decoration: underline; }
   @media (pointer: coarse) { .obs-mark-addon a { display: inline-flex; align-items: center; min-block-size: 44px; } } /* 44px targets on phones */
 
@@ -861,7 +849,6 @@
     inline-size: 20px; margin-inline-start: -10px; padding: 0; border: 0; background: none; cursor: ew-resize;
     opacity: 0; transition: opacity var(--t-out-small) var(--ease-out); touch-action: none;
   }
-  .edge[hidden] { display: none; }
   .edge::after {
     content: ""; position: absolute; inset-inline-start: 9px; inset-block: 0; inline-size: 2px; border-radius: 1px;
     background: color-mix(in oklch, var(--muted) 50%, transparent); transition: background-color .15s;
@@ -919,7 +906,7 @@
   .seg-row > span { font-size: 13px; color: var(--muted); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
-  /* Rows in the main screen, voice and OBS pop-ups: a dot, a name and its state, an action. */
+  /* Rows in the main screen, OBS and CamFrame: a dot, a name and its state, an action. */
   .pop .rows { display: grid; gap: 2px; }
   .pop .row { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 4px; border-radius: 8px; }
   .pop .dot { inline-size: 9px; block-size: 9px; border-radius: 50%; background: var(--dim); margin-block-start: 1px; }
@@ -942,7 +929,6 @@
   .pop .row.warn .dot { background: var(--accent); }
   .pop .row.warn .s { color: var(--text); }
   .pop .helper-link { margin-inline-end: auto; font-size: 13px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
-  .pop .helper-link[hidden] { display: none; }
   @media (hover: hover) and (pointer: fine) { .pop .helper-link:hover { color: var(--text); } }
   @keyframes blink { 50% { opacity: 0.25; } }
 
@@ -1041,7 +1027,7 @@
       <button class="rec-star" type="button" data-action="rec-star" hidden><span aria-hidden="true">☆</span></button>
       <button class="obs-dot" type="button" popovertarget="obs-pop" data-state="off" aria-label="OBS link: off"></button>
     </div>
-    <button class="saves" id="saves-btn" type="button" popovertarget="files-pop"><span class="lead">Saves to</span><span class="v mono" id="saves-v"></span><span class="src" id="saves-src">· from your agent</span></button>
+    <button class="saves" id="saves-btn" type="button" popovertarget="files-pop"><span class="lead">Saves to</span><span class="v" id="saves-v"></span><span class="src" id="saves-src">· from your agent</span></button>
   </div>
   <nav class="rec-rail" aria-label="Scenes" tabindex="-1" hidden></nav>
   <button class="ask-pill" type="button" data-kind="question" hidden><span class="ask-pill-mark" aria-hidden="true"></span><span class="ask-pill-name"></span><span class="ask-more"></span></button>
@@ -1128,7 +1114,7 @@
 <!-- Where takes save, every take of this video and best-takes.md (TOOLS-499, TOOLS-500). -->
 <div class="pop wide files-pop" id="files-pop" popover aria-label="Where takes save">
   <div class="where">
-    <div class="path mono" id="fp-path"></div>
+    <div class="path" id="fp-path"></div>
     <div class="name-row">
       <label for="folder-name">Video folder</label>
       <input id="folder-name" type="text" spellcheck="false" autocomplete="off">
