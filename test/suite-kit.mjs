@@ -48,7 +48,7 @@ export async function dock(page, sel) {
   const { width, height } = page.viewportSize();
   await page.mouse.move(width / 2, height - 30);
   await page.locator(`.dock[data-tucked="false"], .dock:not([data-tucked])`).waitFor();
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(300); // fixed wait on purpose: the bar slides in for 260 ms after its state says it is out
   return page.locator(`.dock ${sel}`);
 }
 
@@ -69,7 +69,7 @@ export const spokenAtLine = (page) => page.evaluate(() => {
 /** Until the page stops scrolling. */
 export async function waitForScrollStop(page) {
   for (let last = NaN, n = 0; n < 40; n++) {
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(120); // fixed wait on purpose: this is the poll itself, between two looks at the scroll position
     const y = await page.evaluate(() => scrollY);
     if (y === last) return;
     last = y;
