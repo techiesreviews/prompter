@@ -13,7 +13,7 @@
 /** The kinds of cue: a question, the next prepared question, steer back, a talking point, an audience question. */
 export const SUGGESTION_KINDS = ["question", "next", "steer", "point", "audience"];
 /** The kinds that may carry the prepared question's number on the Producer. */
-const NUMBERED = ["question", "next"];
+export const NUMBERED = ["question", "next"];
 /** The most characters one cue takes (a prepared question on the Producer is at most 300). */
 export const SUGGESTION_MAX_CHARS = 300;
 /** The most cues waiting at once (and so the most in one push); a newer one pushes the oldest off. */
