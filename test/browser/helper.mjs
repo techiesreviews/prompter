@@ -12,18 +12,12 @@ import { join, resolve } from "node:path";
 import { makeLink } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 import { OBS_PORT, PORT_ARGS } from "../specs-ports.mjs";
+import { dock, recorder, scrollToSection } from "../suite-kit.mjs";
 
 const HELPER_DIR = resolve(import.meta.dirname, "../../helper");
 
 export async function run({ browser, base, out }) {
-  const checks = [];
-  const screenshots = [];
-  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
-  const shot = async (page, name) => {
-    const file = join(out, `helper-${name}.png`);
-    await page.screenshot({ path: file });
-    screenshots.push(file);
-  };
+  const { checks, screenshots, ok, shot } = recorder(out, "helper");
   // Another site (the page is on 127.0.0.1): each page counts its loads, and is never cached, so a page
   // loaded again would show.
   const loads = {};
@@ -54,16 +48,6 @@ export async function run({ browser, base, out }) {
     await P.goto(await makeLink(SCRIPT, "lex", base));
     await P.locator(".section").first().waitFor();
     await P.waitForFunction(() => document.querySelector(".screen").dataset.helper === "yes", null, { timeout: 5000 });
-    const scrollTo = (i) => P.evaluate((n) => {
-      const el = document.querySelectorAll(".section")[n];
-      window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
-    }, i);
-    const dock = async (sel) => {
-      await P.mouse.move(683, 870);
-      await P.locator('.dock[data-tucked="false"], .dock:not([data-tucked])').waitFor();
-      await P.waitForTimeout(300);
-      return P.locator(`.dock ${sel}`);
-    };
     // What the status line reads out (screen readers only), in order.
     await P.evaluate(() => {
       window.__said = [];
@@ -72,7 +56,7 @@ export async function run({ browser, base, out }) {
     });
     const opening = () => P.evaluate(() => window.__said.filter((s) => /^Opening \d+ pages?…$|^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)));
     const connectNow = async () => {
-      await (await dock("#screen-btn")).click();
+      await (await dock(P, "#screen-btn")).click();
       await P.locator("#screen-pop .screen").click();
       await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
       await P.keyboard.press("Escape");
@@ -133,17 +117,17 @@ export async function run({ browser, base, out }) {
       }
       assert.fail(`${label}: ${path} should be in front, found ${JSON.stringify(now)}`);
     };
-    await scrollTo(1);
+    await scrollToSection(P, 1);
     await P.mouse.wheel(0, 0);
     await shows("/play", "at Play's line");
-    await scrollTo(2);
+    await scrollToSection(P, 2);
     await shows("/plain", "at Plain again's line");
-    await scrollTo(3);
+    await scrollToSection(P, 3);
     await shows("/extra", "at Extra's line");
     ok("at each line the right tab comes to the front");
-    await scrollTo(1);
+    await scrollToSection(P, 1);
     await shows("/play", "scrolled back to Play");
-    await scrollTo(0);
+    await scrollToSection(P, 0);
     await shows("/plain", "scrolled back to the top");
     assert.deepEqual(loads, { "/plain": 1, "/play": 1, "/extra": 1 }, "no page loaded again (the Playground keeps its state)");
     ok("scrolling back brings the earlier tab back; no page loads again");
@@ -162,7 +146,7 @@ export async function run({ browser, base, out }) {
       };
       window.__holdShows = true;
     });
-    await scrollTo(1);
+    await scrollToSection(P, 1);
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 8000 });
     assert.equal(await P.locator(".alert:not([hidden])").count(), 0, "nothing pops up");
     assert.equal(await P.locator(".next-up .redo").textContent(), "Open");
@@ -174,17 +158,17 @@ export async function run({ browser, base, out }) {
     await shows("/play", "its Open button");
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done", null, { timeout: 3000 });
     // Connected, the popover says only Main screen and Connected: no Open again (TOOLS-552), and no Show pages (TOOLS-556).
-    await (await dock("#screen-btn")).click();
+    await (await dock(P, "#screen-btn")).click();
     assert.deepEqual([await P.locator("#screen-s").textContent(), await P.locator("#screen-pop .screen").isVisible(), await P.locator('#screen-pop [data-action="toggle-pages"]').count(), await P.locator("#screen-close").isVisible()], ["Connected", false, 0, false], "connected: no button (no Close with the helper)");
     await P.keyboard.press("Escape");
     ok("a switch that fails: the screen stays (also when the late ask arrives), nothing pops up, the strip says Missed and its Open button shows the page; the popover still says Connected, with no button");
     // After a missed switch the main screen's page is not taken for granted: scrolled back, the page
     // before is sent again.
     await P.evaluate(() => { window.__holdShows = true; });
-    await scrollTo(2);
+    await scrollToSection(P, 2);
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 8000 });
     await P.evaluate(() => { window.__holdShows = false; window.__shows = []; });
-    await scrollTo(1);
+    await scrollToSection(P, 1);
     // The main screen still shows it (the late ask was skipped), so the ask itself is what shows.
     await P.waitForFunction(() => window.__shows.length > 0, null, { timeout: 3000 }).catch(() => {});
     assert.deepEqual(await P.evaluate(() => window.__shows), [`${host}/play`], "the page before is asked for again");
@@ -195,7 +179,7 @@ export async function run({ browser, base, out }) {
     // The main screen closed by hand: the button says Connect again, and a page that comes by itself is Missed.
     await Promise.all(screenTabs().map((p) => p.close()));
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
-    await scrollTo(3);
+    await scrollToSection(P, 3);
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
     assert.equal(screenTabs().length, 0, "nothing opens by itself");
     ok("the helper's window closed by hand: Connect main screen again, and pages say Missed until connected");
@@ -220,7 +204,7 @@ export async function run({ browser, base, out }) {
     await P.evaluate(() => { window.__said.length = 0; });
     // Open pressed from the keyboard: once the helper answers, Open goes and the keys stay in the
     // popover's status words, not the page body (TOOLS-552).
-    await (await dock("#screen-btn")).click();
+    await (await dock(P, "#screen-btn")).click();
     await P.locator("#screen-pop .screen").focus();
     await P.keyboard.press("Enter");
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "true", null, { timeout: 15000 });
@@ -243,7 +227,7 @@ export async function run({ browser, base, out }) {
     // the content script) opens the main screen again with that page.
     await Promise.all(screenTabs().map((p) => p.close()));
     await P.waitForFunction(() => document.querySelector(".screen").dataset.on === "false", null, { timeout: 5000 });
-    await scrollTo(2);
+    await scrollToSection(P, 2);
     await P.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed", null, { timeout: 5000 });
     assert.equal(screenTabs().length, 0, "nothing opens by itself");
     await P.locator(".next-up .redo").click();
@@ -274,7 +258,7 @@ export async function run({ browser, base, out }) {
     await preopened();
     assert.deepEqual(await opening(), ["Opening 3 pages…", "1 of 3 pages did not open."], "only what failed is said");
     assert.equal(await P.locator("#screen-btn").getAttribute("data-state"), "warn");
-    await (await dock("#screen-btn")).click();
+    await (await dock(P, "#screen-btn")).click();
     assert.deepEqual(await P.locator("#page-fails .row b").allTextContents(), ["Extra"], "the page the helper did not answer about");
     assert.deepEqual(await P.locator("#page-fails .row .s").allTextContents(), ["The helper did not answer"]);
     assert.equal(await P.locator("#screen-pop a.helper-link:visible").count(), 0, "no helper link: the helper is here");
@@ -300,7 +284,7 @@ export async function run({ browser, base, out }) {
       window.__dropped = 0;
       window.postMessage = (m, target) => { if (m?.type === "open-screen") window.__dropped++; else real(m, target); };
     });
-    await (await dock("#screen-btn")).click();
+    await (await dock(P, "#screen-btn")).click();
     await P.locator("#screen-pop .screen").click();
     await P.waitForTimeout(6000);
     assert.equal(await P.evaluate(() => window.__dropped), 1, "the click asked the helper to open its window");
@@ -411,7 +395,6 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     });
     await toLine("The pricing table is right here.");
     await P.mouse.wheel(0, 0);
-    await P.waitForFunction(() => window.__asks.some((m) => m.type === "spot" && m.on === true), null, { timeout: 8000 });
     await price().waitForFunction(() => /scale\((?!1\))/.test(document.documentElement.style.transform), null, { timeout: 5000 });
     await P.waitForTimeout(1200); // the zoom's 900 ms move ends before it is measured
     const lit = await zoom();

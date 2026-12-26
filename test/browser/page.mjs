@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 import { CAMFRAME_PORT } from "../specs-ports.mjs";
+import { agentPost, dock, scrollToSection, sliderHit, spokenAtLine, waitForScrollStop } from "../suite-kit.mjs";
 
 // Exercise a saved script with the old silent question in the link and voice checks.
 const EXAMPLE_SCRIPT = GUIDE.replace(/\[Your words: .*?\]/, "QL: Why one question per section?");
@@ -16,12 +17,7 @@ const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 // Inside the real Look popover (page CSS around it), a press on the text size's name lands on its
 // slider and the value, to the box's edge, takes presses for typing (as range-field.mjs checks alone).
-const settingsSliderHits = (p) => Promise.all(["label:first-child", ".range-value"].map((sel) => p.locator(`#look-pop .size-field ${sel}`).evaluate((el) => {
-  const r = el.getBoundingClientRect();
-  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  const edge = document.elementFromPoint(r.right - 2, r.top + r.height / 2);
-  return [hit.closest(".range-value") ? "value" : hit.id, edge.closest(".range-value") !== null];
-})));
+const settingsSliderHits = (p) => Promise.all(["label:first-child", ".range-value"].map((sel) => p.locator(`#look-pop .size-field ${sel}`).evaluate(sliderHit)));
 // Set the line height or paragraph spacing slider ("line-height", "para-space") or the layout as the
 // reader would, with Look open or closed.
 const spaceTo = (p, what, value) => p.evaluate(([what, value]) => {
@@ -30,6 +26,47 @@ const spaceTo = (p, what, value) => p.evaluate(([what, value]) => {
   el.value = value;
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }, [what, value]);
+// A section's row of links: scrolled onto the reading line, and whether it is under that line.
+const linksToLine = (p) => p.evaluate(() => {
+  const l = document.querySelector(".links");
+  window.scrollBy(0, l.getBoundingClientRect().top + l.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
+});
+const linksUnder = (p) => p.evaluate(() => {
+  const y = document.querySelector(".reading-line").getBoundingClientRect().top;
+  const r = document.querySelector(".links").getBoundingClientRect();
+  return r.top <= y && r.bottom > y;
+});
+// The active section, and how far its top is from the reading line.
+const secState = (p) => p.evaluate(() => {
+  const a = document.querySelector(".section.active");
+  return [a.dataset.i, Math.round(a.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top)];
+});
+// Init scripts: every text the status line reads out goes in window.__said; and a window placement ask
+// that is answered with no only once the test calls window.__deny().
+const RECORD_SAID = () => {
+  window.__said = [];
+  addEventListener("DOMContentLoaded", () => {
+    const el = document.querySelector(".status");
+    if (el) new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
+};
+const DENY_LATER = () => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); };
+// Init script: window.__opened says a window was opened, window.__moved lists where windows were moved and the page they showed then.
+const RECORD_MOVES = () => {
+  const real = window.open;
+  window.__moved = [];
+  window.open = function (...args) {
+    window.__opened = true;
+    const win = real.apply(this, args);
+    if (win) win.moveTo = (...at) => window.__moved.push([...at, win.location.href]);
+    return win;
+  };
+};
+// The addresses the window `win` goes to from now on, added to `list`.
+const visitsOf = (win, list = []) => {
+  win.on("framenavigated", (frame) => { if (frame === win.mainFrame() && frame.url() !== "about:blank") list.push(frame.url()); });
+  return list;
+};
 const DEMO_SECTIONS = parse(DEMO_SCRIPT).length;
 
 // Replaces the browser's speech recognition with one the test drives:
@@ -316,11 +353,12 @@ function fakeCamFrame() {
     stop: () => new Promise((ok) => { server.close(ok); server.closeAllConnections(); }),
   });
 }
-// Scrolls `page` so cue line `n` sits just above the reading line (plus `dy`).
-const passCueOn = (page, n, dy = 0) => page.evaluate(([k, d]) => {
-  const el = document.querySelector(`[data-cue="${k}"]`);
+// Scrolls `page` so the element `sel` (the n-th match) sits just above the reading line (plus `dy`); passCueOn: cue line `n`.
+const passMark = (page, sel, dy = 0, n = 0) => page.evaluate(([q, d, i]) => {
+  const el = document.querySelectorAll(q)[i];
   window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top - 2 + d);
-}, [n, dy]);
+}, [sel, dy, n]);
+const passCueOn = (page, n, dy = 0) => passMark(page, `[data-cue="${n}"]`, dy);
 const NO_SPEECH = () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; };
 // The box of the bar button's tooltip (`selector`'s ::after) in the window. An anchored tip's computed
 // left and top are measured from its position area, not the window, so this asks the browser's layout.
@@ -348,10 +386,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const checks = [];
   const screenshots = [];
   const ok = (name, detail = "") => checks.push(detail ? `${name}: ${detail}` : name);
-  const shot = async (page, name, fullPage = false) => {
+  const shot = async (page, name) => {
     await page.waitForTimeout(300); // let the 200 ms colour change finish
     const file = join(out, `${name}.png`);
-    await page.screenshot({ path: file, fullPage });
+    await page.screenshot({ path: file });
     screenshots.push(file);
   };
   // Just one element, for a change that only touches it: far smaller to look at than a whole page.
@@ -379,7 +417,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   }
 
   let link;
-  const mcp = (body, init = {}) => fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body), ...init });
+  const mcp = (body) => fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) });
   if (mode === "wrangler" && !on("desktop")) {
     // The other parts only need the same link; the desktop part checks /mcp and its limits. A part after
     // the desktop part's burst on the same server waits out the limit, as the agents below do.
@@ -419,14 +457,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   }
 
   const errors = [];
-  // The control bar tucks away after scrolling down; a mouse near the bottom edge brings it back.
-  const dock = async (page, sel) => {
-    const { width, height } = page.viewportSize();
-    await page.mouse.move(width / 2, height - 30);
-    await page.locator(`.dock[data-tucked="false"], .dock:not([data-tucked])`).waitFor();
-    await page.waitForTimeout(300);
-    return page.locator(`.dock ${sel}`);
-  };
   const watch = (page, label) => {
     page.on("pageerror", (e) => errors.push(`${label} pageerror: ${e.message}`));
     page.on("console", (m) => {
@@ -475,12 +505,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await preopenEnd(page);
     await page.evaluate(() => { if (window.__screen) window.__screen.visits.length = 0; });
   };
-  // Both follow the reading line wherever it is (dragged or the default 34%).
-  const scrollToSection = (page, i) => page.evaluate((n) => {
-    const el = document.querySelectorAll(".section")[n];
-    window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
-  }, i);
-
   // A popover opens above its bar button, inside the window.
   const popAbove = async (page, pop, button, label) => {
     await page.locator(`${pop}:popover-open`).waitFor();
@@ -509,7 +533,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
     assert.ok(p.x <= b.x + b.width && p.x + p.width >= b.x, `${label}: popover overlaps its button's column`);
     await page.keyboard.press("Escape");
     await page.locator(`${pop}:popover-open`).waitFor({ state: "detached" });
-    return p;
   };
   const showsStart = (page) => page.locator(".empty:not([hidden])").waitFor();
   const tryDemoQuote = async (page, size) => {
@@ -546,10 +569,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
 
   // Helpers more than one part uses.
   const inlineLink = await makeLink(INLINE_SCRIPT, "lex", base);
-  const passMark = (page, sel, dy = 0) => page.evaluate(([q, d]) => {
-    const el = document.querySelector(q);
-    window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top - 2 + d);
-  }, [sel, dy]);
   const textLink = await makeLink(TEXT_LINK_SCRIPT, "lex", base);
   const clip = (page, fail = false) => page.evaluate((fail) => {
     window.__copied = [];
@@ -559,11 +578,14 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // A scripted agent: one JSON-RPC POST per message with the copied token, as the message says (curl).
   let agentId = 100;
   const agentRpc = async (token, method, params) => {
-    for (let tries = 0; ; tries++) {
-      const res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: agentId++, method, ...(params ? { params } : {}) }) });
-      if (res.status === 429 && tries < 3) { await sleep((Number(res.headers.get("retry-after")) || 5) * 1000 + 200); continue; }
-      return { status: res.status, body: await res.json() };
-    }
+    const res = await agentPost(base, token, () => ({ jsonrpc: "2.0", id: agentId++, method, ...(params ? { params } : {}) }));
+    return { status: res.status, body: await res.json() };
+  };
+  // Asks with a token that was just ended until it is refused (5 s at most); returns the last status.
+  const revoked = async (token) => {
+    let status;
+    for (let i = 0; i < 25 && status !== 401; i++) { status = (await agentRpc(token, "tools/list")).status; if (status !== 401) await sleep(200); }
+    return status;
   };
   const agentCall = async (token, name, args = {}) => (await agentRpc(token, "tools/call", { name, arguments: args })).body.result;
   const state = (p, sel) => p.locator(sel).getAttribute("data-state");
@@ -736,7 +758,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await page.evaluate(() => { window.__status = []; new MutationObserver(() => window.__status.push(document.querySelector(".status").textContent)).observe(document.querySelector(".status"), { childList: true, characterData: true, subtree: true }); });
   await linkItem.click();
   await page.waitForFunction(() => window.__copied.length === 2);
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await settle(page);
   assert.deepEqual(await page.evaluate(() => window.__status), ["", "Link copied."], "a second copy is read out again (cleared, then set)");
   await page.keyboard.press("Escape");
 
@@ -1102,9 +1124,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     assert.equal(await A.evaluate(() => localStorage.getItem("prompter-agent")), null);
     assert.equal(await A.locator(".status").textContent(), statusBefore, "no status line for Disconnect");
     assert.deepEqual([await A.locator(".ask-pill").isHidden(), await A.locator(".ask-box").isHidden()], [true, true], "Disconnect MCP also ends the Producer's cues");
-    let refused;
-    for (let i = 0; i < 25 && refused !== 401; i++) { refused = (await agentRpc(token, "tools/list")).status; if (refused !== 401) await sleep(200); }
-    assert.equal(refused, 401, "after Disconnect MCP the token gets 401");
+    assert.equal(await revoked(token), 401, "after Disconnect MCP the token gets 401");
     const after = await agentRpc(token, "tools/call", { name: "show_script", arguments: { markdown: EXAMPLE_SCRIPT } });
     assert.deepEqual([after.status, after.body.error.code], [401, -32001]);
     ok("Disconnect MCP: back to Wait for MCP at once, no dot, the token dropped from this browser; the agent's next calls get 401");
@@ -1186,9 +1206,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await P.waitForFunction(() => document.querySelector(".empty .mcp-action").dataset.state === "off");
     assert.equal(await P.locator(".ask-box").isHidden(), true, "the box goes with the link");
     await producer.waitForFunction(() => window.heard.at(-1)?.[1]?.state === "off");
-    let gone;
-    for (let i = 0; i < 25 && gone !== 401; i++) { gone = (await agentRpc(handed, "tools/list")).status; if (gone !== 401) await sleep(200); }
-    assert.equal(gone, 401, "the Producer's token is revoked");
+    assert.equal(await revoked(handed), 401, "the Producer's token is revoked");
     // The Producer's Disconnect before its token came: the tab takes no token after.
     const { token: late } = await (await fetch(`${base}/api/agent-token`, { method: "POST" })).json();
     await producer.evaluate(() => { window.heard = []; });
@@ -1249,9 +1267,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await sleep(300);
     assert.deepEqual([await P3.locator(".ask-box").isHidden(), await P3.locator(".ask-pill").isHidden()], [true, true], "the old agent's cue went with its link: it does not come back with the new agent");
     assert.deepEqual((await producer.evaluate(() => window.heard)).map(([, d]) => [d.type, d.state]), [["prompter:ready", undefined], ["prompter:link", "waiting"], ["prompter:link", "on"]], "the opener hears ready, waiting, on: never off while the old link ends");
-    let oldGone;
-    for (let i = 0; i < 25 && oldGone !== 401; i++) { oldGone = (await agentRpc(old, "tools/list")).status; if (oldGone !== 401) await sleep(200); }
-    assert.deepEqual([oldGone, (await agentRpc(fresh, "tools/list")).status], [401, 200], "the old token is revoked; the new one works");
+    assert.deepEqual([await revoked(old), (await agentRpc(fresh, "tools/list")).status], [401, 200], "the old token is revoked; the new one works");
     await setup.close();
     ok("one click from the Producer: /api/agent-token answers its address (CORS) and refuses others; #producer leaves the address at once, the tab says ready to the Producer only and takes the token from its answer, connects (waiting, then on), Open says linked to your Producer; the opener hears ready/waiting/on/off, never the token; a live show shows the first question by itself; the Producer's Disconnect ends the link and revokes the token, and before the token comes, none is taken; a token in a sent link and another site's messages are ignored; over an old Producer link kept on this device, the opener hears ready/waiting/on (never off), the old token is revoked, and the old agent's cue does not come back");
   }
@@ -1575,8 +1591,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await pcPage.locator("#camframe-tip:popover-open").waitFor();
     await pcPage.evaluate(() => { window.__opened = []; window.open = (...args) => { window.__opened.push(args); return null; }; });
     const pcHref = await pcPage.locator("#camframe-tip a").getAttribute("href");
-    const pcLive = await pcPage.evaluate(() => /^https?:$/.test(location.protocol));
-    assert.equal(pcHref, pc.file && pcLive ? `/api/camframe-download?for=${pc.file}` : RELEASES, `${pc.name}'s link gets ${pc.file ? "its own file from the site (the release page off the site)" : "the release page"}`);
+    assert.equal(pcHref, pc.file ? `/api/camframe-download?for=${pc.file}` : RELEASES, `${pc.name}'s link gets ${pc.file ? "its own file from the site" : "the release page"}`);
     let pcNew = 0;
     pcCtx.on("page", () => pcNew++);
     pcPage.on("download", () => pcNew++);
@@ -1789,7 +1804,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await tp.locator("#files-pop:popover-open").waitFor({ state: "detached" });
   const tinyFits = await tp.evaluate(() => {
     const b = document.querySelector("#saves-btn"), v = document.querySelector("#saves-v");
-    return { sideways: document.documentElement.scrollWidth <= innerWidth, inside: b.getBoundingClientRect().right <= innerWidth - 16, cut: v.scrollWidth > v.clientWidth, oneLine: v.getClientRects().length === 1 && v.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(v).lineHeight || "20"), named: v.textContent.startsWith("a-very-long-project-folder-name") };
+    return { sideways: document.documentElement.scrollWidth <= innerWidth, inside: b.getBoundingClientRect().right <= innerWidth - 16, cut: v.scrollWidth > v.clientWidth, oneLine: v.getClientRects().length === 1 && v.getBoundingClientRect().height < 2 * parseFloat(getComputedStyle(v).lineHeight), named: v.textContent.startsWith("a-very-long-project-folder-name") };
   });
   assert.deepEqual(tinyFits, { sideways: true, inside: true, cut: true, oneLine: true, named: true }, "320px phone, OBS off: the folder line is cut short on one line, inside the page, and nothing scrolls sideways");
   await tiny.close();
@@ -1965,19 +1980,11 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await scrollToSection(page, 0);
   await keepsPlace("at the top", { textOnly: true });
   // The reading line on a section's row of links: that row stays under it.
-  await page.evaluate(() => {
-    const l = document.querySelector(".links");
-    window.scrollBy(0, l.getBoundingClientRect().top + l.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  const underLine = () => page.evaluate(() => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const r = document.querySelector(".links").getBoundingClientRect();
-    return r.top <= y && r.bottom > y;
-  });
-  assert.equal(await underLine(), true, "the links row starts under the reading line");
+  await linksToLine(page);
+  assert.equal(await linksUnder(page), true, "the links row starts under the reading line");
   for (const [what, value] of CHANGES) {
     await spaceTo(page, what, value);
-    assert.equal(await underLine(), true, `links row: still under the reading line (${what} ${value})`);
+    assert.equal(await linksUnder(page), true, `links row: still under the reading line (${what} ${value})`);
   }
   // Just after Next (the section's top at the reading line) and with the line in a gap between lines:
   // the section stays the active one and nothing moves under the line.
@@ -1985,15 +1992,11 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await page.waitForTimeout(400);
   await (await dock(page, "#look-btn")).click();
   await page.locator("#look-pop:popover-open").waitFor();
-  const secState = () => page.evaluate(() => {
-    const a = document.querySelector(".section.active");
-    return [a.dataset.i, Math.round(a.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top)];
-  });
-  const secBefore = await secState();
+  const secBefore = await secState(page);
   for (const [what, value] of CHANGES) {
     await spaceTo(page, what, value);
     await page.waitForTimeout(150);
-    const now = await secState();
+    const now = await secState(page);
     assert.equal(now[0], secBefore[0], `after Next, ${what} ${value}: the same section stays active`);
     assert.ok(Math.abs(now[1]) <= 4, `after Next, ${what} ${value}: the section's top is not pushed below the reading line (${now[1]})`);
   }
@@ -2247,39 +2250,36 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await page.evaluate(() => localStorage.getItem("prompter-preset")), "lex", "a link without sections does not change the saved preset");
   ok("a damaged link, or one without sections, keeps the saved style preset");
 
-  // Opened from the paste window on the start screen.
-  const pasteOpen = async (text) => {
-    await page.goto(`${base}/`);
-    await showsStart(page);
-    await card.locator('[data-action="paste"]').click();
-    await page.locator("#paste-text").fill(text);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  };
-  // When the script cannot be packed into a link, the address shows no script at all, never the one before:
-  // opened over another script, and opened from the start screen (Back still returns to the start).
-  await pasteOpen("### **FIRST · 00:00**\n\nThe first script.");
-  await page.waitForFunction(() => location.hash.startsWith("#s="));
-  await page.evaluate(() => {
-    window.CompressionStream = class { constructor() { throw new Error("no compression here"); } };
-    document.querySelector('[data-action="paste"]').click();
-  });
-  await page.locator("#paste-text").fill("### **SECOND · 00:00**\n\nThe second script.");
-  await page.locator('[data-action="open-paste"]').click();
-  await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-  assert.equal(await page.locator(".section .title span").first().textContent(), "SECOND");
-  assert.equal(await page.evaluate(() => location.hash), "", "the first script's link does not stay in the address");
-  const backToStart = async () => {
-    await (await dock(page, ".open-btn")).click();
-    await page.locator('#open-menu [data-action="start"]').click();
-    await showsStart(page);
-  };
+  // A script opened from the paste window: on the start screen, and over an open script.
   const pasteFromStart = async (title) => {
     await card.locator('[data-action="paste"]').click();
     await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
     await page.locator('[data-action="open-paste"]').click();
     await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
     assert.equal(await page.locator(".section .title span").first().textContent(), title);
+  };
+  const pasteOver = async (title) => {
+    await page.evaluate(() => document.querySelector('[data-action="paste"]').click());
+    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
+    await page.locator('[data-action="open-paste"]').click();
+    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+    assert.equal(await page.locator(".section .title span").first().textContent(), title);
+  };
+  // When the script cannot be packed into a link, the address shows no script at all, never the one before:
+  // opened over another script, and opened from the start screen (Back still returns to the start).
+  await page.goto(`${base}/`);
+  await showsStart(page);
+  await pasteFromStart("FIRST");
+  await page.waitForFunction(() => location.hash.startsWith("#s="));
+  await page.evaluate(() => {
+    window.CompressionStream = class { constructor() { throw new Error("no compression here"); } };
+  });
+  await pasteOver("SECOND");
+  assert.equal(await page.evaluate(() => location.hash), "", "the first script's link does not stay in the address");
+  const backToStart = async () => {
+    await (await dock(page, ".open-btn")).click();
+    await page.locator('#open-menu [data-action="start"]').click();
+    await showsStart(page);
   };
   await backToStart();
   const entries = await page.evaluate(() => history.length);
@@ -2308,13 +2308,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
     window.__releasePack();
     for (let i = 0; i < 20; i++) await new Promise((done) => { setTimeout(done, 10); });
   });
-  const pasteOver = async (title) => {
-    await page.evaluate(() => document.querySelector('[data-action="paste"]').click());
-    await page.locator("#paste-text").fill(`### **${title} · 00:00**\n\nThe ${title.toLowerCase()} script.`);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
-    assert.equal(await page.locator(".section .title span").first().textContent(), title);
-  };
   await page.goto(`${base}/`); // a fresh page: the one above cannot pack at all
   await showsStart(page);
   // Opened from a file: nothing waits for the link, so the page can move on before it is packed.
@@ -2606,30 +2599,21 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // Voice on, then Next, then a spacing change: the section just reached stays active and in place.
   await (await dock(v, ".next")).click();
   await v.waitForTimeout(500);
-  const voiceSec = () => v.evaluate(() => { const a = document.querySelector(".section.active"); return [a.dataset.i, Math.round(a.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top)]; });
-  const voiceSecBefore = await voiceSec();
+  const voiceSecBefore = await secState(v);
   await spaceTo(v, "para-space", 100);
   await v.waitForTimeout(300);
-  const voiceSecAfter = await voiceSec();
+  const voiceSecAfter = await secState(v);
   assert.equal(voiceSecAfter[0], voiceSecBefore[0], "voice on, after Next: the same section stays active");
   assert.ok(Math.abs(voiceSecAfter[1] - voiceSecBefore[1]) <= 4, `voice on, after Next: it stays in place (${voiceSecBefore[1]} → ${voiceSecAfter[1]})`);
   await spaceTo(v, "para-space", 200);
   // Voice on, the reading line on a section's row of links: that row stays under it.
   await v.mouse.wheel(0, 1); // the reader's hand: no voice move is under way
-  await v.evaluate(() => {
-    const l = document.querySelector(".links");
-    window.scrollBy(0, l.getBoundingClientRect().top + l.getBoundingClientRect().height / 2 - document.querySelector(".reading-line").getBoundingClientRect().top);
-  });
-  const voiceLinksUnder = () => v.evaluate(() => {
-    const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-    const r = document.querySelector(".links").getBoundingClientRect();
-    return r.top <= y && r.bottom > y;
-  });
-  assert.equal(await voiceLinksUnder(), true, "voice on: the links row starts under the reading line");
+  await linksToLine(v);
+  assert.equal(await linksUnder(v), true, "voice on: the links row starts under the reading line");
   for (const [what, value] of [["line-height", 200], ["layout", "paragraphs"], ["para-space", 50], ["line-height", 165], ["layout", "lines"], ["para-space", 200]]) {
     await spaceTo(v, what, value);
     await v.waitForTimeout(150);
-    assert.equal(await voiceLinksUnder(), true, `voice on, links row: still under the reading line (${what} ${value})`);
+    assert.equal(await linksUnder(v), true, `voice on, links row: still under the reading line (${what} ${value})`);
   }
   // Hand-scrolling just after a voice move, in a browser that sends no scrollend: a spacing change keeps
   // what the reader moved to (the wheel ends the voice move), it does not snap back to the voiced line.
@@ -2864,22 +2848,9 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await k.locator("#voice-yes").click();
     await k.keyboard.press("Escape");
     await k.mouse.move(683, 500);
-    // The spoken line that has reached the reading line, and until the page stops scrolling.
-    const catchAt = () => k.evaluate(() => {
-      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-      return [...document.querySelectorAll(".script [data-k]")].findLast((el) => el.getBoundingClientRect().top <= y + 4)?.textContent ?? null;
-    });
-    const catchSettle = async () => {
-      for (let last = NaN, n = 0; n < 40; n++) {
-        await k.waitForTimeout(120);
-        const y = await k.evaluate(() => scrollY);
-        if (y === last) return;
-        last = y;
-      }
-    };
     for (let i = 0; i <= 3; i++) await k.evaluate((t) => window.__speech.say(t), catchSpoken(i));
     await k.waitForFunction((t) => document.querySelector(".cur")?.textContent === t, CATCH[4]);
-    await catchSettle();
+    await waitForScrollStop(k);
     // A long cue, so its own text scrolls.
     const longCue = "Name the one thing that matters, then say why it matters to the people watching tonight, give one example from your own week, say what you would do differently next time, and ask the audience what they would pick themselves before you move on to the next part of the show.";
     await agentCall(catchToken, "push_suggestions", { items: [{ kind: "point", text: longCue }] });
@@ -2891,10 +2862,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
       document.querySelector(".ask-pill").click(); // the cue box opens before the move ends
     }, [catchSpoken(4), catchSpoken(5)]);
     await k.locator(".ask-box").waitFor();
-    await catchSettle();
+    await waitForScrollStop(k);
     await k.waitForTimeout(2300); // past the voice's own move, also its 2 s fallback
-    await catchSettle();
-    assert.equal(await catchAt(), CATCH[5], "the cue box shows: the page does not catch up under it");
+    await waitForScrollStop(k);
+    assert.equal(await spokenAtLine(k), CATCH[5], "the cue box shows: the page does not catch up under it");
     // Scrolling the long cue's text with the wheel moves neither the script nor the line waiting for the box.
     const scriptAt = await k.evaluate(() => scrollY);
     const cueBox = await k.locator(".ask-text").boundingBox();
@@ -2905,10 +2876,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await k.mouse.move(12, 12);
     await k.mouse.click(12, 12); // a tap beside closes the box
     await k.locator(".ask-box").waitFor({ state: "hidden" });
-    await catchSettle();
+    await waitForScrollStop(k);
     await k.waitForTimeout(300);
-    await catchSettle();
-    assert.deepEqual([await catchAt(), await k.locator(".cur").textContent()], [CATCH[6], CATCH[6]], "the box closed: the page catches up with the line read during the voice's own move");
+    await waitForScrollStop(k);
+    assert.deepEqual([await spokenAtLine(k), await k.locator(".cur").textContent()], [CATCH[6], CATCH[6]], "the box closed: the page catches up with the line read during the voice's own move");
     await caught.close();
     ok("Follow my voice: a line read while its own move is still going, when a cue box opens before that move ends, waits for the box (also while the cue’s own text is scrolled with the wheel) and is brought to the reading line once it closes");
   }
@@ -3308,12 +3279,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
     const real = window.focus;
     window.__focus = 0;
     window.focus = function () { window.__focus++; return real.apply(this); };
-    window.__said = [];
-    addEventListener("DOMContentLoaded", () => {
-      const el = document.querySelector(".status");
-      if (el) new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-    });
   });
+  await cutCtx.addInitScript(RECORD_SAID);
   const CW = await cutCtx.newPage();
   watch(CW, "page cuts the link");
   await CW.goto(await makeLink(CUT_SCRIPT, "lex", base));
@@ -3324,7 +3291,18 @@ export async function run({ browser, base, mode, dist, out, part }) {
   });
   const cutOff = () => CW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut", null, { timeout: 3000 });
   const reconnect = async () => (await Promise.all([cutCtx.waitForEvent("page"), viaPop(CW, ".screen")]))[0];
-  const later = (ms) => CW.evaluate((n) => { const real = Date.now.bind(Date); Date.now = () => real() + n; }, ms); // shifts add up
+  const later = (ms, page = CW) => page.evaluate((n) => { const real = Date.now.bind(Date); Date.now = () => real() + n; }, ms); // shifts add up
+  // Opens `text` over the script; returns how many pages were open just before it opened.
+  const pasteOnCW = async (text) => {
+    await (await dock(CW, ".open-btn")).click();
+    await CW.locator('#open-menu [data-action="paste"]').click();
+    await CW.locator(".paste-dialog[open]").waitFor();
+    await CW.locator("#paste-text").fill(text);
+    const open = cutCtx.pages().length;
+    await CW.locator('[data-action="open-paste"]').click();
+    await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+    return open;
+  };
   const noAlert = () => CW.locator(".note-row.alert").isHidden();
   const hold = (on) => CW.evaluate((v) => { window.__holdWatch = v; }, on);
   const popups = (on) => CW.evaluate((v) => { window.__noPopups = !v; }, on);
@@ -3500,13 +3478,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual([seventhWin.url(), await stored()], ["about:blank", ["cut1.localhost", "cut2.localhost", "cut3.localhost", "localhost"]], "closed straight after its page was sent: not sent again, its site remembered");
   // Another script with that page at the reading line: still held back; its link button opens it, in a
   // window of its own now, and the main screen stays as it is.
-  await (await dock(CW, ".open-btn")).click();
-  await CW.locator('#open-menu [data-action="paste"]').click();
-  await CW.locator(".paste-dialog[open]").waitFor();
-  await CW.locator("#paste-text").fill(`### **OTHER · 00:00**\n\n- Plain again: ${site}/plain\n\nA second script.\nWith the same page.\n`);
-  const pagesBefore = cutCtx.pages().length;
-  await CW.locator('[data-action="open-paste"]').click();
-  await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  const pagesBefore = await pasteOnCW(`### **OTHER · 00:00**\n\n- Plain again: ${site}/plain\n\nA second script.\nWith the same page.\n`);
   await CW.waitForTimeout(1500);
   assert.deepEqual([seventhWin.url(), await CW.locator('[data-shown="true"]').count(), cutCtx.pages().length], ["about:blank", 0, pagesBefore], "another script does not send the held-back page by itself");
   const [ownPlain] = await Promise.all([cutCtx.waitForEvent("page"), CW.locator(".links .link").first().click()]);
@@ -3531,12 +3503,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // to the connected main screen, which it would cut off: the main screen keeps its page, and the
   // page waits for its link button.
   await ownAgain.close();
-  await (await dock(CW, ".open-btn")).click();
-  await CW.locator('#open-menu [data-action="paste"]').click();
-  await CW.locator(".paste-dialog[open]").waitFor();
-  await CW.locator("#paste-text").fill(`### **FIRST · 00:00**\n\n- After: ${site}/after\n\nA plain page.\nOn the main screen.\n\n### **RULES · 01:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window is blocked.\n`);
-  await CW.locator('[data-action="open-paste"]').click();
-  await CW.locator(".paste-dialog:not([open])").waitFor({ state: "attached" });
+  await pasteOnCW(`### **FIRST · 00:00**\n\n- After: ${site}/after\n\nA plain page.\nOn the main screen.\n\n### **RULES · 01:00**\n\n- Leak rules: ${cut1}/cuts\n\nA site that cuts.\nIts own window is blocked.\n`);
   await scrollToSection(CW, 0);
   await seventhWin.waitForURL(`${site}/after`);
   await popups(false);
@@ -3550,10 +3517,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await cutCtx.close();
 
   // ---- Pre-open (TOOLS-491 steps 2 and 5, TOOLS-540): opening the main screen opens every page the script opens, all at once ----
-  // Lex, 2026-11-27: "pre-open all pages before recording"; 2026-12-03: no Before recording popup, the
-  // pages open by themselves when the main screen connects; 2026-12-04 (TOOLS-540): "open automatically
-  // all the pages and let me know when something fails", and faster. Without the helper each page opens
-  // in a window of its own, all at the same time, and closes again after a few seconds; the main screen
+  // Connect opens the pages by itself, with no popup, and says which ones failed. Without the helper each page
+  // opens in a window of its own, all at the same time, and closes again after a few seconds; the main screen
   // itself only gets the page at the reading line at the end. A site known to cut the main screen off is
   // left for its own window. One short line says how it goes; only a page that failed is named, with why
   // and a Retry.
@@ -3571,12 +3536,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
       const blocked = window.__noPopups === true || (window.__noPopups === "pages" && page) || (window.__noPopups === "some" && page && !String(args[1]).endsWith("-page-0"));
       return blocked ? null : real.apply(this, args);
     };
-    window.__said = [];
-    addEventListener("DOMContentLoaded", () => {
-      const el = document.querySelector(".status");
-      if (el) new MutationObserver(() => { if (el.textContent) window.__said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-    });
   });
+  await prepCtx.addInitScript(RECORD_SAID);
   const PW = await prepCtx.newPage();
   watch(PW, "pre-open");
   const opening = () => PW.evaluate(() => window.__said.filter((s) => /^Opening \d+ pages?…$|^All \d+ open\.$|^The page is open\.$|did not open\.$/.test(s)));
@@ -3613,7 +3574,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await PW.locator(".note-row:not([hidden]), dialog[open]").count(), 0, "nothing pops up on screen");
   assert.equal(await PW.locator("#screen-s").textContent(), "Connected", "the main screen's own line says it is connected (TOOLS-552)");
   assert.equal(await PW.locator("#screen-btn").getAttribute("data-state"), "on");
-  // (While connected the popover has only Close, without the helper: TOOLS-552.)
   // A fresh load (nothing opened yet). The browser blocks the pages' windows (pop-ups not allowed for the
   // site): each page that did not open is named with why, a Retry and the helper's link, on the main
   // screen's own control. The main screen stays open (closed within 30 s of a page, it would count as cut
@@ -3694,7 +3654,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; }); // a new link in the same tab keeps the page
   // The main screen is still open: closed by hand (not with Close: that path is checked further on) well
   // after the last page went to it (sooner reads as a site that cut it off), then opened for this script.
-  await PW.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 31000; });
+  await later(31000, PW);
   await prepWin.close();
   await PW.waitForFunction(() => document.querySelector(".cut-text").textContent === "The main screen was closed or cut off.");
   const [endWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
@@ -3720,7 +3680,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // The page at the reading line goes to the open main screen first, and well before the close (as above):
   // a page sent after the close would open a new main screen by itself, before Connect here.
   await wordsWin.waitForURL(`${site}/plain`, { timeout: 5000 });
-  await PW.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() + 31000; });
+  await later(31000, PW);
   await wordsWin.close();
   await PW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   await PW.evaluate(() => { window.scrollTo(0, 0); window.__said.length = 0; });
@@ -3740,7 +3700,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await PW.locator('#page-fails [data-action="retry-pages"]').click();
   await PW.waitForFunction(() => window.__said.includes("Those pages open in a window of their own at their line."), null, { timeout: 3000 });
   assert.equal(await PW.locator("#page-fails").isHidden(), true, "the failure is gone from the popover");
-  assert.ok((await PW.evaluate(() => window.__said)).includes("Those pages open in a window of their own at their line."), "the status line says what happens instead");
   assert.equal(wins.length, beforeRetry, "no page window opens");
   await cutWin.close(); // by hand
   // Close while the pages are still opening (fleet, 2026-12-05): their windows and the main screen close,
@@ -3890,15 +3849,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
       window.__asked = [navigator.userActivation.isActive, Boolean(window.__opened)]; // the browser shows the ask only from a click
       return new Promise((done) => { window.__allow = () => done({ screens, currentScreen: screens[0] }); });
     };
-    const real = window.open;
-    window.__moved = [];
-    window.open = function (...args) {
-      window.__opened = true;
-      const win = real.apply(this, args);
-      if (win) win.moveTo = (...at) => window.__moved.push([...at, win.location.href]);
-      return win;
-    };
   });
+  await slowCtx.addInitScript(RECORD_MOVES);
   const SL = await slowCtx.newPage();
   watch(SL, "main screen placement, slow answer");
   await SL.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n\nA page at the reading line.\nWaiting for the answer.\n`, "lex", base));
@@ -3935,8 +3887,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await ML.locator(".section").first().waitFor();
   await scrollToSection(ML, 0);
   const [muteWin] = await Promise.all([muteCtx.waitForEvent("page"), viaPop(ML, ".screen")]);
-  const muteVisits = [];
-  muteWin.on("framenavigated", (frame) => { if (frame === muteWin.mainFrame() && frame.url() !== "about:blank") muteVisits.push(frame.url()); });
+  const muteVisits = visitsOf(muteWin);
   await scrollToSection(ML, 1);
   await ML.waitForTimeout(1500);
   assert.equal(muteWin.url(), "about:blank", "still waiting: the settled scroll's page is held back");
@@ -3949,15 +3900,14 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // over it when the answer comes.
   const pickCtx = await browser.newContext(DESKTOP);
   await pickCtx.addInitScript(NO_SPEECH);
-  await pickCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await pickCtx.addInitScript(DENY_LATER);
   const PK = await pickCtx.newPage();
   watch(PK, "main screen placement, a pick during the wait");
   await PK.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n- Other: ${base}/fonts/OFL.txt?other=1\n\nA page at the reading line.\nWaiting for the answer.\n\n### **NEXT · 00:30**\n\n- Licence again: ${base}/fonts/OFL.txt?next=1\n\nThe next section.\nReached during the wait.\n`, "lex", base));
   await PK.locator(".section").first().waitFor();
   await scrollToSection(PK, 0);
   const [pickWin] = await Promise.all([pickCtx.waitForEvent("page"), viaPop(PK, ".screen")]);
-  const pickVisits = [];
-  pickWin.on("framenavigated", (frame) => { if (frame === pickWin.mainFrame() && frame.url() !== "about:blank") pickVisits.push(frame.url()); });
+  const pickVisits = visitsOf(pickWin);
   await scrollToSection(PK, 1);
   await PK.waitForTimeout(1500); // the next section's page is held now
   await PK.locator('.section[data-i="0"] .links .link').nth(1).dispatchEvent("click");
@@ -3970,15 +3920,14 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // not overwritten by the reading line's page when the answer comes.
   const twiceCtx = await browser.newContext(DESKTOP);
   await twiceCtx.addInitScript(NO_SPEECH);
-  await twiceCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await twiceCtx.addInitScript(DENY_LATER);
   const TW2 = await twiceCtx.newPage();
   watch(TW2, "main screen placement, Connect twice during the wait");
   await TW2.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n- Other: ${base}/fonts/OFL.txt?other=1\n\nA page at the reading line.\nWaiting for the answer.\n`, "lex", base));
   await TW2.locator(".section").first().waitFor();
   await scrollToSection(TW2, 0);
   const [twiceWin] = await Promise.all([twiceCtx.waitForEvent("page"), viaPop(TW2, ".screen")]);
-  const twiceVisits = [];
-  twiceWin.on("framenavigated", (frame) => { if (frame === twiceWin.mainFrame() && frame.url() !== "about:blank") twiceVisits.push(frame.url()); });
+  const twiceVisits = visitsOf(twiceWin);
   await connectAgain(TW2);
   await TW2.waitForTimeout(300);
   assert.equal(twiceCtx.pages().length, 2, "the second press opens no other window");
@@ -3993,7 +3942,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // page, and only that link is marked as showing.
   const markCtx = await browser.newContext(DESKTOP);
   await markCtx.addInitScript(NO_SPEECH);
-  await markCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await markCtx.addInitScript(DENY_LATER);
   let markLoading;
   const markHeld = new Promise((done) => { markLoading = done; });
   let markRelease;
@@ -4023,7 +3972,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // wait still runs: when the wait ends the pages pre-open there and it stays on that later page.
   const goneCtx = await browser.newContext(DESKTOP);
   await goneCtx.addInitScript(NO_SPEECH);
-  await goneCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await goneCtx.addInitScript(DENY_LATER);
   const GW = await goneCtx.newPage();
   watch(GW, "main screen placement, the waiting window closed");
   await GW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nThe waiting window is gone.\nA new main screen opens.\n\n### **C · 01:00**\n\n- Page C: ${base}/fonts/OFL.txt?c=1\n\nStill during the wait.\nIt goes there when the wait ends.\n`, "lex", base));
@@ -4033,8 +3982,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await goneWin.close();
   await GW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   const [newWin] = await Promise.all([goneCtx.waitForEvent("page"), scrollToSection(GW, 1)]);
-  const newVisits = [];
-  newWin.on("framenavigated", (frame) => { if (frame === newWin.mainFrame() && frame.url() !== "about:blank") newVisits.push(frame.url()); });
+  const newVisits = visitsOf(newWin);
   await GW.waitForTimeout(300);
   assert.equal(newWin.url(), "about:blank", "the new main screen waits too");
   assert.match(await newWin.evaluate(() => document.body.textContent), /Allow window placement in the Prompter/, "and says where the ask is");
@@ -4051,7 +3999,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // A page held before the waiting window closed does not go over the new main screen's page.
   const heldCtx = await browser.newContext(DESKTOP);
   await heldCtx.addInitScript(NO_SPEECH);
-  await heldCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await heldCtx.addInitScript(DENY_LATER);
   const HW = await heldCtx.newPage();
   watch(HW, "main screen placement, a page held before the waiting window closed");
   await HW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **A · 00:30**\n\n- Page A: ${base}/fonts/OFL.txt?a=1\n\nHeld during the wait.\nIts window is closed next.\n\n### **B · 01:00**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nA new main screen opens.\nIt keeps this page.\n`, "lex", base));
@@ -4064,7 +4012,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await heldWin.close();
   await HW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   const freshVisits = [];
-  heldCtx.on("page", (win) => win.on("framenavigated", (frame) => { if (frame === win.mainFrame() && frame.url() !== "about:blank") freshVisits.push(frame.url()); }));
+  heldCtx.on("page", (win) => visitsOf(win, freshVisits));
   const [freshWin] = await Promise.all([heldCtx.waitForEvent("page"), scrollToSection(HW, 2)]);
   await HW.waitForTimeout(300);
   assert.deepEqual([freshWin.url(), await HW.locator(".status").textContent()], ["about:blank", ""], "page B waits too, and the status line no longer says cut off");
@@ -4080,14 +4028,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await allowCtx.addInitScript(() => {
     const screens = [{ isPrimary: false, availLeft: 0, availTop: 0, availWidth: 1366, availHeight: 860 }, { isPrimary: true, availLeft: 1366, availTop: 0, availWidth: 1920, availHeight: 1040 }];
     window.getScreenDetails = () => new Promise((done) => { window.__allow = () => done({ screens, currentScreen: screens[0] }); });
-    const real = window.open;
-    window.__moved = [];
-    window.open = function (...args) {
-      const win = real.apply(this, args);
-      if (win) win.moveTo = (...at) => window.__moved.push([...at, win.location.href]);
-      return win;
-    };
   });
+  await allowCtx.addInitScript(RECORD_MOVES);
   const AW = await allowCtx.newPage();
   watch(AW, "main screen placement, allowed after the waiting window closed");
   await AW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nA new main screen opens.\nIt moves first.\n`, "lex", base));
@@ -4106,7 +4048,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // the page that came meanwhile.
   const againCtx = await browser.newContext(DESKTOP);
   await againCtx.addInitScript(NO_SPEECH);
-  await againCtx.addInitScript(() => { window.getScreenDetails = () => new Promise((done) => { window.__deny = () => done(null); }); });
+  await againCtx.addInitScript(DENY_LATER);
   const RW = await againCtx.newPage();
   watch(RW, "main screen placement, Connect again after the waiting window closed");
   await RW.goto(await makeLink(`### **INTRO · 00:00**\n\nNo page here.\nWaiting for the answer.\n\n### **B · 00:30**\n\n- Page B: ${base}/fonts/OFL.txt?b=1\n\nReached during the wait.\nIt goes to the new window.\n`, "lex", base));
@@ -5046,14 +4988,16 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await C.mouse.move(room / 2, 200);
   await C.waitForFunction(() => !document.querySelector("#camframe-tip").matches(":popover-open"));
   ok("CamFrame not found: hovering its bar button shows the one-line tip, and the pointer can move onto its Download CamFrame link; it goes when the pointer leaves");
-  // From the keyboard: Tab onto the button shows the tip, the next Tab is the link, Esc closes it and goes back to the button.
-  await dock(C, "#camframe-btn");
-  await C.mouse.move(room / 2, 200);
-  await C.evaluate(() => {
+  // Focus on the shown control before the CamFrame button.
+  const focusBeforeCam = () => C.evaluate(() => {
     let before = document.querySelector("#camframe-btn").previousElementSibling;
     while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
     before.focus();
   });
+  // From the keyboard: Tab onto the button shows the tip, the next Tab is the link, Esc closes it and goes back to the button.
+  await dock(C, "#camframe-btn");
+  await C.mouse.move(room / 2, 200);
+  await focusBeforeCam();
   await C.keyboard.press("Tab");
   assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "Tab reaches the CamFrame button");
   await C.locator("#camframe-tip:popover-open").waitFor();
@@ -5106,11 +5050,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // shows for the focused button.
   await C.evaluate(() => document.querySelector("#look-btn").click());
   await C.locator("#look-pop:popover-open").waitFor();
-  await C.evaluate(() => {
-    let before = document.querySelector("#camframe-btn").previousElementSibling;
-    while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
-    before.focus();
-  });
+  await focusBeforeCam();
   await C.keyboard.press("Tab");
   assert.equal(await C.evaluate(() => document.activeElement.id), "camframe-btn", "Tab reaches the CamFrame button with Look open");
   await C.waitForTimeout(100); // the tip shows at once on keyboard focus: proves it does not
@@ -5125,11 +5065,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await camCtx.route("https://github.com/**", (r) => r.fulfill({ body: "ok" }));
   await dock(C, "#camframe-btn");
   await C.mouse.move(room / 2, 200);
-  await C.evaluate(() => {
-    let before = document.querySelector("#camframe-btn").previousElementSibling;
-    while (before && (before.hidden || !before.checkVisibility())) before = before.previousElementSibling;
-    before.focus();
-  });
+  await focusBeforeCam();
   await C.keyboard.press("Tab");
   await C.locator("#camframe-tip:popover-open").waitFor();
   await C.keyboard.press("Tab");
@@ -5440,14 +5376,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   cam.answer = null;
 
   // The Camera cues list in the paste window: the layout Scenes and CamFrame's own, inserted at the cursor.
-  await LY.goto("about:blank");
-  await LY.goto(layoutsLink);
-  await LY.locator(".section").first().waitFor();
-  await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
-  await (await dock(LY, ".open-btn")).click();
-  await LY.locator("#open-menu:popover-open").waitFor();
-  await LY.locator('#open-menu [data-action="paste"]').click();
-  await LY.locator(".paste-dialog[open]").waitFor();
+  await openLayoutsLoad();
+  await openPasteWindow();
   const cueLabels = await LY.locator(".cue-select option").allTextContents();
   assert.deepEqual(cueLabels.slice(0, 2), ["Choose a cue…", "Face full (fill the screen)"]);
   assert.ok(cueLabels.includes("Scene: Live right large (layout)") && cueLabels.includes("Scene: Live small corner (layout)") && cueLabels.includes("Scene: Interview"), "the two layout Scenes and CamFrame's own");
@@ -5502,10 +5432,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await LY.locator('[data-action="open-paste"]').click();
   await LY.waitForFunction(() => !document.querySelector(".paste-dialog").open);
   await LY.waitForFunction(() => document.querySelector(".status").textContent === "Opened pasted script");
-  await (await dock(LY, ".open-btn")).click();
-  await LY.locator("#open-menu:popover-open").waitFor();
-  await LY.locator('#open-menu [data-action="paste"]').click();
-  await LY.locator(".paste-dialog[open]").waitFor();
+  await openPasteWindow();
   assert.doesNotMatch(await LY.locator(".paste-status").textContent(), /Inserted camera cue/, "the last insert's words are gone when the window opens again");
   // A chosen Scene that vanishes from CamFrame never turns into another cue by itself.
   await LY.locator(".cue-select").selectOption("[Face: Interview]");
@@ -5518,7 +5445,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // Not connected: no list, one line instead; focus on the list goes to the text.
   await LY.locator(".cue-select").focus();
   await cam.stop();
-  await LY.evaluate(() => document.querySelector("#files-pop").dispatchEvent(new ToggleEvent("toggle", { newState: "open" })));
+  await checkNow();
   await LY.waitForFunction(() => ["reconnecting", "lost"].includes(document.querySelector(".camframe").dataset.state), null, { timeout: 15_000 });
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 30_000 });
   assert.equal(await LY.locator(".cue-pick").isHidden(), true);
@@ -5529,14 +5456,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await cam.start();
   // An older CamFrame lists only its own Scenes: no layout Scenes are offered, and the link off says how to turn it on.
   cam.layouts = null;
-  await LY.goto("about:blank");
-  await LY.goto(layoutsLink);
-  await LY.locator(".section").first().waitFor();
-  await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "on");
-  await (await dock(LY, ".open-btn")).click();
-  await LY.locator("#open-menu:popover-open").waitFor();
-  await LY.locator('#open-menu [data-action="paste"]').click();
-  await LY.locator(".paste-dialog[open]").waitFor();
+  await openLayoutsLoad();
+  await openPasteWindow();
   const oldLabels = await LY.locator(".cue-select option").allTextContents();
   assert.ok(oldLabels.includes("Scene: Intro") && !oldLabels.some((l) => l.includes("(layout)")), `an older CamFrame: ${oldLabels.join(" | ")}`);
   await LY.keyboard.press("Escape");
@@ -5569,11 +5490,17 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // ---- Text only: hidden cues and links still happen at the next spoken line (TOOLS-491) ----
   {
     const textOnlyLink = await makeLink(TEXT_ONLY_SCRIPT, "lex", base);
-    // Scrolls `page` so the element `sel` (the n-th match) sits just above the reading line (plus `dy`).
-    const passEl = (page, sel, dy = 0, n = 0) => page.evaluate(([q, d, i]) => {
-      const el = document.querySelectorAll(q)[i];
-      window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - document.querySelector(".reading-line").getBoundingClientRect().top - 2 + d);
-    }, [sel, dy, n]);
+    // Follow my voice on, its speech failing until "Reconnecting to speech…" shows.
+    const reconnecting = async (p) => {
+      await viaPop(p, ".voice");
+      await p.waitForFunction(() => window.__speech.started === 1);
+      for (let i = 0; i < 4; i++) {
+        const n = await p.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
+        await p.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
+      }
+      await p.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
+      await p.waitForTimeout(500); // the note's fade-in
+    };
     const lineOf = (page, words) => page.evaluate((w) => [...document.querySelectorAll("[data-k]")].find((el) => el.textContent === w).dataset.k, words);
     const stripRows = (page) => page.locator(".next-up li").evaluateAll((els) => els.filter((el) => getComputedStyle(el).display !== "none")
       .map((el) => [el.dataset.state, el.querySelector(".sw-kind").textContent, el.querySelector(".sw-what").textContent, el.querySelector(".redo") ? el.querySelector(".redo").textContent : ""].join(" | ")));
@@ -5638,18 +5565,18 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await T.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
     assert.deepEqual((await stripRows(T))[0], "done | Page | Intro | ", "the switch that just happened leads the strip");
     // The hidden link line opens at the next spoken line, once that line reaches the reading line.
-    await passEl(T, ".link-at", -30);
+    await passMark(T, ".link-at", -30);
     await T.waitForTimeout(900);
     assert.equal((await tVisits()).at(-1), "https://example.com/intro", "not before its spoken line");
     const markAt = await T.evaluate(() => { const at = document.querySelector(".link-at"); return Math.abs(at.getBoundingClientRect().top - at.nextElementSibling.getBoundingClientRect().top) <= 2 && at.nextElementSibling.textContent; });
     assert.equal(markAt, "Patchstack finds the holes.", "its place is the start of the next spoken line");
-    await passEl(T, ".link-at");
+    await passMark(T, ".link-at");
     await T.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
     assert.deepEqual((await stripRows(T)).slice(0, 2), ["done | Page | Patchstack | ", "next | You | Smile at the camera | "], "done, then a reminder for Lex's own hands");
     await shot(T, "text-only-desktop");
     // Follow my voice and the Paragraphs layout work with Text only on (from two lines before the reminder).
     const purple = await lineOf(T, "Purple elephants dance quietly tonight.");
-    await passEl(T, "[data-k]", 0, Number(purple) - 2);
+    await passMark(T, "[data-k]", 0, Number(purple) - 2);
     await T.evaluate(() => localStorage.setItem("prompter-voice-ok", "yes"));
     await viaPop(T, ".voice");
     await T.waitForFunction(() => window.__speech.started === 1);
@@ -5725,12 +5652,12 @@ export async function run({ browser, base, mode, dist, out, part }) {
       window.open = (...args) => (["click", "keydown", "keyup"].includes(window.event?.type) ? open(...args) : null);
     });
     await M.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut", null, { timeout: 2000 });
-    await passEl(M, ".link-at");
+    await passMark(M, ".link-at");
     await M.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "missed" && document.querySelector(".next-up li .sw-what").textContent === "Patchstack", null, { timeout: 2000 });
     assert.equal((await M.evaluate(() => window.__screen.visits.slice())).at(-1), "https://example.com/intro", "cut off and blocked: nothing opens by itself");
     // A later camera cue happened: the missed page still comes first, and its Open button keeps focus.
     await M.locator(".next-up .redo").focus();
-    await passEl(M, "[data-cue]", 0, 1);
+    await passMark(M, "[data-cue]", 0, 1);
     await M.waitForTimeout(100);
     assert.equal(await M.evaluate(() => document.activeElement?.matches(".next-up .redo")), true, "the Open button keeps focus while the rows change");
     const openRest = await M.evaluate(() => { const b = document.querySelector(".next-up .redo"); b.blur(); return getComputedStyle(b).backgroundColor; });
@@ -5745,7 +5672,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await M.waitForFunction(() => window.__screen.visits.at(-1) === "https://patchstack.com", null, { timeout: 2000 });
     await M.waitForFunction(() => !document.querySelector('.next-up li[data-state="missed"]'));
     assert.deepEqual(await stripFocus(), { inStrip: true, marked: true, ring: "none" }, "Open's row went: the keyboard stays in the strip, and its first row shows it with a fill, no ring");
-    await passEl(M, "[data-cue]", 0, 2); // the rows change while the keyboard is there
+    await passMark(M, "[data-cue]", 0, 2); // the rows change while the keyboard is there
     await M.waitForFunction(() => document.querySelector(".next-up li .sw-what")?.textContent !== "face full");
     assert.deepEqual(await stripFocus(), { inStrip: true, marked: true, ring: "none" }, "the rows changed: still in the strip, still marked");
     assert.equal(await M.locator(".dock-btn.auto").getAttribute("aria-pressed"), "false", "Space on Open did not start auto-scroll");
@@ -5765,7 +5692,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await connectQuiet(TS);
     await scrollToSection(TS, 1);
     await TS.waitForFunction(() => window.__screen.visits.at(-1) === "https://example.com/intro", null, { timeout: 2000 });
-    await passEl(TS, ".link-at", -6); // the reading line in the room just above the spoken line the link waits for
+    await passMark(TS, ".link-at", -6); // the reading line in the room just above the spoken line the link waits for
     await TS.waitForTimeout(900);
     await viaPop(TS, 'input[name="show"][value="all"]');
     const linkAbove = await TS.evaluate(() => {
@@ -5790,7 +5717,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     watch(TL, "text only, short window");
     await TL.goto(await makeLink(longRows, "lex", base));
     await TL.locator(".next-up").waitFor();
-    await passEl(TL, "[data-k]", 0, 1); // past the first reminder: the one just done and the next three
+    await passMark(TL, "[data-k]", 0, 1); // past the first reminder: the one just done and the next three
     await TL.waitForFunction(() => document.querySelector(".next-up li")?.dataset.state === "done");
     await TL.waitForTimeout(200);
     const shortLook = await TL.evaluate(() => {
@@ -5804,14 +5731,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await shot(TL, "text-only-short-window");
     // Speech keeps failing: "Reconnecting to speech…" shows just above the low line, and the strip above
     // the line moves up to keep clear of it, every row still in view.
-    await viaPop(TL, ".voice");
-    await TL.waitForFunction(() => window.__speech.started === 1);
-    for (let i = 0; i < 4; i++) {
-      const n = await TL.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
-      await TL.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
-    }
-    await TL.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
-    await TL.waitForTimeout(500); // the note's fade-in
+    await reconnecting(TL);
     const withNote = await TL.evaluate(() => {
       const note = document.querySelector(".toast").getBoundingClientRect();
       const bar = document.querySelector(".dock-wrap").getBoundingClientRect().top;
@@ -5830,14 +5750,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     watch(TLN, "text only, short window, low note");
     await TLN.goto(await makeLink(longRows, "lex", base));
     await TLN.locator(".next-up").waitFor();
-    await viaPop(TLN, ".voice");
-    await TLN.waitForFunction(() => window.__speech.started === 1);
-    for (let i = 0; i < 4; i++) {
-      const n = await TLN.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
-      await TLN.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
-    }
-    await TLN.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
-    await TLN.waitForTimeout(500); // the note's fade-in
+    await reconnecting(TLN);
     assert.deepEqual(await TLN.evaluate(() => {
       const note = document.querySelector(".toast").getBoundingClientRect();
       const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none").map((el) => el.getBoundingClientRect());
@@ -5951,36 +5864,26 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await TT.goto(await makeLink(longRows, "lex", base));
     await TT.locator(".next-up").waitFor();
     await TT.waitForTimeout(300);
-    const tinyCard = await TT.evaluate(() => {
+    const measureCard = () => TT.evaluate(() => {
       const card = document.querySelector(".next-up").getBoundingClientRect();
+      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
       const y = document.querySelector(".reading-line").getBoundingClientRect().top;
       const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight); // the line being read, under the reading line
-      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
-      return { first: rows[0] === document.querySelector(".next-up li"), clear: card.bottom < y || card.top >= y + row, inView: card.top >= 0 && card.bottom <= innerHeight };
+      return { rows: rows.length, first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight,
+        clear: card.bottom < y || card.top >= y + row, low: document.querySelector(".next-up").hasAttribute("data-low") };
     });
-    assert.deepEqual(tinyCard, { first: true, clear: true, inView: true }, "the first row in view, the card clear of the reading line and the line being read");
+    const tinyCard = await measureCard();
+    assert.deepEqual({ first: tinyCard.first, clear: tinyCard.clear, inView: tinyCard.inView }, { first: true, clear: true, inView: true }, "the first row in view, the card clear of the reading line and the line being read");
     await shot(TT, "text-only-tiny-phone");
     // Shorter still: neither place fits even with one row, so only the first row shows, on screen.
     await TT.setViewportSize({ width: 320, height: 160 });
     await TT.waitForTimeout(300);
-    assert.deepEqual(await TT.evaluate(() => {
-      const card = document.querySelector(".next-up").getBoundingClientRect();
-      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
-      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight);
-      return { rows: rows.length, first: rows[0] === document.querySelector(".next-up li"), inView: card.top >= 0 && card.bottom <= innerHeight,
-        clear: card.bottom < y || card.top >= y + row, low: document.querySelector(".next-up").hasAttribute("data-low") };
-    }), { rows: 1, first: true, inView: true, clear: false, low: false }, "no place fits: only the first row, at the top where it overlaps least, on screen");
+    assert.deepEqual(await measureCard(), { rows: 1, first: true, inView: true, clear: false, low: false }, "no place fits: only the first row, at the top where it overlaps least, on screen");
     // The window grows again: both rows come back, on screen and clear of the line being read.
     await TT.setViewportSize({ width: 390, height: 844 });
     await TT.waitForTimeout(300);
-    assert.deepEqual(await TT.evaluate(() => {
-      const card = document.querySelector(".next-up").getBoundingClientRect();
-      const rows = [...document.querySelectorAll(".next-up li")].filter((el) => getComputedStyle(el).display !== "none");
-      const y = document.querySelector(".reading-line").getBoundingClientRect().top;
-      const row = parseFloat(getComputedStyle(document.querySelector(".script")).lineHeight);
-      return { rows: rows.length, inView: card.top >= 0 && card.bottom <= innerHeight, clear: card.bottom < y || card.top >= y + row };
-    }), { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
+    const grown = await measureCard();
+    assert.deepEqual({ rows: grown.rows, inView: grown.inView, clear: grown.clear }, { rows: 2, inView: true, clear: true }, "a bigger window: both rows back, on screen, clear of the line");
     await tinyPhone.close();
     // A tiny phone with OBS and CamFrame off (TOOLS-541 release fix 2): the card never slides under Saves to,
     // stays on screen with its first row, upright and held sideways.
@@ -6023,14 +5926,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     watch(TN, "text only phone, speech note");
     await TN.goto(await makeLink(longRows, "lex", base));
     await TN.locator(".next-up").waitFor();
-    await viaPop(TN, ".voice");
-    await TN.waitForFunction(() => window.__speech.started === 1);
-    for (let i = 0; i < 4; i++) {
-      const n = await TN.evaluate(() => { window.__speech.fail("network"); return window.__speech.started; });
-      await TN.waitForFunction((k) => window.__speech.started === k + 1, n, { timeout: 5000 });
-    }
-    await TN.waitForFunction(() => document.querySelector(".toast").dataset.show === "true");
-    await TN.waitForTimeout(500); // the note's fade-in
+    await reconnecting(TN);
     assert.deepEqual(await TN.evaluate(() => {
       const card = document.querySelector(".next-up").getBoundingClientRect();
       const note = document.querySelector(".toast").getBoundingClientRect();

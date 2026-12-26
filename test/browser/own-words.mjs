@@ -3,9 +3,9 @@
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
 import { OBS_PORT } from "../specs-ports.mjs";
+import { openPasted, recorder } from "../suite-kit.mjs";
 import { SPEECH_STUB } from "./page.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
@@ -43,14 +43,7 @@ export const parts = ["first", "later"];
 
 export async function run({ browser, base, out, part }) {
   const on = (name) => !part || part === name;
-  const checks = [];
-  const screenshots = [];
-  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
-  const shot = async (page, name) => {
-    const file = join(out, `own-words-${name}.png`);
-    await page.screenshot({ path: file });
-    screenshots.push(file);
-  };
+  const { checks, screenshots, ok, shot } = recorder(out, "own-words");
 
   const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false, keep = {}, ready = async () => {} } = {}) => {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion, hasTouch });
@@ -60,11 +53,7 @@ export async function run({ browser, base, out, part }) {
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
     await ready(page);
-    await page.goto(base);
-    await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(script);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".section").first().waitFor();
+    await openPasted(page, base, script);
     await page.evaluate(() => document.fonts.ready);
     if (voice) await page.locator("#voice-btn").click();
     await page.evaluate(() => document.activeElement?.blur());
@@ -536,8 +525,6 @@ export async function run({ browser, base, out, part }) {
     const show = (value) => page.evaluate((v) => document.querySelector(`input[name="show"][value="${v}"]`).click(), value);
     await show("text");
     await page.waitForFunction(() => document.documentElement.dataset.textOnly === "on");
-    const on = await page.evaluate(() => document.documentElement.dataset.textOnly);
-    assert.equal(on, "on", "Text only is on");
     assert.equal(await page.locator(".own").count(), 5);
     assert.equal(await page.locator(".note").count(), 0);
     await say(page, "alpha rivers cross the valley bravo mountains stand alone");

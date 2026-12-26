@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
 import { OBS_PORT } from "../specs-ports.mjs";
+import { agentPost, obsUntil, openPasted, scrollToSection as toSection, until } from "../suite-kit.mjs";
 import { SCREEN_STUB, SPEECH_STUB } from "./page.mjs";
 
 const FILL = Array.from({ length: 14 }, (_, i) => `Line ${i + 1} of this part.`).join("\n");
@@ -26,6 +27,7 @@ ${FILL}
 ${FILL}
 `;
 const MADE_UP = "made-up-test-secret";
+const OWN = "%CCYY-%MM-%DD %hh-%mm-%ss"; // OBS's own file name
 const DESKTOP = { viewport: { width: 1366, height: 900 } };
 const MOBILE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
 const SIDEWAYS = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }; // a phone held sideways
@@ -55,23 +57,20 @@ export async function run({ browser, base, mode, out, part }) {
       if (m.type() === "error" && !/ws:\/\/127\.0\.0\.1:\d+|127\.0\.0\.1:47833|\/api\//.test(m.text() + (m.location()?.url || ""))) errors.push(`record-light console: ${m.text()}`);
     });
   };
-  const open = async (page, script = SCRIPT) => {
-    await page.goto(base);
-    await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(script);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".section").first().waitFor();
-  };
+  const open = (page, script = SCRIPT) => openPasted(page, base, script);
   // OBS's switch, its address and password boxes sit in the OBS popover, opened from the dot beside the record light (TOOLS-499, TOOLS-541).
   const obsPop = async (page) => {
     if (!(await page.locator("#obs-pop:popover-open").count())) await page.locator(".obs-dot").click();
     await page.locator("#obs-pop:popover-open").waitFor();
   };
   const closePops = (page) => page.evaluate(() => { document.querySelectorAll(".pop:popover-open").forEach((pop) => pop.hidePopover()); document.activeElement?.blur(); });
-  const toSection = (page, i) => page.evaluate((n) => {
-    const el = document.querySelectorAll(".section")[n];
-    window.scrollTo(0, el.offsetTop - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
-  }, i);
+  const obsStatus = (page) => page.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent);
+  // Keeps every text the status line reads out in window.said, from now on.
+  const recordSaid = (page) => page.evaluate(() => {
+    window.said = [];
+    const el = document.querySelector(".status");
+    new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
+  });
   const light = (page) => page.evaluate(() => {
     const l = document.querySelector(".rec-light");
     const star = document.querySelector(".rec-star");
@@ -85,14 +84,6 @@ export async function run({ browser, base, mode, out, part }) {
       star: shown(star) ? star.textContent.trim() : null,
     };
   });
-  // OBS's side (the stand-in, in this process) catches up a moment after the page's.
-  const obsUntil = async (fn, what, timeout = 3000) => {
-    for (const end = Date.now() + timeout; !fn();) {
-      assert.ok(Date.now() < end, what);
-      await new Promise((r) => setTimeout(r, 25));
-    }
-  };
-  const until = (page, fn, arg, timeout = 6000) => page.waitForFunction(fn, arg, { timeout });
   const tagIs = (page, text, timeout) => until(page, (t) => document.querySelector(".rec-light .rec-tag").textContent === t, text, timeout);
   // The person's agent, linked to this tab as Wait for MCP does it (the copied message carries the
   // agent's token, as in the page suite). Returns how the agent calls the Prompter's /mcp.
@@ -107,13 +98,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.ok(token, "the copied message carries the agent's token");
     let id = 1;
     const agent = async (method, params) => {
-      let res;
-      // The suite's many agents share one address, so /mcp's rate limit may answer 429: wait as it says, as the page suite does.
-      for (let tries = 0; ; tries++) {
-        res = await fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: "2.0", id: id++, method, params }) });
-        if (res.status !== 429 || tries === 3) break;
-        await new Promise((done) => setTimeout(done, (Number(res.headers.get("retry-after")) || 5) * 1000 + 200));
-      }
+      const res = await agentPost(base, token, () => ({ jsonrpc: "2.0", id: id++, method, params }));
       assert.equal(res.status, 200, `${method} is answered`);
       return (await res.json()).result;
     };
@@ -197,7 +182,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.equal(await page.locator("#obs-pop .obs").getAttribute("data-recording"), "true");
     await shot(page, "record-light-recording-desktop");
     // OBS's own file name goes back once the take has started.
-    assert.equal(obs.record.format, "%CCYY-%MM-%DD %hh-%mm-%ss", "OBS's own file name is back");
+    assert.equal(obs.record.format, OWN, "OBS's own file name is back");
     assert.equal(await scrolls(page), true, "scrolling works while recording");
 
     // R again stops it; the take is counted and carries the star.
@@ -377,11 +362,7 @@ export async function run({ browser, base, mode, out, part }) {
     ok("→ while OBS is still starting a take stops it as soon as it has started (nothing left recording), and that take is counted (S1 · T3)");
 
     // R twice in a row while OBS is slow to start: the take stops once started, and the last word read out is the stop.
-    await page.evaluate(() => {
-      window.said = [];
-      const el = document.querySelector(".status");
-      new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-    });
+    await recordSaid(page);
     const starts = obs.requests("StartRecord").length;
     await page.keyboard.press("r");
     await page.keyboard.press("r");
@@ -403,7 +384,7 @@ export async function run({ browser, base, mode, out, part }) {
     obs.stopLag = 2500;
     await page.keyboard.press("r");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
-    await obsUntil(() => obs.record.active && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss", "take 5 records");
+    await obsUntil(() => obs.record.active && obs.record.format === OWN, "take 5 records");
     await page.keyboard.press("r");
     await obsUntil(() => obs.requests("StopRecord").length === 5, "OBS was told to stop");
     await page.waitForTimeout(300);
@@ -419,11 +400,11 @@ export async function run({ browser, base, mode, out, part }) {
     assert.ok(obs.record.active, "OBS is still finishing");
     await page.waitForTimeout(1100);
     assert.equal((await stopLook()).time, stopping.time, "the time stands still while OBS finishes the file");
-    // Take 5 still stopping (stand-in waits longer): R asks for take 6, which waits; R again calls it off.
+    // While take 6 stops, R queues take 7 and a second R cancels it.
     obs.stopLag = 1200;
     await until(page, () => window.said.includes("Stopped scene 1, take 5."), null, 4000);
     await page.keyboard.press("r");
-    await obsUntil(() => obs.record.active && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss", "take 6 records");
+    await obsUntil(() => obs.record.active && obs.record.format === OWN, "take 6 records");
     await page.keyboard.press("r");
     await obsUntil(() => obs.requests("StopRecord").length === 6, "OBS was told to stop take 6");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "stopping");
@@ -437,7 +418,7 @@ export async function run({ browser, base, mode, out, part }) {
     await until(page, () => window.said.at(-1) === "Stopped scene 1, take 6.", null, 4000);
     // And asked again while take 7 stops: take 8 records once OBS has stopped (7 is free again: never recorded).
     await page.keyboard.press("r");
-    await obsUntil(() => obs.record.active && obs.record.format === "%CCYY-%MM-%DD %hh-%mm-%ss", "take 7 records");
+    await obsUntil(() => obs.record.active && obs.record.format === OWN, "take 7 records");
     await page.keyboard.press("r");
     await until(page, () => document.querySelector(".rec-light").dataset.state === "stopping");
     startsBefore = obs.requests("StartRecord").length;
@@ -454,7 +435,6 @@ export async function run({ browser, base, mode, out, part }) {
 
     // OBS out of reach mid-take: R and the light still stop the take. The stop waits on the light
     // ("Stopping…" before the trouble) and goes to OBS once it is back.
-    const OWN = "%CCYY-%MM-%DD %hh-%mm-%ss";
     const takeRecords = async (n) => {
       await page.keyboard.press("r");
       await until(page, () => document.querySelector(".rec-light").dataset.state === "recording");
@@ -875,11 +855,7 @@ export async function run({ browser, base, mode, out, part }) {
     await tagIs(p, "S2 · T1");
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "nothing scrolls sideways");
     await shot(p, "record-light-idle-mobile");
-    await p.evaluate(() => {
-      window.said = [];
-      const el = document.querySelector(".status");
-      new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-    });
+    await recordSaid(p);
     for (const n of [1, 2]) {
       await p.locator(".rec-light").tap();
       await until(p, () => document.querySelector(".rec-light").dataset.state === "recording");
@@ -1349,11 +1325,7 @@ export async function run({ browser, base, mode, out, part }) {
     await open(rp);
     await toSection(rp, 2);
     await tagIs(rp, "S2 · T1");
-    await rp.evaluate(() => {
-      window.said = [];
-      const el = document.querySelector(".status");
-      new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-    });
+    await recordSaid(rp);
     obs.startLag = null; // OBS takes the start and does not begin it
     await rp.keyboard.press("r");
     await obsUntil(() => obs.requests("StartRecord").length === 1, "OBS takes the take's start");
@@ -1392,18 +1364,13 @@ export async function run({ browser, base, mode, out, part }) {
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
     // Every text the status line reads out: the main screen's own "On main screen: …" follows this one.
-    await pp.evaluate(() => {
-      const status = document.querySelector(".status");
-      window.__said = [];
-      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
-    });
+    await recordSaid(pp);
     await connectNow();
     await pp.waitForTimeout(3600);
     assert.ok(!(await pp.evaluate(() => window.__screen.visits.includes("https://example.com/b") || window.__screen.pages.length > 0)), "no page pre-opens while OBS records, on the main screen or in a window of its own");
-    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
+    assert.ok((await pp.evaluate(() => window.said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
-    await pp.reload();
     await open(pp, linked);
     await toSection(pp, 2);
     await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
@@ -1422,7 +1389,6 @@ export async function run({ browser, base, mode, out, part }) {
     // Back to the start screen (as another script does) while the pages' windows are open: they close at
     // once, well before the run's own wait (3 s) would close them, so the old script's pages never stay on
     // the main screen's area.
-    await pp.reload();
     await open(pp, linked);
     await connectNow();
     await until(pp, () => window.__screen.openPages.length > 0);
@@ -1431,7 +1397,6 @@ export async function run({ browser, base, mode, out, part }) {
     await pp.locator('.empty [data-action="paste"]').waitFor();
     // Retry during a take opens nothing either, and says why: the pages failed before the take (their
     // windows refused), then a take started.
-    await pp.reload();
     await open(pp, linked);
     await toSection(pp, 2);
     await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
@@ -1446,21 +1411,18 @@ export async function run({ browser, base, mode, out, part }) {
     await until(pp, () => document.querySelector(".rec-light").dataset.state === "recording");
     await pp.evaluate(() => {
       window.__refuse = false;
-      const status = document.querySelector(".status");
-      window.__said = [];
-      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
     });
+    await recordSaid(pp);
     await pp.mouse.move(DESKTOP.viewport.width / 2, DESKTOP.viewport.height - 20);
     await pp.locator("#screen-btn").click();
     await pp.locator('#page-fails [data-action="retry-pages"]').click();
-    await pp.waitForFunction(() => window.__said.includes("Pages not opened while recording."), null, { timeout: 3000 });
+    await pp.waitForFunction(() => window.said.includes("Pages not opened while recording."), null, { timeout: 3000 });
     assert.equal(await pp.evaluate(() => window.__screen.pages.length), 0, "Retry during a take opens no page window");
     await closePops(pp);
     await pp.keyboard.press("r");
     await until(pp, () => document.querySelector(".rec-light").dataset.state !== "recording");
     // OBS has taken a take's start and not begun it yet: Connect in that gap only connects too, as the
     // recording may begin any moment.
-    await pp.reload();
     await open(pp, linked);
     await toSection(pp, 2);
     await until(pp, () => document.querySelector(".rec-light .rec-tag").textContent.startsWith("S2 · T"));
@@ -1469,17 +1431,13 @@ export async function run({ browser, base, mode, out, part }) {
     await pp.keyboard.press("r");
     await obsUntil(() => obs.requests("StartRecord").length > starts, "the start is on its way");
     await pp.waitForTimeout(300); // the stand-in answers a start at once, so OBS's answer is in
-    await pp.evaluate(() => {
-      const status = document.querySelector(".status");
-      window.__said = [];
-      new MutationObserver(() => window.__said.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
-    });
+    await recordSaid(pp);
     await connectNow();
     await pp.waitForTimeout(3600);
     const visits = await pp.evaluate(() => window.__screen.visits);
     // A is the reading line's page, which Connect shows by itself; a run would show it again after B.
     assert.ok(visits.filter((u) => u === "https://example.com/a").length <= 1 && !visits.includes("https://example.com/b"), `no page pre-opens while OBS has taken a take's start and not begun it (${visits.join(", ")})`);
-    assert.ok((await pp.evaluate(() => window.__said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
+    assert.ok((await pp.evaluate(() => window.said)).includes("Pages not opened while recording."), "the status line says the pages were not opened");
   } finally {
     await prep.close();
     await obs.stop();
@@ -1803,7 +1761,6 @@ export async function run({ browser, base, mode, out, part }) {
     await ctx.addInitScript(() => localStorage.setItem("prompter-obs", "on"));
     const page = await ctx.newPage();
     watch(page);
-    const status = () => page.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent);
     try {
       // With OBS on, the paste window's camera cue line leads to CamFrame's switch under Saves to.
       await page.goto(base);
@@ -1823,14 +1780,10 @@ export async function run({ browser, base, mode, out, part }) {
       await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "on", undefined, 10_000);
       await obsUntil(() => elsewhere.clients() === 1, "the page reaches OBS at the address typed");
       assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs-address")), `127.0.0.1:${elsewhere.port}`, "the address is kept on this device");
-      assert.equal(await status(), "Connected");
+      assert.equal(await obsStatus(page), "Connected");
 
       // Focus has left the box by the time it is turned down, so the status line reads the reason out, once.
-      await page.evaluate(() => {
-        window.said = [];
-        const el = document.querySelector(".status");
-        new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true });
-      });
+      await recordSaid(page);
       await page.locator("#obs-address").fill("not an address:");
       await page.keyboard.press("Tab");
       await until(page, () => window.said.includes("OBS address not used: type an address like 192.168.1.20:4455."));
@@ -1863,7 +1816,7 @@ export async function run({ browser, base, mode, out, part }) {
       assert.equal(await page.locator("#obs-address-hint").isVisible(), false, "and its reason");
       await obsUntil(() => elsewhere.clients() === 0, "the old connection is let go");
       await until(page, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
-      assert.equal(await status(), `Not found at 127.0.0.1:${free}`, "not found, with the address");
+      assert.equal(await obsStatus(page), `Not found at 127.0.0.1:${free}`, "not found, with the address");
       assert.ok((await page.locator(".rec-light").getAttribute("title")).includes(`127.0.0.1:${free}`), "the light's hint names the address");
       await shot(page, "record-obs-address-not-found");
 
@@ -1896,7 +1849,7 @@ export async function run({ browser, base, mode, out, part }) {
       await open(dp);
       await until(dp, () => document.querySelector("#obs-pop .obs").dataset.state === "lost", undefined, 10_000);
       await obsPop(dp);
-      assert.equal(await dp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+      assert.equal(await obsStatus(dp), "Blocked by the browser");
       assert.equal(await dp.locator("#obs-address").inputValue(), `127.0.0.1:${free}`, "the kept address is shown in the box");
       await closePops(dp);
       assert.ok((await dp.locator(".rec-light").getAttribute("title")).startsWith("Browser blocked OBS"), "the light says the browser blocked it");
@@ -1929,7 +1882,7 @@ export async function run({ browser, base, mode, out, part }) {
       await lp.waitForTimeout(300); // fixed wait on purpose: a second read-out would show nothing to wait for, so give it time to come
       assert.equal(await lp.evaluate(() => window.said.filter((t) => t === "OBS link: the browser blocked it.").length), 1, "read out once");
       await obsPop(lp);
-      assert.equal(await lp.evaluate(() => document.querySelector("#obs-pop .obs").closest(".row").querySelector(".s").textContent), "Blocked by the browser");
+      assert.equal(await obsStatus(lp), "Blocked by the browser");
     } finally {
       await later.close();
     }

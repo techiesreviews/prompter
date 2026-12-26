@@ -3,8 +3,9 @@
 import { execFileSync } from "node:child_process";
 
 /** Per suite, the changed paths that reach it; "*" for a suite not named here. Docs (.md) reach none;
- * the specs runner itself (this file, prompter-kit.mjs) and the stand-ins' ports (test/specs-ports.mjs) reach every suite. */
-const RUNNER = /^(scripts\/agents\/(prompter-kit|specs-affected)\.mjs|test\/specs-ports\.mjs)$/;
+ * the specs runner itself (this file, prompter-kit.mjs) the stand-ins' ports (test/specs-ports.mjs)
+ * and the suites' shared helpers (test/suite-kit.mjs) reach every suite. */
+const RUNNER = /^(scripts\/agents\/(prompter-kit|specs-affected)\.mjs|test\/(specs-ports|suite-kit)\.mjs)$/;
 const either = (a, b) => new RegExp(`${a.source}|${b.source}`);
 export const REACHES = {
   "range-field": either(/^(src\/ui\/(?!.*\.md$)|test\/browser\/range-field\.mjs$)/, RUNNER),
