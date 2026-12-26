@@ -523,7 +523,7 @@ export async function run({ browser, base, out, part }) {
     "a press on the script": (page) => page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 }))),
     "a mouse move with no button down": (page) => page.mouse.move(700, 500),
     "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
-    "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await waitForScrollStop(page); await page.waitForTimeout(700); },
+    "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await waitForScrollStop(page); await page.waitForTimeout(700); }, // fixed wait on purpose: past the half second a scroll by hand waits for its end
     // Reading look scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
     "a wheel turn over the open Reading look": (page) => page.evaluate(() => {
       const pop = document.querySelector("#look-pop");
