@@ -34,6 +34,7 @@ if (/^https?:$/.test(location.protocol)) {
 
 const $ = (sel) => document.querySelector(sel);
 const root = document.documentElement;
+const SECTION_HINT = "Each section starts with a title line like: ### **INTRO · 00:00**";
 const main = $(".script");
 const statusEl = $(".status");
 const clockBtn = $(".clock");
@@ -421,7 +422,7 @@ async function route() {
     // Only a link that opens a script brings its preset; a link without &p= was made for the default one.
     const how = { label: "Opened from link", saved, name, studioId, preset: p, request };
     if (!(await openScript(text, { fromLink: () => location.hash === hash, ...how }))) {
-      noScript("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
+      noScript(`This link has no sections. ${SECTION_HINT}`);
     }
     return;
   }
@@ -903,7 +904,7 @@ const liveLink = relayLink({
       const text = typeof args.markdown === "string" ? args.markdown : "";
       if (text.length > MAX_SCRIPT_CHARS) return { error: `The script is longer than ${MAX_SCRIPT_CHARS} characters.` };
       const found = parse(text).length;
-      if (!found) return { error: "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**" };
+      if (!found) return { error: `No sections found. ${SECTION_HINT}` };
       if (scripts.held()) return { error: "Not opened: OBS is recording, starting or stopping a take, or has not said yet whether it is. The script on the prompter stays until the take has ended. Try again in a moment, or after the take." };
       preset = prefs.save("preset", args.preset);
       showAlert("");
@@ -2446,15 +2447,18 @@ function watchOwn(win, host) {
     if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
   }, 500);
 }
+function rememberCut(url) {
+  const host = hostOf(url);
+  const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
+  if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+}
 function screenGone() {
   clearInterval(screenWatch);
   mainWin = null;
   const soon = Date.now() - sent.at < CUT_MS;
   if (soon) {
     skip = { url: sent.url, site: sent.site };
-    const host = hostOf(sent.url);
-    const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
-    if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+    rememberCut(sent.url);
   }
   setConnected("cut");
   // "may have": a window closed by hand just then looks the same from here.
@@ -2863,7 +2867,7 @@ function prepByWindows(run, pages) {
   const script = run.script;
   pages.forEach((p, i) => {
     let win = null;
-    try { win = window.open(p.url, `${WINDOW_NAME}-page-${i}`, mainScreenFeatures(screenArea())); } catch { /* blocked */ }
+    try { win = openScreen(p.url, `${WINDOW_NAME}-page-${i}`); } catch { /* blocked */ }
     if (win) run.wins.push({ win, page: p });
     else failPage(script, p.url, "Pop-ups blocked: allow pop-ups for this site");
   });
@@ -2877,9 +2881,7 @@ function prepByWindows(run, pages) {
       // no longer close that window either, so it is named as failed with what to do. A window closed by
       // hand reads the same, so the words fit both.
       if (win.closed) {
-        const host = hostOf(page.url);
-        const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
-        if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+        rememberCut(page.url);
         failPage(script, page.url, "Its window closed or cut itself off: close it by hand if it is still open");
       } else script.prepared.set(page.url, "ready");
     }
@@ -4045,7 +4047,7 @@ async function submitPaste() {
     const err = $(".paste-error");
     err.hidden = false;
     delete err.dataset.cue; // this one stays whatever the list does
-    err.textContent = "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**";
+    err.textContent = `No sections found. ${SECTION_HINT}`;
     return;
   }
   showAlert("");
@@ -4067,7 +4069,7 @@ async function loadFile(file) {
   try { text = await file.text(); } catch { return fail(`${file.name} could not be read.`); }
   // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
   if (!(await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, ""), request }))) {
-    fail(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
+    fail(`No sections found in ${file.name}. ${SECTION_HINT}`);
   }
 }
 
@@ -4183,7 +4185,6 @@ window.addEventListener("scroll", () => {
 // the pointer moving with no button down), so a release the page never hears cannot keep it held.
 const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); snapArm(); };
 document.addEventListener("pointerdown", (e) => {
-  const root = document.documentElement;
   if (e.target === root && e.clientX >= root.clientWidth) { handHeld = true; handScroll(); } else handLetGo();
 }, { passive: true, capture: true });
 window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });

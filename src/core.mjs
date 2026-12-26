@@ -746,7 +746,7 @@ export function check(md, presetName) {
     if (!s.entries.length) add("warning", "empty-section", s, i, s.line, `${where} is empty.`);
 
     // A spotlight is on while the spoken lines after it are read, in its own section only.
-    const lastSaid = s.entries.findLastIndex((e) => ["say", "next", "now", "bullet"].includes(e.type));
+    const lastSaid = s.entries.findLastIndex(spokenKind);
     // Links: first under the title, or inline where they are talked about.
     for (const [n, e] of s.entries.entries()) {
       if (e.spot && n > lastSaid) add("warning", "spotlight", s, i, e.line, `${where}: "Spotlight: ${e.spot.words}" has no spoken line after it in this section, so it never goes on; move it above the line it belongs to.`);
@@ -821,27 +821,34 @@ export async function encodeScript(text) {
   return toBase64Url(new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
-/** Reverse of encodeScript; refuses output above MAX_DECODED_BYTES. */
-export async function decodeScript(data) {
-  const reader = new Blob([fromBase64Url(data)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+/** A byte stream read as text, or null (and the stream cancelled) once it is over max bytes. */
+export async function readCapped(reader, max) {
   const chunks = [];
   let size = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > MAX_DECODED_BYTES) { await reader.cancel(); throw new Error("Script in the link is too large."); }
-      chunks.push(value);
-    }
-  } catch (error) {
-    if (error.message === "Script in the link is too large.") throw error;
-    throw new Error("Link data is damaged.");
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { await reader.cancel(); return null; }
+    chunks.push(value);
   }
   const all = new Uint8Array(size);
   let at = 0;
   for (const c of chunks) { all.set(c, at); at += c.length; }
   return new TextDecoder().decode(all);
+}
+
+/** Reverse of encodeScript; refuses output above MAX_DECODED_BYTES. */
+export async function decodeScript(data) {
+  const reader = new Blob([fromBase64Url(data)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  let text;
+  try {
+    text = await readCapped(reader, MAX_DECODED_BYTES);
+  } catch {
+    throw new Error("Link data is damaged.");
+  }
+  if (text === null) throw new Error("Script in the link is too large.");
+  return text;
 }
 
 /**
