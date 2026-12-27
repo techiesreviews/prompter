@@ -1086,9 +1086,11 @@ const snap = snapScroller({
   cancel: cancelAnimationFrame,
   now: () => performance.now(),
   reduced: () => reducedMotion.matches,
-  stops() {
-    const at = window.scrollY - reading.y + LINE_INSET;
-    return snapStops([...main.querySelectorAll("[data-k]")].flatMap((el) => rowBoxes(el).map((r) => r.letters + at)), snapMax());
+  stops(at, n) {
+    const offset = window.scrollY - reading.y + LINE_INSET;
+    const lines = main.querySelectorAll("[data-k]");
+    const rows = (i) => rowBoxes(lines[i]).map((r) => r.letters + offset);
+    return snapStopsNear(lines.length, rows, at, n, snapMax());
   },
   max: snapMax,
   onEnd() { if (!snapTouching) handEnd(); },

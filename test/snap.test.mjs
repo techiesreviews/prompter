@@ -1,10 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SNAP_NUDGE_GAP, snapNearest, snapScroller, snapSpring, snapStops, snapWheel } from "../src/snap.mjs";
+import { SNAP_NUDGE_GAP, snapNearest, snapScroller, snapSpring, snapStops, snapStopsNear, snapWheel } from "../src/snap.mjs";
 
 // A window that scrolls where it is told (held inside 0..max, as a browser does), and frames and a clock
 // the test runs by hand: each frame is 16 ms on.
-function fakePage({ y = 0, max = 2000, reduced = false, lines = [100, 140, 180, 220, 260, 300, 340, 380, 420, 460, 500, 540, 580, 620, 660, 700, 740] } = {}) {
+function fakePage({ stops, y = 0, max = 2000, reduced = false, lines = [100, 140, 180, 220, 260, 300, 340, 380, 420, 460, 500, 540, 580, 620, 660, 700, 740] } = {}) {
   const page = { t: 0, queue: [], ends: 0, reduced, lines };
   page.view = { scrollY: y, scrollTo(_x, top) { this.scrollY = Math.max(0, Math.min(max, top)); } };
   page.snap = snapScroller({
@@ -13,7 +13,7 @@ function fakePage({ y = 0, max = 2000, reduced = false, lines = [100, 140, 180, 
     cancel: (id) => { if (id) page.queue.length = 0; },
     now: () => page.t,
     reduced: () => page.reduced,
-    stops: () => snapStops(page.lines, max),
+    stops: stops ?? (() => snapStops(page.lines, max)),
     max: () => max,
     onEnd: () => { page.ends++; },
   });
@@ -186,4 +186,40 @@ test("a step with no lines does nothing", () => {
   p.snap.step(1);
   assert.equal(p.view.scrollY, 0, "only the top of the page to stop at");
   assert.equal(p.snap.gliding, false);
+});
+
+test("nearby stops match the whole page through wraps, reversals and layout changes", () => {
+  let rows;
+  const full = fakePage({ stops: () => snapStops(rows.flat(), 2000) });
+  const near = fakePage({ stops: (at, n) => snapStopsNear(rows.length, i => rows[i], at, n, 2000) });
+  for (const height of [19.25, 37, 12]) {
+    rows = Array.from({ length: 180 }, (_, i) => {
+      const y = Math.floor(i / 3) * height * 2 - 20;
+      return [[], [y, y + height], [y + height, y + height + 1]][i % 3];
+    });
+    for (const y of [0, 1, 200, 400.5, 1076, 1999, 2000]) {
+      for (const page of [full, near]) page.view.scrollY = y;
+      for (const moves of [[], [1], [-1], [6, 3, -4], [-7, 2], [400], [-400]]) {
+        for (const page of [full, near]) {
+          if (!moves.length) page.snap.settle();
+          for (const move of moves) {
+            page.snap.step(Math.sign(move), Math.abs(move));
+            page.run(2);
+          }
+          page.run();
+        }
+        assert.equal(near.view.scrollY, full.view.scrollY);
+      }
+    }
+  }
+});
+
+test("one step in a long script measures only a few lines", () => {
+  let reads = 0;
+  const stops = snapStopsNear(10000, i => {
+    reads++;
+    return [40 * i];
+  }, 200000, 1, 400000);
+  assert.ok(stops.includes(199960) && stops.includes(200040));
+  assert.ok(reads < 30, reads);
 });
