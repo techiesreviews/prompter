@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 import { DEMO_SCRIPT, EXAMPLE_SCRIPT as GUIDE, makeLink, parse } from "../../src/core.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 import { CAMFRAME_PORT } from "../specs-ports.mjs";
-import { agentPost, dock, scrollToSection, sliderHit, spokenAtLine, waitForScrollStop } from "../suite-kit.mjs";
+import { agentPost, dock, scrollToSection, sliderHit, spokenAtLine, until, waitForScrollStop } from "../suite-kit.mjs";
 
 // Exercise a saved script with the old silent question in the link and voice checks.
 const EXAMPLE_SCRIPT = GUIDE.replace(/\[Your words: .*?\]/, "QL: Why one question per section?");
@@ -1383,6 +1383,28 @@ export async function run({ browser, base, mode, dist, out, part }) {
     assert.deepEqual([a.tip, a.pos], [a.name, "fixed"], `${a.id}: its tooltip is placed against its own button`);
   }
   assert.equal(new Set(anchors.map((a) => a.name)).size, anchors.length, "each bar button has an anchor name of its own");
+  // A tip nobody sees takes no part in layout: with all of them placed against moving buttons, the browser
+  // placed every one again on each frame while the bar slid away or back (a stutter on slow computers).
+  const barTips = (el) => [...el.querySelectorAll(".dock-btn")].filter((b) => getComputedStyle(b, "::after").display !== "none").map((b) => b.id || b.className);
+  assert.deepEqual(await page.locator(".dock").evaluate(barTips), [], "no bar tooltip is laid out while none shows");
+  // The one under the mouse comes after a short rest (300 ms) and goes at once; keyboard focus shows it at once.
+  const lookBtn = await dock(page, ".look-btn");
+  await lookBtn.evaluate((el) => {
+    el.addEventListener("pointerenter", () => {
+      const from = performance.now();
+      const look = () => { if (getComputedStyle(el, "::after").opacity === "1") el.tipAfter = performance.now() - from; else requestAnimationFrame(look); };
+      look();
+    }, { once: true });
+  });
+  await lookBtn.hover();
+  await until(page, () => document.querySelector(".look-btn").tipAfter !== undefined);
+  const tipAfter = await lookBtn.evaluate((el) => el.tipAfter);
+  assert.ok(tipAfter >= 250, `the tooltip waits before it shows on hover (${Math.round(tipAfter)} ms)`);
+  assert.deepEqual(await page.locator(".dock").evaluate(barTips), ["look-btn"], "only the tooltip that shows is laid out");
+  await page.mouse.move(700, 300);
+  assert.deepEqual(await page.locator(".dock").evaluate(barTips), [], "it goes at once when the mouse leaves");
+  await page.keyboard.press("Shift"); // the keyboard is in use, so focus shows as focus-visible
+  assert.deepEqual(await lookBtn.evaluate((el) => { el.focus({ focusVisible: true }); const s = getComputedStyle(el, "::after"); const seen = [s.display, s.opacity, s.visibility]; el.blur(); return seen; }), ["block", "1", "visible"], "keyboard focus shows it at once");
   const POP_BUTTON = { "#open-menu": ".open-btn", "#look-pop": "#look-btn", "#screen-pop": "#screen-btn", "#voice-pop": "#voice-btn", "#obs-pop": ".rec-row .obs-dot", "#files-pop": "#saves-btn" };
   for (const [pop, button] of Object.entries(POP_BUTTON)) {
     const [popAnchor, buttonAnchor] = await page.evaluate(([p, b]) => [getComputedStyle(document.querySelector(p)).positionAnchor, getComputedStyle(document.querySelector(b)).anchorName], [pop, button]);
