@@ -328,6 +328,8 @@ export async function run({ browser, base, out }) {
   { // After a reload.
     const { page, studio, save, context } = await start();
     await shows(page, "Alpha reads");
+    // The script appears before its link is ready. Reload that link with no active Studio video.
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
     studio.active = "";
     studio.waiting = null;
     await page.reload();
