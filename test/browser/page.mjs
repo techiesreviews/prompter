@@ -1364,7 +1364,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await scrollToSection(page, 2);
   await (await dock(page, ".next")).hover();
   await page.waitForTimeout(600);
-  assert.equal(await page.locator(".dock .next").evaluate((el) => getComputedStyle(el, "::after").opacity), "1", "tooltip on hover");
+  assert.equal(await page.locator(".dock .next").evaluate((el) => { const tip = getComputedStyle(el, "::after"); return tip.display === "block" && tip.visibility === "visible" && tip.opacity === "1"; }), true, "tooltip on hover");
   const dockClip = await page.locator(".dock").boundingBox();
   await page.screenshot({ path: join(out, "dock-desktop.png"), clip: { x: dockClip.x - 40, y: dockClip.y - 60, width: dockClip.width + 80, height: dockClip.height + 70 } });
   screenshots.push(join(out, "dock-desktop.png"));
@@ -2542,8 +2542,16 @@ export async function run({ browser, base, mode, dist, out, part }) {
     ["on", "true", "Follow my voice", 0], "on (pressed, under one fixed name), and the question goes away");
   assert.equal(await v.locator(".auto").getAttribute("aria-pressed"), "false", "auto-scroll pauses");
   assert.deepEqual([await v.locator(".auto").getAttribute("aria-disabled"), await v.locator(".auto").getAttribute("data-tip"), await v.locator(".auto svg").first().evaluate((el) => getComputedStyle(el).opacity)], ["true", "Auto-scroll is off while Follow my voice is on", "0.5"], "play is greyed out and says why (no status pops up)");
-  await v.evaluate(() => document.querySelector(".auto").click()); // aria-disabled: Playwright would wait for it to be enabled
-  assert.deepEqual([await v.locator(".auto").getAttribute("aria-pressed"), await v.locator(".auto").evaluate((el) => [getComputedStyle(el, "::after").opacity, getComputedStyle(el).opacity].join(" ")), await v.locator(".status").textContent()], ["false", "1 1", "Auto-scroll is off while Follow my voice is on."], "a press shows the reason on the button, at full strength");
+  const play = v.locator(".auto");
+  await play.hover({ force: true });
+  const reason = await play.evaluate((el) => {
+    el.click(); // Playwright would wait for this disabled button to become enabled.
+    const tip = getComputedStyle(el, "::after");
+    return [el.matches(":hover"), el.getAttribute("aria-pressed"), tip.display, tip.visibility, tip.opacity, getComputedStyle(el).opacity];
+  });
+  assert.deepEqual(reason, [true, "false", "block", "visible", "1", "1"], "a press during the hover wait shows the reason immediately");
+  assert.equal(await v.locator(".status").textContent(), "Auto-scroll is off while Follow my voice is on.");
+  await v.mouse.move(700, 300);
   assert.notEqual(await v.locator(".auto").evaluate((el) => getComputedStyle(el).backgroundColor), "oklch(0.65 0.227 32.3)", "greyed out: not the orange play colour");
   await v.waitForFunction(() => !document.querySelector(".auto").hasAttribute("data-show-tip"), null, { timeout: 3000 });
   // Word by word, line by line: a finished line moves on to the next one.

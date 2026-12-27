@@ -652,7 +652,7 @@
   :root[data-own-words] .dock-btn.auto .pause { display: none; }
   /* A long reason wraps on a phone instead of running off the screen. */
   @media (max-width: 760px) { .dock-btn[data-show-tip]::after { white-space: normal; inline-size: max-content; max-inline-size: min(260px, calc(100vw - 32px)); } }
-  .dock-btn[data-show-tip]::after { display: block; }
+  .dock-btn[data-show-tip]::after { display: block; animation-delay: -300ms; }
   .mcp-label { margin-inline-end: 12px; }
   .mcp-prompt { display: block; min-inline-size: min(300px, 100%); min-block-size: 9em; margin: 6px 0 2px; font-size: 12px; resize: vertical; }
 
