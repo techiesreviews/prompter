@@ -502,7 +502,7 @@
   }
   .dock-btn::after {
     content: attr(data-tip); position: absolute; inset-block-end: calc(100% + 12px); inset-inline-start: 50%; translate: -50% 0;
-    pointer-events: none; opacity: 0; visibility: hidden;
+    pointer-events: none; display: none; /* not laid out unseen: placed against moving buttons, each tip would be placed again on every frame the bar slides */
   }
   .cam-tip { position: fixed; inset: auto; margin: 0; border: 0; overflow: visible; }
   .cam-tip a { color: inherit; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
@@ -519,8 +519,10 @@
   }
   /* The Main screen tip says its state, which can be long: it wraps instead of running off a narrow window. */
   .screen-btn::after { white-space: normal; inline-size: max-content; max-inline-size: min(200px, 80vw); text-align: center; }
-  .dock-btn:focus-visible::after { opacity: 1; visibility: visible; }
-  @media (hover: hover) and (pointer: fine) { .dock-btn:hover::after { opacity: 1; visibility: visible; transition-delay: 300ms; } }
+  /* On hover a tip waits 300 ms; with keyboard focus that wait counts as over. The wait moves nothing, so it stays with reduced motion. */
+  @media (hover: hover) and (pointer: fine) { .dock-btn:hover::after { display: block; animation: tip-wait 300ms; } }
+  @keyframes tip-wait { from, to { opacity: 0; visibility: hidden; } }
+  .dock-btn:focus-visible::after { display: block; animation-delay: -300ms; }
   .dock-btn[aria-expanded="true"]::after { display: none; }
   .camframe-btn[aria-describedby]::after { display: none; }
   .note-row {
@@ -650,7 +652,7 @@
   :root[data-own-words] .dock-btn.auto .pause { display: none; }
   /* A long reason wraps on a phone instead of running off the screen. */
   @media (max-width: 760px) { .dock-btn[data-show-tip]::after { white-space: normal; inline-size: max-content; max-inline-size: min(260px, calc(100vw - 32px)); } }
-  .dock-btn[data-show-tip]::after { opacity: 1; visibility: visible; }
+  .dock-btn[data-show-tip]::after { display: block; }
   .mcp-label { margin-inline-end: 12px; }
   .mcp-prompt { display: block; min-inline-size: min(300px, 100%); min-block-size: 9em; margin: 6px 0 2px; font-size: 12px; resize: vertical; }
 
