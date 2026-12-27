@@ -449,6 +449,9 @@ Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.m
 
 - Only one thing moves the text at a time.
 - After a cue closes the text goes on from where it was.
+- When you scroll by hand, Snap to the line measures the current layout on each step and settle.
+  A nudge during a glide counts from the destination in pixels, even if a line wraps differently.
+  The tests in `test/snap.test.mjs` compare nearby stops with the whole page and check a wrap change mid-glide.
 
 **Moves**
 
@@ -563,10 +566,3 @@ Type: explicit. Risk: low. Tests: test/relay.test.mjs.
 | none | tab connects | valid | token is young | `src/relay.mjs` fetch |
 | valid | Disconnect | revoked | none | `src/relay.mjs` webSocketMessage |
 | valid | time passes | expired | none | `src/relay.mjs` alarm |
-
-## Snap to the line
-
-A nudge during a glide counts from the destination in pixels. Its index changes as the measured
-rows move in and out of range. Each step and settle measures the current layout again.
-The test “nearby stops match the whole page through wraps, reversals and layout changes” in
-`test/snap.test.mjs` compares the landings with the full list.
