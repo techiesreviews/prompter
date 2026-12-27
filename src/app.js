@@ -1663,7 +1663,7 @@ function drawRecord() {
     : starting ? `Starting${mine || waiting ? ` ${(mine || waiting).say}, take ${(mine || waiting).take}` : ""}: waiting for OBS to say it records. Stop`
     : scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record");
   recLight.setAttribute("aria-label", label);
-  recLight.title = why === "lost" ? `${shown} at ${obsAt()}` : trouble ? shown : label;
+  recLight.title = why === "lost" ? `${shown} at ${obsAt()}` : unanswered ? label : shown || label;
   // The timer runs while OBS records; the scene and take come back once it stops.
   if (recording && !recTimer) recTimer = setInterval(drawTime, 1000);
   if (!recording && recTimer) { clearInterval(recTimer); recTimer = 0; }

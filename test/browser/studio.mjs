@@ -39,10 +39,10 @@ export async function run({ browser, base, out }) {
   const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
 
   /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
-  const start = async ({ a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
+  const start = async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
     const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
-    const studio = { active: "a", events: [], waiting: null };
+    const studio = { active, events: [], waiting: null };
     const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
     // As the real helper: every event newer than the asked number, or none when the asked time is over.
     const reply = (asked) => {
@@ -201,6 +201,23 @@ export async function run({ browser, base, out }) {
     await never(page, "video one");
     await shows(page, "Video two got a new line");
     ok("back to the video on screen during a take: another one, saved meanwhile, does not open");
+    await context.close();
+  }
+
+  {
+    const { page, context, studio } = await start({ active: "" });
+    // The suite menu lives in the reading bar. A demo opens it without choosing a Studio video.
+    await page.locator('[data-action="demo"]').click();
+    await page.locator("techies-suite .trigger").click();
+    const picker = page.locator("techies-suite .video-select");
+    await picker.waitFor({ timeout: 5000 });
+    assert.equal(await picker.inputValue(), "");
+    assert.equal(await picker.locator("option:checked:disabled").textContent(), "No video selected");
+    assert.equal(studio.active, "");
+    await never(page, "video one");
+    await picker.selectOption("b");
+    await shows(page, "video two");
+    ok("no video opens until one is chosen");
     await context.close();
   }
 

@@ -55,6 +55,14 @@ Each entry:
 - Spec: `test/browser/page.mjs`
 - Steps: none yet (no kit shots command)
 
+### F-bar-02 Quiet reading controls
+- Try: Open Paste a script and the demo. Hover the section, clock and playback buttons. Reach a link without a main screen, then open the main screen.
+- Good: The picker says "No video selected" until a video is chosen. The start screen keeps its privacy line. Paste shows the CamFrame state. Link buttons show the page name and the host on hover. Number keys and Space work without reminders. A missed link leaves the script clear. The waiting window shows Main screen and any pending permission or connection problem.
+- Files: `src/page.html`, `src/app.js`, `src/main-screen.mjs`, `src/prompter-suite.mjs`, `helper/waiting.html`, `helper/waiting.js`
+- Phone: yes
+- Spec: `test/browser/page.mjs`
+- Steps: none yet (no kit shots command)
+
 ## Reading
 
 ### F-read-03 The screen stays on while you read
@@ -118,10 +126,3 @@ Each entry:
 - Phone: yes
 - Spec: `test/browser/studio.mjs`
 - Steps: none yet (no kit shots command)
-
-### F-bar-02 Quiet reading controls
-- Try: Open Paste a script and the demo. Hover the section, clock and playback buttons. Reach a link without a main screen, then open the main screen.
-- Good: The start screen keeps its privacy line. Paste shows the CamFrame state. Link buttons show the page name and the host on hover. Number keys and Space work without reminders. A missed link leaves the script clear. The waiting window shows Main screen and any pending permission or connection problem.
-- Files: `src/page.html`, `src/app.js`, `src/main-screen.mjs`, `src/prompter-suite.mjs`, `helper/waiting.html`, `helper/waiting.js`
-- Phone: yes
-- Spec: `test/browser/page.mjs`

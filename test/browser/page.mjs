@@ -500,6 +500,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await page.locator(`${pop} ${sel}`).click();
     await page.evaluate((pop) => { const el = document.querySelector(pop); if (el.matches(":popover-open")) el.hidePopover(); }, pop);
   };
+  // Simulate a second queued click after Open has become hidden.
   const connectAgain = (page) => page.locator("#screen-toggle").dispatchEvent("click");
   // Connect main screen opens every page of the script by itself, all at once in windows of their own
   // (closed again after PREOPEN_MS); a check about what the reading line sends waits that run out
@@ -5159,7 +5160,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   cam.scenes = ["Intro", "Outro"];
   await passCue(0, -120);
   await C.waitForTimeout(400);
-  // The download tip open by hover when CamFrame comes back: it closes and stops describing the button.
+  // Keep the mock offline until hover opens the download link. A retry can otherwise close it first.
   await (await dock(C, "#camframe-btn")).hover();
   await C.locator("#camframe-tip:popover-open").waitFor();
   assert.equal(await tipOpen(), true, "the tip still shows just before CamFrame answers");
