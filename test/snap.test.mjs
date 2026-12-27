@@ -214,6 +214,29 @@ test("nearby stops match the whole page through wraps, reversals and layout chan
   }
 });
 
+test("a shared row continues past the last measured line and rounds a pixel higher", () => {
+  const tops = [280, 321, 321, 321, 321, 320, 360];
+  const stops = (at, n) => snapStopsNear(tops.length, i => [tops[i]], at, n, 2000);
+  const p = fakePage({ stops, y: 280, reduced: true });
+  p.snap.step(1);
+  assert.equal(p.view.scrollY, 320);
+  p.view.scrollY = 300.5; // Closer to 320 than 280, but a tie if we only saw 321.
+  p.snap.settle();
+  assert.equal(p.view.scrollY, 320);
+});
+
+test("a nudge after a wrap changes mid-glide counts from the target in pixels", () => {
+  const rows = [[100], [140], [180], [220], [260]];
+  const p = fakePage({ y: 140, stops: (at, n) => snapStopsNear(rows.length, i => rows[i], at, n, 2000) });
+  p.snap.step(1);
+  p.run(2);
+  assert.ok(p.snap.gliding);
+  rows[0] = [60, 100]; // One more row before the target at 180.
+  p.snap.step(1);
+  p.run();
+  assert.equal(p.view.scrollY, 220);
+});
+
 test("one step in a long script measures only a few lines", () => {
   let reads = 0;
   const stops = snapStopsNear(10000, i => {

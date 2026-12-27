@@ -81,8 +81,8 @@ export function snapStopsNear(count, rowsOf, at, n, max) {
     else hi = mid;
   }
 
-  // A line may wrap or share a row with many others. Count distinct stops, leaving room
-  // for the page top and the first row, which may overlap a line outside this window.
+  // Leave one spare stop at each edge. A line outside the window can share that row
+  // and round a pixel higher. The page top also counts as a stop on the left.
   for (let radius = n + 3; ; radius *= 2) {
     const start = Math.max(0, lo - radius);
     const end = Math.min(count, lo + radius);
@@ -90,7 +90,7 @@ export function snapStopsNear(count, rowsOf, at, n, max) {
     for (let i = start; i < end; i++) tops.push(...rows(i));
     const list = snapStops(tops, max);
     const nearest = snapNearest(list, at);
-    if ((start === 0 || nearest >= n + 2) && (end === count || list.length - nearest > n)) return list;
+    if ((start === 0 || nearest >= n + 2) && (end === count || list.length - nearest > n + 1)) return list;
   }
 }
 
