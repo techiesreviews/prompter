@@ -421,12 +421,14 @@ export function cueInsertion(md, from, cue) {
 
 // ---------- Parsing ----------
 
-const timeRe = /^(.*?)\s*·\s*(\d{1,3}:\d{2})\s*$/;
+// parse trims the title. Let the title alone consume spaces before the final dot.
+const timeRe = /^(.*)·\s*(\d{1,3}:\d{2})\s*$/;
 const linkRe = /^-\s*(?:(.+?):\s+)?(https?:\/\/\S+)\s*$/;
 const headingRe = /^#{2,3}\s+(.*)$/;
 // "[words](https://full-url)" inside a line. The address may hold one level of
-// brackets, as Wikipedia addresses do.
-const textLinkRe = /\[([^[\]]*[^\s[\]][^[\]]*)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/gi;
+// brackets, as Wikipedia addresses do. Here and in splitOwnWords, require the
+// first non-space once so a missing ] never makes us retry at every letter.
+const textLinkRe = /\[(\s*[^\s[\]][^[\]]*)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/gi;
 
 export function hostOf(url) {
   try { return new URL(url).hostname; } catch { return ""; }
@@ -458,7 +460,7 @@ export function textLinks(line) {
  * at its end, as its own sentence. Any other line is itself.
  */
 export function splitOwnWords(line) {
-  const m = /^(\[your words:[^[\]]*[^\s[\]][^[\]]*\])(?!\()\s*(.*)$/i.exec(line);
+  const m = /^(\[your words:\s*[^\s[\]][^[\]]*\])(?!\()\s*(.*)$/i.exec(line);
   if (!m) return [line];
   const parts = m[2] ? [m[2]] : [];
   for (const cue of m[1].matchAll(/[.!?]\s+(?=face\b|spotlight:)/gi)) {

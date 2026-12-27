@@ -616,3 +616,31 @@ test("Text only carries hidden cues past an old silent question to the next spok
   const blocks = blocksOf(items, true);
   assert.deepEqual(blocks.map((b) => [b.items[0].type, b.hidden.length]), [["ql", 0], ["say", 1]]);
 });
+
+test("long unfinished links, questions and timestamps leave the next captures intact", () => {
+  const words = "x".repeat(30000);
+  const title = "Start" + " ".repeat(30000) + "· 9:0";
+  const script = [
+    "## " + title,
+    "Read [" + words,
+    "[Your words: " + words,
+    "## A · B \u00a0  · 123:45",
+    "[Your words:  Why now?  ] Carry on.",
+    "See [  two words  ](https://example.org/a(b)).",
+  ].join("\n");
+  const start = process.cpuUsage();
+  const [first, next] = parse(script);
+  const used = process.cpuUsage(start);
+  assert.equal(first.title, title);
+  assert.equal(first.time, "");
+  assert.deepEqual(first.items.map(it => it.text), ["Read [" + words, "[Your words: " + words]);
+  assert.equal(next.title, "A · B");
+  assert.equal(next.time, "123:45");
+  assert.equal(next.items[0].own, "Why now?");
+  assert.equal(next.items[1].text, "Carry on.");
+  assert.deepEqual(next.items[2].spans, [
+    { from: 4, to: 13, label: "two words", url: "https://example.org/a(b)", l: 0 },
+  ]);
+  // Each repeated search used to cost hundreds of milliseconds on its own.
+  assert.ok(used.user < 200000, `Parsing took ${used.user} µs of CPU time`);
+});
