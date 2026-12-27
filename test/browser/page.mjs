@@ -500,9 +500,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await page.locator(`${pop} ${sel}`).click();
     await page.evaluate((pop) => { const el = document.querySelector(pop); if (el.matches(":popover-open")) el.hidePopover(); }, pop);
   };
-  // While the main screen is open its popover has no button (TOOLS-552), so a Connect pressed again while
-  // it is open comes from the note above the bar ("Connect main screen").
-  const connectAgain = (page) => page.locator('.screen-hint [data-action="connect"]').dispatchEvent("click");
+  const connectAgain = (page) => page.locator("#screen-toggle").dispatchEvent("click");
   // Connect main screen opens every page of the script by itself, all at once in windows of their own
   // (closed again after PREOPEN_MS); a check about what the reading line sends waits that run out
   // first. With the fake main screen (SCREEN_STUB) its visits start empty again, so they hold only
@@ -631,12 +629,13 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await card.locator("h1").textContent(), "Your teleprompter");
   assert.deepEqual(await card.locator(".choices .btn:not([hidden])").allTextContents(), ["Open a script file", ...folderChoice, "Paste a script", "Wait for MCP", "Try the demo"]);
   assert.equal(await card.locator(".btn.primary").textContent(), "Open a script file", "one orange primary action");
-  assert.match(await card.textContent(), /drop a \.md or \.txt file anywhere[\s\S]*Your script stays on this device/);
+  assert.match(await card.textContent(), /Your script stays on this device/);
+  assert.doesNotMatch(await card.textContent(), /drop a \.md/);
   const cardBox = await card.boundingBox();
   assert.ok(Math.abs(cardBox.x + cardBox.width / 2 - 683) < 2 && Math.abs(cardBox.y + cardBox.height / 2 - 450) < 2, `card centred: ${JSON.stringify(cardBox)}`);
   assert.equal(await card.evaluate((el) => getComputedStyle(el).textAlign), "start", "card text starts on the left");
   await shot(page, "start-desktop");
-  ok("the plain address shows the start screen: a centred card with one orange Open a script file, Paste, Wait for MCP, Try the demo, the drop hint and the privacy line; no sidebar, no bar, no script; indigo page; Inter and Roboto Mono");
+  ok("the plain address shows the start screen: a centred card with one orange Open a script file, Paste, Wait for MCP, Try the demo, the privacy line; no sidebar, no bar, no script; indigo page; Inter and Roboto Mono");
 
   // Open a script file is a real button: Enter on it opens the file picker.
   const openFile = card.locator('[data-action="open-file"]');
@@ -875,9 +874,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await agentCall(token, "push_suggestions", { items: [AUD, POINT] });
     await A.waitForFunction(() => document.querySelector(".ask-pill").dataset.kind === "audience");
     assert.deepEqual(await pillRow(), ["audience", "@Audience+2", "Audience from the Producer, 2 more waiting. Open it"]);
-    // (The Open menu and the demo's "would open on your main screen" notice are out of the way for the picture.)
     if (await A.locator("#open-menu:popover-open").count()) await A.keyboard.press("Escape");
-    if (await A.locator(".screen-hint").isVisible()) await A.locator('.screen-hint [data-action="hint-ok"]').click();
     await shot(A, "cue-pill-desktop");
     // Auto-scroll on, then the pill opens the box: scrolling waits, the box sits in the middle over the dimmed script.
     await A.evaluate(() => document.activeElement?.blur());
@@ -900,8 +897,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
     // Play while the box shows turns auto-scroll off and on as always, and the button shows which (pressed
     // state, icon and tip); the script waits for the box either way.
     const playLook = () => A.locator(".dock-btn.auto").evaluate((b) => [b.getAttribute("aria-pressed"), b.dataset.tip, getComputedStyle(b.querySelector(".pause")).display !== "none"]);
-    const PLAY_ON_WAITING = ["true", "Auto-scroll waits for the cue · click to turn it off", true];
-    const PLAY_OFF_WAITING = ["false", "Auto-scroll is off · click to turn it on after the cue", false];
+    const PLAY_ON_WAITING = ["true", "Auto-scroll waits for the cue", true];
+    const PLAY_OFF_WAITING = ["false", "Auto-scroll is off", false];
     assert.deepEqual(await playLook(), PLAY_ON_WAITING, "Play shows auto-scroll on, waiting for the cue");
     await (await dock(A, ".auto")).click();
     assert.deepEqual(await playLook(), PLAY_OFF_WAITING, "a click turns it off, and Play shows it");
@@ -987,7 +984,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await A.mouse.click(12, 12);
     await askBox.waitFor({ state: "hidden" });
     await A.waitForFunction((y) => scrollY > y, waiting);
-    assert.deepEqual(await playLook(), ["true", "Pause · Space", true], "the box closed: auto-scroll runs, as Play showed");
+    assert.deepEqual(await playLook(), ["true", "Pause", true], "the box closed: auto-scroll runs, as Play showed");
     // Turned off while the box shows: it shows off, and auto-scroll stays off after the box.
     await pill.click();
     await askBox.waitFor();
@@ -998,7 +995,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     await askBox.waitFor({ state: "hidden" });
     const stopped = await A.evaluate(() => scrollY);
     await A.waitForTimeout(300); // fixed wait on purpose: the check is that nothing moves for a while
-    assert.deepEqual([await A.evaluate(() => scrollY), await playLook()], [stopped, ["false", "Auto-scroll · Space", false]], "the box closed: auto-scroll stays off, as Play showed");
+    assert.deepEqual([await A.evaluate(() => scrollY), await playLook()], [stopped, ["false", "Auto-scroll", false]], "the box closed: auto-scroll stays off, as Play showed");
     // On touch screens the pill, Skip and Use are 44px targets.
     const touchRule = await A.evaluate(() => [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).some((r) => r.media?.mediaText === "(pointer: coarse)" && [...r.cssRules].some((x) => /\.ask-pill/.test(x.selectorText) && /\.ask-foot \.btn/.test(x.selectorText) && x.style.minBlockSize === "44px")));
     assert.equal(touchRule, true, "44px touch targets for the pill, Skip and Use");
@@ -1015,7 +1012,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
       return [r.left >= 16 - 1, r.right <= innerWidth - 16 + 1, r.top >= 0, r.bottom <= innerHeight, b.scrollWidth <= b.clientWidth, use.bottom <= r.bottom, text.scrollHeight > text.clientHeight, onTop];
     });
     assert.deepEqual(phoneBox, [true, true, true, true, true, true, true, true], "inside the window on a phone; the long words scroll and Use stays in view, nothing over it");
-    assert.equal(await A.locator(".screen-hint").isHidden(), true, "the main-screen notice never covers the box");
+    assert.equal(await A.locator(".screen-hint").count(), 0);
     await A.keyboard.press("ArrowDown");
     await A.waitForFunction(() => document.querySelector(".ask-text").scrollTop > 0);
     assert.equal((await boxRow())[0], "point", "↓ scrolls a long cue and stays on it");
@@ -1355,7 +1352,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // Play is the orange primary button; it toggles auto-scroll like Space.
   await (await dock(page, ".auto")).click();
   assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "true");
-  assert.equal(await page.locator(".dock .auto").getAttribute("data-tip"), "Pause · Space");
+  assert.equal(await page.locator(".dock .auto").getAttribute("data-tip"), "Pause");
   await page.keyboard.press(" ");
   assert.equal(await page.locator(".dock .auto").getAttribute("aria-pressed"), "false", "Space on the focused play button toggles once");
   // The clock: the first press starts it, the next press starts it over from 00:00.
@@ -1363,7 +1360,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await clock.getAttribute("data-tip"), "Start the show clock");
   await clock.click();
   assert.equal(await clock.getAttribute("data-running"), "true");
-  assert.equal(await clock.getAttribute("data-tip"), "Show clock · click to restart from 00:00");
+  assert.equal(await clock.getAttribute("data-tip"), "Restart show clock");
   await page.waitForFunction(() => document.querySelector(".clock-time").textContent === "00:02", null, { timeout: 4000 });
   await clock.click();
   assert.equal(await page.locator(".clock-time").textContent(), "00:00", "pressing the clock again restarts it");
@@ -1548,7 +1545,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await page.locator("#open-menu:popover-open").waitFor();
   await page.locator('#open-menu [data-action="paste"]').click();
   await page.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: point at the dot at the top (or tab to it) and open Saves to under it, turn on CamFrame there, and open CamFrame with its Prompter link on.", "OBS off: the way to CamFrame's switch is Saves to, under OBS's dot");
+  assert.equal(await page.locator(".cue-off").textContent(), "CamFrame link: off");
   await page.keyboard.press("Escape");
   await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   await page.mouse.move(700, 300);
@@ -1577,7 +1574,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await (await dock(cf, ".open-btn")).click();
   await cf.locator('#open-menu [data-action="paste"]').click();
   await cf.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await cf.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, point at the dot at the top (or tab to it) and open Saves to under it.", "OBS off: the line names a way to the switch that can be seen");
+  assert.match(await cf.locator(".cue-off").textContent(), /^CamFrame link: (looking for CamFrame|not found|reconnecting)$/);
   await cf.keyboard.press("Escape");
   await cf.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   // By keyboard: Tab from the dot reaches Saves to, and Enter opens the files popover.
@@ -1787,7 +1784,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await (await dock(cfp, ".open-btn")).click();
   await cfp.locator('#open-menu [data-action="paste"]').click();
   await cfp.locator(".paste-dialog[open]").waitFor();
-  assert.equal(await cfp.locator(".cue-off").textContent(), "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on. To turn CamFrame off, tap the folder line under the dot at the top.", "phone: the way to CamFrame's switch needs no pointing or tabbing");
+  assert.match(await cfp.locator(".cue-off").textContent(), /^CamFrame link: (looking for CamFrame|not found|reconnecting)$/);
   await cfp.keyboard.press("Escape");
   await cfp.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   assert.deepEqual(await cfp.evaluate(() => {
@@ -1864,7 +1861,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await np.locator('#open-menu [data-action="paste"]').click();
   await np.locator(".paste-dialog[open]").waitFor();
   const narrowCue = await np.locator(".cue-off").textContent();
-  assert.deepEqual([narrowCue.includes("folder line"), narrowCue.includes("Saves to")], [true, false], `600px with a mouse: the sentence names the folder line, as Saves to's words are hidden: ${narrowCue}`);
+  assert.equal(narrowCue, "CamFrame link: off");
   await np.keyboard.press("Escape");
   await np.locator(".paste-dialog[open]").waitFor({ state: "detached" });
   assert.deepEqual(await np.evaluate(() => { const b = document.querySelector("#saves-btn"); return [b.innerText.includes("Saves to"), (b.getAttribute("aria-label") || "").includes("Saves to")]; }), [false, true], "600px: no Saves to on screen, but its name for screen readers says Saves to");
@@ -2947,11 +2944,11 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await L.goto(inlineLink);
   await L.locator(".section").first().waitFor();
   const intro = L.locator(".section").nth(1);
-  assert.deepEqual(await intro.locator(".links .link").allTextContents(), ["↗Intro1", "↗Patchstack2"], "every link is still listed and numbered at the top");
-  assert.deepEqual(await intro.locator(".links .link").evaluateAll((els) => els.map((el) => el.title)), ["example.com · key 1", "patchstack.com · key 2"], "the address only in the tooltip");
+  assert.deepEqual(await intro.locator(".links .link").allTextContents(), ["↗Intro", "↗Patchstack"], "every link is still listed at the top");
+  assert.deepEqual(await intro.locator(".links .link").evaluateAll((els) => els.map((el) => el.title)), ["example.com", "patchstack.com"], "the address only in the tooltip");
   const markEl = intro.locator(".mark");
   assert.equal(await markEl.textContent(), "↗Patchstack", "a quiet marker: no \"opens here\" text");
-  assert.equal(await markEl.getAttribute("title"), "patchstack.com · opens on the main screen when it reaches the reading line");
+  assert.equal(await markEl.getAttribute("title"), "patchstack.com");
   assert.equal(await markEl.getAttribute("data-k"), null, "the marker is not a spoken line");
   assert.equal(await L.evaluate(() => [...document.querySelector(".section:nth-child(2) .mark").previousElementSibling.querySelectorAll("[data-k]")].at(-1).textContent), "Patchstack finds the holes.", "the marker comes right after the paragraph that ends with its line");
   await connectQuiet(L);
@@ -3060,8 +3057,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await L.waitForTimeout(3000); // proves no cut-off note comes: there is no change to wait for, so past the window watch
   assert.equal(await L.locator(".cut-note").isHidden(), true, "still no cut-off note once the watch would have run");
   await scrollToSection(L, 1);
-  await L.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
-  assert.match(await L.locator(".hint-text").textContent(), /“Intro” would open on your main screen now/);
+  await settle(L);
   assert.equal((await visits()).length, visitsBeforeClose, "the next page does not reopen the main screen");
   ok("Close (no helper): the window closes, no cut-off note, and the next page waits for Open instead of reopening it");
   await linked.close();
@@ -3100,7 +3096,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const inlink = X.locator(".inlink").first();
   assert.equal(await X.locator(".inlink").count(), 2);
   assert.equal(await inlink.textContent(), "the docs");
-  assert.equal(await inlink.getAttribute("title"), "developer.mozilla.org · opens on the main screen when it reaches the reading line");
+  assert.equal(await inlink.getAttribute("title"), "developer.mozilla.org");
   assert.equal(await inlink.evaluate((el) => el.parentElement.textContent), "Read the docs first.", "no address, brackets, arrow or number in the line");
   assert.notEqual(await inlink.evaluate((el) => el.parentElement.dataset.k), undefined, "the line is still a spoken line");
   assert.equal(await X.locator(".section .mark").count(), 0, "no marker for a link inside a line");
@@ -3173,7 +3169,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const row = X.locator(".section").first().locator(".links .link").first();
   assert.deepEqual(await row.evaluate((el) => { const cs = getComputedStyle(el); return [cs.backgroundColor, cs.color, el.querySelector("small"), parseFloat(cs.fontSize) < 20]; }),
     ["rgba(0, 0, 0, 0)", "oklch(0.763 0.027 282)", null, true], "the top row is small and muted, with no pill and no address");
-  assert.deepEqual(await X.locator(".section").first().locator(".links .link").allTextContents(), ["↗Intro1", "↗Guide2", "↗the docs3", "↗the firewall4"], "number keys follow reading order");
+  assert.deepEqual(await X.locator(".section").first().locator(".links .link").allTextContents(), ["↗Intro", "↗Guide", "↗the docs", "↗the firewall"], "links follow reading order");
   await shot(X, "link-row-desktop");
   await X.keyboard.press("4");
   assert.equal(await X.evaluate(() => window.__screen.visits.at(-1)), "https://www.wordfence.com");
@@ -3247,26 +3243,21 @@ export async function run({ browser, base, mode, dist, out, part }) {
   ok("a YouTube inline link opens the full-window #player view");
   await ytCtx.close();
 
-  // No main screen: one gentle hint, once, above the control bar.
+  // With no main screen, links leave the script clear.
   const hinted = await browser.newContext(DESKTOP);
   const H = await hinted.newPage();
   watch(H, "screen hint");
   await H.goto(inlineLink);
   await H.locator(".section").first().waitFor();
   await scrollToSection(H, 1);
-  await H.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
-  assert.match(await H.locator(".hint-text").textContent(), /“Intro” would open on your main screen now/);
-  const deskHint = await H.locator(".screen-hint").boundingBox();
-  assert.ok(deskHint.y > 900 * 0.34 + 40 && deskHint.y + deskHint.height < (await H.locator(".dock").boundingBox()).y, "the hint floats above the control bar, clear of the reading line");
-  assert.equal(await H.locator(".note-row.alert").isHidden(), true, "no alert, just the hint");
-  await shot(H, "screen-hint-desktop");
-  await H.locator('.screen-hint [data-action="hint-ok"]').click();
-  assert.equal(await H.locator(".screen-hint").isHidden(), true);
+  assert.equal(await H.locator(".screen-hint").count(), 0);
+  assert.equal(await H.locator(".note-row.alert").isHidden(), true, "no alert");
+  await shot(H, "no-screen-desktop");
   await passMark(H, ".section:nth-child(2) .mark");
   await H.waitForTimeout(1000);
-  assert.equal(await H.locator(".screen-hint").isHidden(), true, "shown once per page");
+  assert.equal(await H.locator(".screen-hint").count(), 0);
   await hinted.close();
-  // The hint's own Connect button connects and shows the link at the reading line.
+  // The main screen button opens the page at the reading line.
   const hintConnect = await browser.newContext(DESKTOP);
   await hintConnect.addInitScript(SCREEN_STUB);
   const HC = await hintConnect.newPage();
@@ -3274,10 +3265,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await HC.goto(inlineLink);
   await HC.locator(".section").first().waitFor();
   await scrollToSection(HC, 1);
-  await HC.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
   assert.deepEqual(await HC.evaluate(() => window.__screen.visits), [], "nothing opens before Connect");
-  await HC.locator('.screen-hint [data-action="connect"]').click();
-  assert.equal(await HC.locator(".screen-hint").isHidden(), true);
+  await viaPop(HC, ".screen");
   // Once the browser has answered the window placement ask (here it says no at once), the pages
   // pre-open, then the main screen goes back to the link at the reading line.
   await preopenEnd(HC);
@@ -3285,7 +3274,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await HC.locator("#screen-toggle").getAttribute("data-on"), "true");
   assert.equal(await HC.locator("#screen-btn").getAttribute("data-state"), "on");
   await hintConnect.close();
-  ok("without a main screen nothing opens; a one-time hint above the control bar; its Connect button hides it and shows the current link");
+  ok("without a main screen nothing opens; the Main screen button shows the current link");
 
   }
   if (on("cuts")) {
@@ -3483,8 +3472,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   fourthWin = await reconnect();
   await CW.waitForTimeout(1200);
   assert.deepEqual([fourthWin.url(), (await screenOf(CW))[0], cutCtx.pages().length, await noteOf()], ["about:blank", "true", 6, ""], "the new window waits with its message, after a second Reconnect too");
-  assert.deepEqual(await fourthWin.evaluate(() => [...document.querySelectorAll("[data-full]")].map((l) => l.textContent)), ["Press F11 for full screen"], "a page held back: the line is there too, once after a second Reconnect");
-  assert.match(await fourthWin.locator("[data-note]").textContent(), /Drag this window to your main screen.*The last page \(cut3\.localhost\) was not sent again.*its link button opens it anyway/);
+  assert.equal(await fourthWin.locator("[data-full]").count(), 0);
+  assert.match(await fourthWin.locator("[data-note]").textContent(), /Main screen.*The last page \(cut3\.localhost\) was not sent again/);
   assert.equal(await CW.locator('[data-shown="true"]').count(), 0, "no link marked as showing");
   assert.match(await CW.locator(".status").textContent(), /^Main screen connected\. The last page \(cut3\.localhost\) was not sent again: its link button opens it\.$/, "read out once");
   // A long site name in a narrow window (a phone, or 200% zoom) wraps: no sideways scrolling.
@@ -3494,7 +3483,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
       const note = document.querySelector("[data-note]");
       const before = note.textContent;
       note.textContent = before.replace("cut3.localhost", "autoriteitpersoonsgegevens.nl");
-      document.querySelector("[data-full]").hidden = false;
       const fits = document.documentElement.scrollWidth <= innerWidth;
       note.textContent = before;
       return fits;
@@ -3712,7 +3700,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const [endWin] = await Promise.all([prepCtx.waitForEvent("page"), viaPop(PW, ".screen")]);
   await ended(1);
   assert.deepEqual(await opening(), ["Opening 1 page…", "The page is open."]);
-  await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Pages will open here."), null, { timeout: 5000 });
+  await endWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent.includes("Main screen"), null, { timeout: 5000 });
   assert.equal(endWin.url(), "about:blank");
   assert.equal(await PW.locator('.link[data-shown="true"]').count(), 0, "no page above the reading line: the main screen's own waiting page, nothing marked as showing");
   // A script that opens no page: Connect only.
@@ -3792,8 +3780,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
 
   // With the window placement permission, a new main screen opens full size on the screen the Prompter
   // is not on; until it is allowed (asked from the Connect click), a plain window that moves there once
-  // it is. Every main screen's own page says "Press F11 for full screen" while it is not full screen
-  // (TOOLS-492: a page cannot make it full screen across sites, the browser's own F11 can).
+  // it is.
   const placeCtx = await browser.newContext(DESKTOP);
   await placeCtx.addInitScript(NO_SPEECH);
   // A 1920 × 1080 screen (headless pop-ups otherwise report a screen as big as their page).
@@ -3813,40 +3800,15 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await PL.goto(await makeLink("### **WORDS · 00:00**\n\nJust words here.\nNothing to show.\n", "lex", base));
   await PL.locator(".section").first().waitFor();
   const [placedWin] = await Promise.all([placeCtx.waitForEvent("page"), viaPop(PL, ".screen")]);
-  await placedWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent === "Main screen. Pages will open here.");
+  await placedWin.waitForFunction(() => document.querySelector("[data-note]")?.textContent === "Main screen");
   assert.deepEqual(await PL.evaluate(() => window.__features), ["popup=yes,width=1400,height=900"], "the first one opens plain and asks for the permission");
   await PL.waitForFunction(() => document.querySelector("#screen-toggle").textContent === "Open on Display 2", null, { timeout: 3000 });
-  const fullLine = (win) => win.evaluate(() => {
-    const line = document.querySelector("[data-full]");
-    return line && { text: line.textContent, shown: !line.hidden && line.offsetHeight > 0, size: parseFloat(getComputedStyle(line).fontSize) };
-  });
-  const line = await fullLine(placedWin);
-  assert.deepEqual([line.text, line.shown], ["Press F11 for full screen", true], "not full screen: one plain line says how");
-  assert.ok(line.size >= 48, `the line is large (${line.size}px)`);
-  await shot(placedWin, "main-screen-f11-desktop");
-  await placedWin.setViewportSize({ width: 1920, height: 1080 });
-  await placedWin.waitForFunction(() => document.querySelector("[data-full]").hidden, null, { timeout: 3000 });
-  assert.equal((await fullLine(placedWin)).shown, false, "full screen (the page fills the screen): the line goes");
-  await placedWin.setViewportSize({ width: 1366, height: 900 });
-  await placedWin.waitForFunction(() => !document.querySelector("[data-full]").hidden, null, { timeout: 3000 });
-  assert.equal((await fullLine(placedWin)).shown, true, "out of full screen again: the line comes back");
-  // The browser's own word for it (a page's full screen, or F11 where it reports it), at any size.
-  await placedWin.evaluate(() => {
-    Object.defineProperty(Document.prototype, "fullscreenElement", { get: () => document.body, configurable: true });
-    document.dispatchEvent(new Event("fullscreenchange"));
-  });
-  assert.equal((await fullLine(placedWin)).shown, false, "the browser says full screen: the line goes");
-  await placedWin.evaluate(() => {
-    delete Document.prototype.fullscreenElement;
-    document.dispatchEvent(new Event("fullscreenchange"));
-  });
-  assert.equal((await fullLine(placedWin)).shown, true, "and comes back when it leaves");
+  assert.equal(await placedWin.locator("[data-full]").count(), 0);
   await placedWin.close();
   await PL.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
   const [nextWin] = await Promise.all([placeCtx.waitForEvent("page"), PL.locator('.cut-note [data-action="connect"]').click()]);
   assert.equal(await PL.evaluate(() => window.__features.at(-1)), "popup=yes,left=1366,top=0,width=1920,height=1040", "the next one opens full size on the other screen");
-  assert.equal(await nextWin.evaluate(() => document.querySelector("[data-note]").textContent), "Main screen. Pages will open here.", "no drag-me message");
-  assert.deepEqual(await fullLine(nextWin).then((l) => [l.text, l.shown]), ["Press F11 for full screen", true], "a later main screen says it too");
+  assert.equal(await nextWin.evaluate(() => document.querySelector("[data-note]").textContent), "Main screen", "no drag-me message");
   await placeCtx.close();
   // A screen with a long name (the name is whatever the system calls it): its Open button wraps
   // and leaves the Main screen words their room, rather than squeezing them over the dot.
@@ -3912,8 +3874,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await SL.waitForTimeout(1200);
   assert.equal(slowWin.url(), "about:blank", "the page waits for the permission's answer");
   assert.deepEqual(await SL.evaluate(() => window.__asked), [true, false], "asked from the click, before the window opens and uses it up");
-  assert.equal(await slowWin.evaluate(() => document.querySelector("[data-full]")?.textContent), "Press F11 for full screen", "the window waiting for the answer has the line too");
-  assert.match(await slowWin.evaluate(() => document.querySelector("[data-note]").textContent), /Pages will open here\. Allow window placement in the Prompter to move this window to your main screen\.$/, "the waiting window says where the ask is");
+  assert.equal(await slowWin.locator("[data-note]").textContent(), "Main screen. Waiting for window placement permission.");
   assert.equal(await SL.evaluate(() => document.hasFocus()), true, "the Prompter comes back to the front, so the ask is not hidden behind the new window");
   await SL.evaluate(() => window.__allow());
   await slowWin.waitForURL(`${base}/fonts/OFL.txt`);
@@ -4037,7 +3998,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const newVisits = visitsOf(newWin);
   await GW.waitForTimeout(300);
   assert.equal(newWin.url(), "about:blank", "the new main screen waits too");
-  assert.match(await newWin.evaluate(() => document.body.textContent), /Allow window placement in the Prompter/, "and says where the ask is");
+  assert.match(await newWin.evaluate(() => document.body.textContent), /Waiting for window placement permission/, "and shows the pending permission");
   await connectAgain(GW); // Connect pressed again finds that window: still the one wait
   await GW.waitForTimeout(300);
   assert.deepEqual([goneCtx.pages().length, newWin.url()], [2, "about:blank"], "no other window, and it still waits");
@@ -4149,10 +4110,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const [oneAgain] = await Promise.all([oneCtx.waitForEvent("page"), OS.locator('.cut-note [data-action="connect"]').click()]);
   await OS.waitForTimeout(300);
   assert.equal(await OS.evaluate(() => window.__focus), 1, "answered already: the next Connect does not pull the Prompter to the front");
-  assert.ok((await OS.evaluate(() => window.__texts)).every((t) => !t.includes("Allow window placement")), "and its window never shows the waiting line");
-  assert.equal(await oneAgain.evaluate(() => document.querySelector("[data-note]").textContent), "Drag this window to your main screen and make it full size. Pages will open here.", "a plain window to drag");
+  assert.ok((await OS.evaluate(() => window.__texts)).every((t) => !t.includes("Waiting for window placement permission")), "and its window never shows the waiting line");
+  assert.equal(await oneAgain.evaluate(() => document.querySelector("[data-note]").textContent), "Main screen", "a plain window to drag");
   await oneCtx.close();
-  ok("with the window placement permission (asked from the Connect click), a new main screen opens full size on the other screen; without it, a plain window to drag; every main screen's own page says Press F11 for full screen (large, one line) until the window is full screen, and again when it leaves full screen; the first Connect sends the page only once the permission is answered and the window has moved (the Prompter comes to the front for the ask; with no answer, after 10 s), and a page that came meanwhile goes instead, once; Connect pressed twice keeps one wait (a link chosen before the second press stays marked); a waiting window closed and replaced by the next page's new main screen (which waits and moves too) or by Connect gets the newest page, and a page held before the close never goes over it; once answered, later Connects do not ask again");
+  ok("with the window placement permission (asked from the Connect click), a new main screen opens full size on the other screen; without it, a plain window to drag; the first Connect sends the page only once the permission is answered and the window has moved (the Prompter comes to the front for the ask; with no answer, after 10 s), and a page that came meanwhile goes instead, once; Connect pressed twice keeps one wait (a link chosen before the second press stays marked); a waiting window closed and replaced by the next page's new main screen (which waits and moves too) or by Connect gets the newest page, and a page held before the close never goes over it; once answered, later Connects do not ask again");
 
   // A page in a window of its own, with no main screen connected yet, stays marked as showing after
   // Text only is turned on and off.
@@ -4545,26 +4506,20 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await shot(m, "voice-question-mobile");
   await m.locator("#voice-no").click();
   await m.goto(inlineLink);
-  await m.reload(); // only the #s= part changed: load the page again so the hint is fresh
+  await m.reload(); // only the #s= part changed: load the page again
   await m.locator(".section").first().waitFor();
   await m.evaluate(() => {
     const el = document.querySelector(".section:nth-child(2) .mark");
     window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.34 + 60);
   });
-  await m.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
-  await noOverflow(m, "mobile inline link and hint");
-  const hintBox = await m.locator(".screen-hint").boundingBox();
-  assert.ok(hintBox.y > 844 * 0.34 + 40, `mobile hint at ${Math.round(hintBox.y)}px stays clear of the reading line`);
-  assert.ok(hintBox.y + hintBox.height <= (await m.locator(".dock").boundingBox()).y, "mobile hint fits above the control bar");
+  assert.equal(await m.locator(".screen-hint").count(), 0);
+  await noOverflow(m, "mobile inline link");
   await shot(m, "inline-link-mobile");
-  await m.locator('.screen-hint [data-action="hint-ok"]').click();
   await m.addInitScript(SCREEN_STUB);
   await m.goto(textLink);
   await m.reload();
   await m.locator(".section").first().waitFor();
-  // The section start has settled (no main screen yet: the hint), so nothing replaces the tapped link.
-  await m.locator(".screen-hint:not([hidden])").waitFor({ timeout: 2000 });
-  await m.locator('.screen-hint [data-action="hint-ok"]').click();
+  await settle(m);
   await noOverflow(m, "mobile link row");
   const mRow = await m.locator(".section").first().locator(".links .link").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
   assert.ok(mRow.every((h) => h >= 24), `top row links are at least 24px tall: ${mRow}`);
@@ -4593,7 +4548,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
     window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.34 - 40);
   });
   await shot(m, "text-link-shown-mobile");
-  ok("mobile 390px: start screen card and its manual-copy box fit; the demo; a one-row centred control bar of eight buttons with 44px targets; Open and Look popovers above their buttons and on screen (tap outside closes); no sideways scroll; voice question and hint fit", `bar ${Math.round(mobileDock.width)}px`);
+  ok("mobile 390px: start screen card and its manual-copy box fit; the demo; a one-row centred control bar of eight buttons with 44px targets; Open and Look popovers above their buttons and on screen (tap outside closes); no sideways scroll; voice question fits", `bar ${Math.round(mobileDock.width)}px`);
   await mobile.close();
 
   // A finger drags the reading line on a phone (real touch events); the page does not scroll under it.
@@ -4993,7 +4948,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual(await C.evaluate(() => window.__camStates), ["reconnecting", "lost"], "reconnecting first; not found only after several missed checks in a row");
   const camLost = await camLook();
   assert.deepEqual([camLost.pressed, camLost.label, camLost.text, camLost.words, camLost.ok, camLost.animation], ["true", "CamFrame link: not found", "Turn off", "Not found", false, "none"], "not found: a quiet dot and Not found, no blinking");
-  assert.equal(camLost.title, "CamFrame link: not found. Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.");
+  assert.equal(camLost.title, "CamFrame link: not found");
   assert.equal(await C.locator(".status").textContent(), "CamFrame link: not found.", "not found is read out once");
   // TOOLS-555 (Lex, 2026-12-05: "I want the tool tip to be very simple when it cannot connect, something like, download
   // cameframe to connect with the prompter"; then: "I don't want to click the camframe button to download it directly,
@@ -5202,14 +5157,14 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.equal(await toastShown(), false, "no note when CamFrame cannot be reached");
   // CamFrame back: the next cue that gets through checks again and connects.
   cam.scenes = ["Intro", "Outro"];
-  await cam.start();
-  const statusBeforeBack = cam.seen.filter((r) => r.path === "/camframe/status").length;
+  await passCue(0, -120);
+  await C.waitForTimeout(400);
   // The download tip open by hover when CamFrame comes back: it closes and stops describing the button.
   await (await dock(C, "#camframe-btn")).hover();
   await C.locator("#camframe-tip:popover-open").waitFor();
-  await passCue(0, -120);
-  await C.waitForTimeout(400);
   assert.equal(await tipOpen(), true, "the tip still shows just before CamFrame answers");
+  await cam.start();
+  const statusBeforeBack = cam.seen.filter((r) => r.path === "/camframe/status").length;
   await passCue(0);
   await C.waitForFunction(() => document.querySelector("#camframe-btn").dataset.state === "on");
   assert.deepEqual(await C.evaluate(() => [document.querySelector("#camframe-tip").matches(":popover-open"), document.querySelector(".dock #camframe-btn").getAttribute("aria-describedby")]),
@@ -5501,7 +5456,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await LY.waitForFunction(() => ["reconnecting", "lost"].includes(document.querySelector(".camframe").dataset.state), null, { timeout: 15_000 });
   await LY.waitForFunction(() => document.querySelector(".camframe").dataset.state === "lost", null, { timeout: 30_000 });
   assert.equal(await LY.locator(".cue-pick").isHidden(), true);
-  assert.match(await LY.locator(".cue-off").textContent(), /^Camera cues show here once CamFrame answers/, "the link is on, so no advice to turn it on");
+  assert.match(await LY.locator(".cue-off").textContent(), /^CamFrame link: (looking for CamFrame|not found|reconnecting)$/);
   assert.equal(await LY.evaluate(() => document.activeElement.id), "paste-text", "the list went away under the keyboard: focus is in the text");
   assert.match(await LY.locator(".paste-status").textContent(), /^CamFrame link: not found/, "the window's own status line says it (the link's word is the reason the list went)");
   await LY.keyboard.press("Escape");
@@ -5898,11 +5853,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
       const inCard = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.top >= card.top && r.bottom <= card.bottom && r.left >= card.left && r.right <= card.right; };
       const y = document.querySelector(".reading-line").getBoundingClientRect().top;
       const note = document.querySelector(".dock-wrap").getBoundingClientRect();
-      const hint = document.querySelector(".screen-hint");
       return { open: inCard(document.querySelector(".next-up .redo")), missed: inCard(document.querySelector(".next-up .sw-state")), clear: card.bottom < y || card.top > y + 60,
-        hint: !hint.hidden, uncovered: card.bottom <= note.top };
+        uncovered: card.bottom <= note.top };
     });
-    assert.deepEqual(high, { open: true, missed: true, clear: true, hint: true, uncovered: true }, "Missed and Open in view; the card clear of the reading line and above the main screen note");
+    assert.deepEqual(high, { open: true, missed: true, clear: true, uncovered: true }, "Missed and Open in view; the card clear of the reading line and above the dock");
     await shot(TH, "text-only-mobile-high-line");
     await highPhone.close();
     // A very small window with two long reminders next: too tall at the top and too tall above the

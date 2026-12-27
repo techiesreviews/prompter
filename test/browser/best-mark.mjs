@@ -66,7 +66,6 @@ export async function run({ browser, base, out }) {
       on: document.querySelector('input[name="best-mark"][value="on"]').checked,
       note: document.querySelector(".obs-mark-folder").textContent,
       addOn: addOn.hidden ? null : addOn.textContent,
-      plain: document.querySelector(".obs-mark-plain").textContent,
     };
   });
   const record = async (page, obs) => {
@@ -137,8 +136,7 @@ export async function run({ browser, base, out }) {
       shown: true,
       on: false,
       note: "Takes save to D:\\Stream\\melapress-black-friday\\.",
-      addOn: "Add the OBS add-on to get the 0- mark: techies-prompter-favourite.lua, then OBS > Tools > Scripts > +.",
-      plain: "Plain leaves any 0- already given in place.",
+      addOn: "OBS add-on",
     }, "off by default; where the takes go; the add-on missing, said once with its file");
     assert.equal(await page.locator(".obs-mark-addon a").getAttribute("href"), ADDON, "the line links to the add-on file");
     assert.equal(await page.locator(".obs-mark-fix, .obs-mark-says").count(), 0, "no folder to pick or allow: the add-on renames");

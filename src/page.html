@@ -246,7 +246,6 @@
     font: inherit; color: var(--muted); background: transparent; text-align: start; overflow-wrap: anywhere;
   }
   .arrow { font-size: 0.85em; }
-  .key { font: 500 0.85em/1 var(--font-mono); }
   /* A link on its own line mid-section: opens when it reaches the reading line. */
   .mark {
     display: flex; inline-size: fit-content; max-inline-size: calc(100% + 0.9em + 2px);
@@ -531,7 +530,7 @@
     color: var(--text); background: var(--panel); border-radius: 14px; box-shadow: var(--shadow), inset 0 0 0 1px var(--border);
   }
   .note-row > span { flex-basis: 100%; }
-  .note-row.alert, .screen-hint { box-shadow: var(--shadow), inset 0 0 0 1px var(--accent); }
+  .note-row.alert { box-shadow: var(--shadow), inset 0 0 0 1px var(--accent); }
   /* The main screen was cut off (TOOLS-492): raised, with no border, ring or edge line. */
   .note-row.cut-note { background: var(--panel-2); box-shadow: var(--lift); font-weight: 600; overflow-wrap: anywhere; }
   .note-row .btn { font-size: 14px; padding: 8px 14px; }
@@ -822,8 +821,6 @@
   :is(.scene-row, .scenes-close):focus-visible { outline: none; background: var(--rec-focus); }
   .scene-row:focus-visible :is(.scene-name, .scene-count, .scene-best, .scene-none) { color: var(--text); }
   .scene-row:focus-visible .scene-dot:not([data-best]) { background: var(--text); }
-  .scenes-foot { margin: 0; padding: 8px 20px 14px; font-size: 13px; }
-  @media (pointer: coarse) { .scenes-esc { display: none; } } /* a phone has no Esc key */
   @media (max-width: 560px) {
     .scene-row { grid-template-columns: 4em minmax(0, 1fr); }
     .scene-takes { grid-column: 2; justify-content: flex-start; }
@@ -832,7 +829,7 @@
   :is(.obs-addr, .obs-pass) { display: grid; gap: 6px; margin-block: 4px 8px; }
   :is(.obs-addr, .obs-pass) label { font-weight: 600; font-size: 14px; }
   :is(.obs-addr, .obs-pass) input { font: 500 16px/1.3 var(--font-body); color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 9px 12px; inline-size: 100%; }
-  :is(.obs-addr, .obs-pass) input::placeholder { color: var(--muted); opacity: 1; }
+  .obs-addr input::placeholder { color: var(--muted); opacity: 1; }
   .obs-addr input[aria-invalid="true"] { background: color-mix(in oklch, var(--accent) 22%, var(--chip)); } /* an address that does not read: kept, not used */
   .obs-addr-hint { margin: 0; font-size: 13px; color: var(--muted); }
   /* CamFrame's link, in the folder popover under the 0- mark; first with OBS off (TOOLS-541). */
@@ -1004,7 +1001,6 @@
       <button class="btn" type="button" data-action="demo">Try the demo</button>
     </div>
     <div class="card-foot">
-      <p>Or drop a .md or .txt file anywhere on this page.</p>
       <p>Your script stays on this device.</p>
       <!--@PREVIEW@-->
     </div>
@@ -1051,11 +1047,6 @@
 
 <div class="dock-wrap">
   <p class="note-row alert" role="alert" hidden><span class="alert-text"></span><button class="btn" type="button" data-action="dismiss">OK</button></p>
-  <p class="note-row screen-hint" role="status" hidden>
-    <span class="hint-text"></span>
-    <button class="btn primary" type="button" data-action="connect">Open the main screen</button>
-    <button class="btn" type="button" data-action="hint-ok">OK</button>
-  </p>
   <p class="note-row cut-note" hidden>
     <span class="cut-text"></span>
     <button class="btn primary" type="button" data-action="connect">Open a new main screen</button>
@@ -1067,14 +1058,14 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
     </button>
     <span class="dock-sep" aria-hidden="true"></span>
-    <button class="dock-btn prev" type="button" aria-label="Previous section" data-tip="Previous section ←">
+    <button class="dock-btn prev" type="button" aria-label="Previous section" data-tip="Previous section">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 19 9 12l9-7z"/><path d="M6 5v14"/></svg>
     </button>
-    <button class="dock-btn auto" type="button" aria-pressed="false" aria-label="Auto-scroll" data-tip="Auto-scroll · Space">
+    <button class="dock-btn auto" type="button" aria-pressed="false" aria-label="Auto-scroll" data-tip="Auto-scroll">
       <svg class="play" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/></svg>
       <svg class="pause" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></svg>
     </button>
-    <button class="dock-btn next" type="button" aria-label="Next section" data-tip="Next section →">
+    <button class="dock-btn next" type="button" aria-label="Next section" data-tip="Next section">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 5 9 7-9 7z"/><path d="M18 5v14"/></svg>
     </button>
     <span class="dock-sep" aria-hidden="true"></span>
@@ -1141,8 +1132,7 @@
       <label><input type="radio" name="best-mark" value="on">0- in front</label>
     </div>
     <p class="obs-mark-note"><span class="obs-mark-folder"></span></p>
-    <p class="obs-mark-note obs-mark-plain">Plain leaves any 0- already given in place.</p>
-    <p class="obs-mark-note obs-mark-addon" hidden>Add the OBS add-on to get the 0- mark: <a href="https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua" target="_blank" rel="noopener">techies-prompter-favourite.lua</a>, then OBS &gt; Tools &gt; Scripts &gt; +.</p>
+    <p class="obs-mark-note obs-mark-addon" hidden><a href="https://github.com/techiesreviews/prompter/blob/dev/obs/techies-prompter-favourite.lua" target="_blank" rel="noopener">OBS add-on</a></p>
   </fieldset>
   <!-- CamFrame's link (TOOLS-541: here with the folder settings, not by the record light; app.js puts it first with OBS off). -->
   <div class="rows camframe-rows">
@@ -1230,7 +1220,7 @@
     <div class="row obs-row"><span class="dot"></span><span><b>OBS</b><span class="s obs-s">Off</span></span><button class="btn switch obs" type="button" aria-pressed="false" data-state="off" aria-label="OBS link: off">Turn on</button></div>
   </div>
   <div class="setting obs-addr" hidden><label for="obs-address">OBS address</label><input id="obs-address" class="obs-address" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="127.0.0.1:4455"><p class="obs-addr-hint" id="obs-address-hint" hidden>Not used: type an address like 192.168.1.20:4455</p></div>
-  <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false" placeholder="Only if OBS asks for one"></div>
+  <div class="setting obs-pass" hidden><label for="obs-password">OBS password</label><input id="obs-password" class="obs-password" type="password" autocomplete="off" spellcheck="false"></div>
 </div>
 
 <dialog class="dialog paste-dialog" aria-labelledby="paste-title">
@@ -1243,8 +1233,8 @@
   </div>
   <p class="muted cue-layouts" hidden></p>
   <p class="muted cue-off" hidden></p>
-  <label for="paste-text" class="muted">Script text (Markdown, like the demo)</label>
-  <textarea id="paste-text" class="paste" placeholder="### **INTRO · 00:00**&#10;&#10;I kept missing this line.&#10;[Your words: What was going wrong?]&#10;Those words didn’t sound natural."></textarea>
+  <label for="paste-text" class="muted">Script text (Markdown)</label>
+  <textarea id="paste-text" class="paste"></textarea>
   <p class="error-text paste-warning" role="status" hidden></p>
   <p class="error-text paste-error" role="alert" hidden></p>
   <p class="dialog-actions"><button class="btn primary" type="button" data-action="open-paste">Open in the prompter</button> <button class="btn" type="button" data-action="close-dialog">Cancel</button></p>
@@ -1264,7 +1254,6 @@
     <button class="btn scenes-close" type="button">Close</button>
   </div>
   <ul class="scenes-list"></ul>
-  <p class="muted scenes-foot"><span class="scenes-esc">Esc also closes. </span>★ is the favourite take.</p>
 </dialog>
 
 <!-- An offline copy can carry a script here: scripts/embed.mjs replaces everything between the markers. -->

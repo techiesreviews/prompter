@@ -101,7 +101,7 @@ export async function run({ browser, base, out }) {
       return tabs;
     }).then((urls) => urls.map((u) => u.replace(host, "")));
     const waiting = screenTabs().find((p) => p.url().endsWith("/waiting.html"));
-    assert.equal(await waiting.locator("body > p:not([hidden])").last().textContent(), "Main screen. Pages open here, each in a tab of its own.");
+    assert.equal(await waiting.locator("body > p:not([hidden])").last().textContent(), "Main screen");
     assert.ok(await waiting.locator(".ask").isHidden(), "no site question: no spotlight in this script");
     await shot(waiting, "waiting-page");
     ok("Connect main screen opens the helper's main screen and pre-opens each page once, in a tab of its own; they stay open (each loaded once)");

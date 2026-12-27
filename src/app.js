@@ -47,7 +47,6 @@ const autoBtn = $(".auto");
 const voiceBtn = $("#voice-btn"); // the bar's Follow my voice button
 const voicePop = $("#voice-pop"); // asked once, the first time it is turned on
 const alertEl = $(".note-row.alert");
-const hintEl = $(".screen-hint");
 const cutEl = $(".cut-note");
 const pasteDialog = $(".paste-dialog");
 const fileInput = $(".file-input");
@@ -158,8 +157,6 @@ let sitesRelease = null; // ends the question that is up (askSites' release)
 let sitesOff = false; // this take already took the question off the main screen (takeSites)
 window.addEventListener("message", (e) => { if (e.source === window && e.origin === location.origin) helper.receive(e.data); });
 helper.hello();
-let hintShown = false;
-let hintTimer = 0;
 let clockStart = 0;
 let autoOn = false; // auto-scroll is on: what Play shows, also while the scrolling waits for the Producer's cue box
 let speed = prefs.read("speed");
@@ -374,7 +371,6 @@ function showStart({ quiet = false } = {}) {
   drawOwn();
   camframe.dropCue();
   hideToast();
-  hideHint();
   setStatus("");
   if (location.hash) history.replaceState(null, "", plainAddress());
   const title = firstPart(store.get(LAST_KEY)); // a remembered script is named by its first part
@@ -437,16 +433,15 @@ async function route() {
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const OPENS_AT_LINE = "opens on the main screen when it reaches the reading line";
 // Links stay quiet: a small row at the top of the section, a small marker for
 // a link on its own line mid-section, and words with a faint underline for a
 // link inside a line. The address is only in the tooltip.
 const ARROW = `<span class="arrow" aria-hidden="true">↗</span>`;
 const hostLabel = (l) => esc(hostOf(l.url) || l.url);
 const mark = (l, i, j, space = "") =>
-  `<button class="mark blk${space}" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)} · ${OPENS_AT_LINE}">${ARROW}<span>${esc(l.label)}</span></button>`;
+  `<button class="mark blk${space}" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)}">${ARROW}<span>${esc(l.label)}</span></button>`;
 const textLink = (l, i, j) =>
-  `<a class="inlink" href="${esc(l.url)}" rel="noopener noreferrer" data-s="${i}" data-l="${j}"${textOnly() ? ` data-sw="${swNumber(switchesOf(l, i, j))}"` : ""} title="${hostLabel(l)} · ${OPENS_AT_LINE}">${esc(l.label)}</a>`;
+  `<a class="inlink" href="${esc(l.url)}" rel="noopener noreferrer" data-s="${i}" data-l="${j}"${textOnly() ? ` data-sw="${swNumber(switchesOf(l, i, j))}"` : ""} title="${hostLabel(l)}">${esc(l.label)}</a>`;
 
 /** A line's text, plain (also a Next:/Now: line), with links written inside it in place. */
 function lineHtml(it, i) {
@@ -587,7 +582,7 @@ function render({ redraw = false } = {}) {
     const top = hide && s.links[0] && !s.links[0].inline ? ` data-sw="${swNumber(switchesOf(s.links[0], i, 0))}"` : "";
     const links = s.links.length && !hide
       ? `<div class="links">${s.links.map((l, j) =>
-          `<button class="link" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)}${j < 9 ? ` · key ${j + 1}` : ""}"${j < 9 ? ` aria-label="${esc(l.label)}, key ${j + 1}" aria-keyshortcuts="${j + 1}"` : ""}>${ARROW}<span>${esc(l.label)}</span>${j < 9 ? `<span class="key">${j + 1}</span>` : ""}</button>`).join("")}</div>`
+          `<button class="link" type="button" data-s="${i}" data-l="${j}" title="${hostLabel(l)}"${j < 9 ? ` aria-label="${esc(l.label)}, key ${j + 1}" aria-keyshortcuts="${j + 1}"` : ""}>${ARROW}<span>${esc(l.label)}</span></button>`).join("")}</div>`
       : "";
     // Items in order, with each own-line inline link's marker just before
     // items[at]. Links inside a line are drawn in that line's text.
@@ -802,7 +797,6 @@ function drawAsk() {
   // and the record light; the scene rail is under the veil).
   for (const covered of [$(".empty"), main, $(".reading-line"), $(".next-up"), recRail, ...edges]) covered.inert = box;
   if (box && !was) {
-    hideHint(); // it sits above the dock and would cover the box's Skip and Use on a phone
     runAuto(); // the scrolling waits while the box shows; Play keeps showing whether auto-scroll is on
     // The box takes the focus however it opened (a live show's by itself too), so Enter means Use and not
     // the button that had it (Disconnect MCP, say).
@@ -1452,14 +1446,13 @@ function drawLinkRow(btn, state, words) {
   row.classList.toggle("busy", state === "looking" || state === "connecting" || state === "reconnecting");
   row.querySelector(".s").textContent = words;
 }
-const CAMFRAME_LOST_HELP =". Open CamFrame and turn on Prompter link in its Scenes settings. Chrome may ask once to let this page reach apps on this device: allow it.";
 function drawCamframe() {
   const was = camframeBtn.dataset.state;
   const name = CAMFRAME_SAYS[camframe.state];
   camframeBtn.dataset.state = camframe.state;
   camframeBtn.setAttribute("aria-pressed", String(camframe.on));
   camframeBtn.setAttribute("aria-label", name);
-  camframeBtn.title = camframe.state === "lost" ? name + CAMFRAME_LOST_HELP : name;
+  camframeBtn.title = name;
   camframeBtn.textContent = camframe.on ? "Turn off" : "Turn on";
   // With OBS off, Saves to takes room on a touch screen only while CamFrame is on: the line makes room or takes it back.
   if (recWrap.hasAttribute("data-camframe") !== camframe.on) {
@@ -1515,12 +1508,6 @@ const OBS_LIGHT = {
 const OBS_PROBLEM = { start: "OBS didn’t start recording", stop: "OBS didn’t stop recording" };
 // The OBS address the page looks for, as the person reads it in OBS's Show Connect Info.
 const obsAt = () => `${obsHere().host}:${obsHere().port}`;
-// What to do when OBS is not found (TOOLS-541): where the page looked, then OBS's own switch and address.
-const obsLostHelp = () => ` at ${obsAt()}. In OBS, open Tools, WebSocket Server Settings, tick Enable WebSocket server, and check the IP and port under Show Connect Info. If OBS is on another computer, type its address by the OBS dot.`;
-const OBS_BLOCKED_HELP = ". The browser stopped this page from reaching OBS. In Chrome or Edge: click the icon left of the web address, open Site settings, allow Local network access, then click the light. Other browsers may not allow it: use Chrome or Edge.";
-const OBS_PASSWORD_HELP = ". Type the password from OBS (Tools, WebSocket Server Settings, Show Connect Info) by the OBS dot.";
-// What to do, after the trouble's name, for the trouble the page is in (none when there is nothing to do).
-const obsHelp = (why) => (why === "lost" ? obsLostHelp() : why === "blocked" ? OBS_BLOCKED_HELP : why === "password" || why === "wrong" ? OBS_PASSWORD_HELP : "");
 // The words beside OBS's switch in its popover.
 const OBS_STATUS = {
   off: "Off", connecting: "Connecting…", reconnecting: "Reconnecting…", on: "Connected",
@@ -1600,7 +1587,7 @@ function drawRecord() {
   obsBtn.dataset.recording = String(state === "on" && obs.recording);
   obsBtn.setAttribute("aria-pressed", String(obs.on));
   obsBtn.setAttribute("aria-label", name);
-  obsBtn.title = name + obsHelp(why);
+  obsBtn.title = why === "lost" ? `${name} at ${obsAt()}` : name;
   obsBtn.textContent = obs.on ? "Turn off" : "Turn on";
   obsAddr.hidden = !obs.on;
   obsPass.hidden = !obs.on;
@@ -1676,7 +1663,7 @@ function drawRecord() {
     : starting ? `Starting${mine || waiting ? ` ${(mine || waiting).say}, take ${(mine || waiting).take}` : ""}: waiting for OBS to say it records. Stop`
     : scene ? `Record ${sceneSay(scene)}, take ${next}` : "Record");
   recLight.setAttribute("aria-label", label);
-  recLight.title = obsHelp(why) ? shown + obsHelp(why) : `${label} (R)`;
+  recLight.title = why === "lost" ? `${shown} at ${obsAt()}` : trouble ? shown : label;
   // The timer runs while OBS records; the scene and take come back once it stops.
   if (recording && !recTimer) recTimer = setInterval(drawTime, 1000);
   if (!recording && recTimer) { clearInterval(recTimer); recTimer = 0; }
@@ -2268,7 +2255,6 @@ function helperConnect() {
   helperOpening = true;
   drawScreen();
   setStatus("");
-  hideHint();
   Promise.race([answer, new Promise((done) => setTimeout(done, asking ? SCREENS_WAIT_MS : 0))])
     .then(() => helper.ask(HELPER_ASKS.open, { area: screenArea() }))
     .then((reply) => {
@@ -2373,7 +2359,6 @@ function helperShow(script, si, li, url, fromUser) {
   if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
   if (!fromUser && spotAsking) { sitesHeld = true; return; } // and once the site question is answered (askSites)
   if (!fromUser && !helperScreen) {
-    if (connectBtn.dataset.on === "false") showHint(link.label);
     missed();
     return;
   }
@@ -2498,46 +2483,18 @@ let placingHeld = null;
 // The window that wait sends to: the newest Connect's, or the new main screen a page opened after the
 // waiting window was closed.
 let placingWin = null;
-const PLACING_NOTE = " Allow window placement in the Prompter to move this window to your main screen.";
-// A new main screen's own page while it has none: where to put it, what the last page held back was,
-// and, while the placement ask waits, where that ask is. Above it, while the window is not full
-// screen, one large line asks for the browser's own full screen (F11), the only one that stays while
-// the window loads other sites (TOOLS-492); it goes once the window is full screen and comes back
-// when it leaves.
-const FULL_SCREEN_LINE = "Press F11 for full screen";
-const fullWatched = new WeakSet(); // each window gets its listeners once; they go when it loads another site
-function drawWaiting(win, placed, asking) {
+const PLACING_NOTE = ". Waiting for window placement permission.";
+function drawWaiting(win, asking) {
   const doc = win.document;
   doc.title = "Main screen";
   doc.body.style.cssText = "margin:0;box-sizing:border-box;display:grid;place-content:center;gap:1em;height:100vh;background:#000;color:#f4f1ea;font:600 32px system-ui;text-align:center;padding:0 5vw;overflow-wrap:anywhere";
-  const full = doc.createElement("p");
-  full.dataset.full = "";
-  full.style.cssText = "margin:0;font-size:clamp(32px,8vw,72px);font-weight:700;color:#fff";
-  full.textContent = FULL_SCREEN_LINE;
   const note = doc.createElement("p");
   note.dataset.note = "";
   note.style.margin = "0";
-  note.textContent = (placed ? "Main screen. Pages will open here." : "Drag this window to your main screen and make it full size. Pages will open here.")
-    + (skip.url ? ` The last page (${skip.site}) was not sent again, as it may cut this window off too: its link button opens it anyway.` : "")
+  note.textContent = "Main screen"
+    + (skip.url ? `. The last page (${skip.site}) was not sent again because it may disconnect this window.` : "")
     + (asking ? PLACING_NOTE : "");
-  doc.body.replaceChildren(full, note);
-  drawFullLine(win);
-  if (fullWatched.has(win)) return;
-  fullWatched.add(win);
-  const redraw = () => { try { drawFullLine(win); } catch { /* showing another site now */ } };
-  win.addEventListener("resize", redraw);
-  doc.addEventListener("fullscreenchange", redraw);
-  win.matchMedia("(display-mode: fullscreen)").addEventListener?.("change", redraw);
-}
-function drawFullLine(win) {
-  const line = win.document.querySelector("[data-full]");
-  if (!line) return;
-  line.hidden = isFullScreen({
-    displayFullscreen: win.matchMedia("(display-mode: fullscreen)").matches,
-    fullscreenElement: Boolean(win.document.fullscreenElement),
-    innerWidth: win.innerWidth, innerHeight: win.innerHeight, outerWidth: win.outerWidth, outerHeight: win.outerHeight,
-    screenWidth: win.screen.width, screenHeight: win.screen.height,
-  });
+  doc.body.replaceChildren(note);
 }
 function askScreens() {
   if (!window.getScreenDetails) return Promise.resolve(null);
@@ -2564,14 +2521,13 @@ function connect() {
   // window for the same name; one opened after a close is another): it still shows what it showed.
   const sameWindow = placing && win === placingWin;
   try {
-    if (mainWin.location.href === "about:blank") drawWaiting(mainWin, placed, asking);
+    if (mainWin.location.href === "about:blank") drawWaiting(mainWin, asking);
   } catch { /* already showing another site; fine */ }
   // The browser asks for window placement in the Prompter's window: it comes back to the front so the
   // ask is not hidden behind the new window.
   if (asking) window.focus();
   setConnected(true);
   setStatus("");
-  hideHint();
   hideCutNote();
   watchScreen();
   // So a link chosen meanwhile, also one still loading, stays marked as showing.
@@ -2611,11 +2567,10 @@ function connect() {
       try {
         if (win.location.href === "about:blank") {
           const note = win.document.querySelector("[data-note]");
-          let text = note.textContent.replace(PLACING_NOTE, "");
+          const text = note.textContent.replace(PLACING_NOTE, "");
           if (area) {
             win.moveTo(area.left, area.top);
             win.resizeTo(area.width, area.height);
-            text = text.replace(/^Drag this window to your main screen and make it full size\. /, "Main screen. ");
           }
           note.textContent = text;
         }
@@ -2660,7 +2615,7 @@ function showLink(si, li, fromUser) {
   // A page that could not go on the main screen by itself: Text only's strip says Missed, with Open.
   const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
   if (connectBtn.dataset.on === "true" && !connected()) screenGone(); // before the watch saw it
-  if (!fromUser && connectBtn.dataset.on === "false") { showHint(link.label); missed(); return; } // never connected: nothing opens by itself
+  if (!fromUser && connectBtn.dataset.on === "false") { missed(); return; } // never connected: nothing opens by itself
   if (!fromUser && url === skip.url) { missed(); return; } // held back: it may cut a window off too; its link button still sends it
   if (cutsLink(link)) {
     // A site known to cut the main screen off: a window of its own, on top of the main screen, which
@@ -2719,7 +2674,7 @@ function showLink(si, li, fromUser) {
       placingWin = mainWin;
       placingHeld = hold ? { script, s: si, l: li } : { script, done: true };
       if (hold) {
-        try { drawWaiting(mainWin, false, true); } catch { /* already showing another site: the page still goes there when the wait ends */ }
+        try { drawWaiting(mainWin, true); } catch { /* already showing another site: the page still goes there when the wait ends */ }
         setStatus(""); // as Connect does: the cut-off words go from the status line too
         script.shownUrl = "";
         script.missedKey = "";
@@ -2936,7 +2891,7 @@ function screenWaits() {
     if (win !== mainWin || !connected()) return;
     try {
       if (win.location.href === "about:blank" && win.document.readyState === "complete") {
-        if (!win.document.querySelector("[data-note]")) drawWaiting(win, Boolean(screenArea()), false);
+        if (!win.document.querySelector("[data-note]")) drawWaiting(win, false);
         return;
       }
     } catch { /* still the page before */ }
@@ -3125,19 +3080,6 @@ function hideToast() {
   placeNext(); // Text only's card comes back down when it made room for the note
 }
 
-// Once per page: a link would have opened by itself, but no main screen is connected.
-function showHint(label) {
-  if (hintShown || askShowing) return; // never over a Producer's cue box; it may come once the box closes
-  hintShown = true;
-  $(".hint-text").textContent = `“${label}” would open on your main screen now. Connect a main screen and links open by themselves.`;
-  hintEl.hidden = false;
-  hintTimer = setTimeout(hideHint, 15000);
-}
-function hideHint() {
-  clearTimeout(hintTimer);
-  hintEl.hidden = true;
-}
-
 function blocked() { showAlert("No window could open. Allow pop-ups for this page."); }
 
 const fmt = (sec) => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
@@ -3154,7 +3096,7 @@ function updateClock() {
 function startClock() {
   clockStart = Date.now();
   clockBtn.dataset.running = "true";
-  clockBtn.dataset.tip = "Show clock · click to restart from 00:00";
+  clockBtn.dataset.tip = "Restart show clock";
   $(".clock-label").textContent = "Show clock, click to restart from 00:00: ";
   updateClock();
 }
@@ -3196,10 +3138,10 @@ function setAutoTip() {
   autoBtn.setAttribute("aria-disabled", String(voiceOn && !goOn));
   autoBtn.setAttribute("aria-label", goOn ? "Go on" : "Auto-scroll");
   if (!voiceOn || goOn) { clearTimeout(autoTipTimer); autoBtn.removeAttribute("data-show-tip"); }
-  autoBtn.dataset.tip = goOn ? "Go on · Space"
+  autoBtn.dataset.tip = goOn ? "Go on"
     : voiceOn ? "Auto-scroll is off while Follow my voice is on"
-    : askShowing ? (autoOn ? "Auto-scroll waits for the cue · click to turn it off" : "Auto-scroll is off · click to turn it on after the cue")
-    : autoOn ? "Pause · Space" : "Auto-scroll · Space";
+    : askShowing ? (autoOn ? "Auto-scroll waits for the cue" : "Auto-scroll is off")
+    : autoOn ? "Pause" : "Auto-scroll";
 }
 function toggleAuto() {
   if (ownUp() && !askShowing) { goOnOwn(); return; }
@@ -3903,24 +3845,13 @@ async function copyLink(button) {
 }
 
 // The paste window's "Camera cues" list: the cue lines CamFrame can act on (cueChoices in core.mjs,
-// the layout Scenes first), only while the link answers; otherwise one line says what to do.
+// the layout Scenes first), only while the link answers; otherwise the link shows its state.
 function showCueMenu() {
   const live = camframe.on && (camframe.state === "on" || camframe.state === "reconnecting");
   const pick = pasteDialog.querySelector(".cue-pick");
   const off = pasteDialog.querySelector(".cue-off");
   off.hidden = live;
-  // CamFrame's switch is under Saves to: by the record light with OBS on; with OBS off, under OBS's dot, where on a
-  // computer Saves to shows only once the dot is pointed at or tabbed to, and on a touch screen always. A phone or a
-  // narrow window (640px and less, as the page's style has it) shows only its folder, not the words "Saves to" (TOOLS-541).
-  const dot = noHover.matches
-    ? "tap the folder line under the dot at the top"
-    : `point at the dot at the top (or tab to it) and open ${matchMedia("(max-width: 640px)").matches ? "the folder line" : "Saves to"} under it`;
-  off.textContent = camframe.on
-    ? "Camera cues show here once CamFrame answers: open CamFrame with its Prompter link on." +
-      (obs.on ? "" : ` To turn CamFrame off, ${dot}.`)
-    : obs.on
-      ? "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on."
-      : `Camera cues show here when CamFrame is connected: ${dot}, turn on CamFrame there, and open CamFrame with its Prompter link on.`;
+  off.textContent = CAMFRAME_SAYS[camframe.state];
   // The row may hold the focus when the link drops: the text takes it, so the keyboard is never lost, and the
   // window says why the list went.
   if (!live && !pick.hidden && pasteDialog.open) {
@@ -4357,7 +4288,6 @@ document.addEventListener("click", (e) => {
   else if (action === "connect") connectAndPreopen();
   else if (action === "close-screen") closeScreen();
   else if (action === "retry-pages") retryPages();
-  else if (action === "hint-ok") hideHint();
   else if (action === "ask-use") askUse();
   else if (action === "ask-skip") askSkip();
   else if (action === "redo") showLink(Number(button.dataset.s), Number(button.dataset.l), true);

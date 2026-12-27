@@ -146,7 +146,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.equal(await page.locator("#obs-pop .obs-addr").isVisible(), true, "the address box shows with the link on");
     assert.equal(await page.locator("#obs-address").inputValue(), "", "empty: OBS on this computer, as before");
     assert.equal(await page.locator("#obs-address").getAttribute("placeholder"), "127.0.0.1:4455");
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector(".obs-password"), "::placeholder").color), await page.evaluate(() => { const s = document.createElement("span"); s.style.color = "var(--muted)"; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c; }), "the password hint is the muted text colour (AA on its box)");
+    assert.equal(await page.locator("#obs-password").getAttribute("placeholder"), null);
     await shot(page, "record-obs-pop-desktop", await page.locator("#obs-pop").boundingBox());
     await closePops(page);
     assert.equal(await page.evaluate(() => localStorage.getItem("prompter-obs")), "on", "remembered on this device");
@@ -253,7 +253,7 @@ export async function run({ browser, base, mode, out, part }) {
     await tagIs(page, "OBS not found", 9000);
     l = await light(page);
     assert.deepEqual([l.state, l.star, l.label], ["trouble", null, "OBS not found. Try again"]);
-    assert.match(await page.locator(".rec-light").getAttribute("title"), /Tools, WebSocket Server Settings/, "the hover title says how to turn on OBS's WebSocket server");
+    assert.doesNotMatch(await page.locator(".rec-light").getAttribute("title"), /Tools, WebSocket Server Settings/);
     assert.equal(await scrolls(page), true, "scrolling works with OBS gone");
     await page.keyboard.press(" ");
     const y0 = await page.evaluate(() => window.scrollY);
@@ -278,7 +278,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.deepEqual({ takes: keptTakes, best: keptBest }, { takes: [1, 2], best: 2 }, "the star click is kept with OBS gone");
     await page.mouse.move(683, 450);
     await page.keyboard.press("ArrowLeft");
-    ok("OBS gone: after a short Reconnecting the light says \"OBS not found\" (its title says how to turn on OBS's WebSocket server), and scrolling and auto-scroll go on; the star still shows and a click on it is kept, so the best take can be chosen");
+    ok("OBS gone: after a short Reconnecting the light says \"OBS not found\", and scrolling and auto-scroll go on; the star still shows and a click on it is kept, so the best take can be chosen");
 
     // OBS with a password: the light asks for it, a click opens the OBS popover at the box.
     obs = await startObsStandin({ port: OBS_PORT, password: MADE_UP });
@@ -458,7 +458,7 @@ export async function run({ browser, base, mode, out, part }) {
     assert.equal(await labelOf(), "Stopping scene 3, take 1 once OBS is back. Reconnecting to OBS…");
     await tagIs(page, "Stopping… OBS not found", 9000);
     assert.equal(await labelOf(), "Stopping scene 3, take 1 once OBS is back. OBS not found. Try again");
-    assert.match(await page.locator(".rec-light").getAttribute("title"), /Tools, WebSocket Server Settings/, "the hover title still says how to turn on OBS's WebSocket server");
+    assert.doesNotMatch(await page.locator(".rec-light").getAttribute("title"), /Tools, WebSocket Server Settings/);
     assert.equal((await light(page)).state, "trouble");
     assert.equal(await scrolls(page), true, "scrolling works while the stop waits for OBS");
     await shot(page, "record-light-stopping-not-found-desktop");
@@ -1552,9 +1552,9 @@ export async function run({ browser, base, mode, out, part }) {
     assert.equal(page.label, "Go to scene 2, SECOND PART: 2 takes, the best is take 1");
     assert.equal(page.none, "Go to INTRO: no takes yet");
     assert.equal(page.focus, "2", "the current scene's row has focus");
-    assert.equal(await pp.evaluate(() => document.querySelector(".scenes-foot").innerText.trim()), "Esc also closes. ★ is the favourite take.", "with a mouse the foot says Esc closes");
+    assert.equal(await pp.locator(".scenes-foot").count(), 0);
     // No border, ring or edge band on the page, its rows or its buttons (focus shows as a fill).
-    const lines = await pp.evaluate(() => [".scenes-page", ".scenes-head", ".scenes-foot", ".scene-row", ".scenes-close"].map((sel) => {
+    const lines = await pp.evaluate(() => [".scenes-page", ".scenes-head", ".scene-row", ".scenes-close"].map((sel) => {
       const cs = getComputedStyle(document.querySelector(sel));
       return [sel, cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth, cs.outlineStyle];
     }));
@@ -1734,11 +1734,9 @@ export async function run({ browser, base, mode, out, part }) {
         close: document.querySelector(".scenes-close").getBoundingClientRect().height >= 44,
         allBtn: document.querySelector(".rail-all").getBoundingClientRect().height >= 44,
         whole: [rows[0].querySelector(".scene-tag").textContent, rows[0].querySelector(".scene-tag").scrollWidth <= rows[0].querySelector(".scene-tag").clientWidth],
-        esc: getComputedStyle(d.querySelector(".scenes-esc")).display,
-        foot: d.querySelector(".scenes-foot").innerText.trim(),
       };
     });
-    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true, whole: ["BEHIND THE SCENES", true], esc: "none", foot: "★ is the favourite take." }, "fits a phone with 44px targets; a scene with no number shows its whole name; no Esc hint on a touch screen");
+    assert.deepEqual(fit, { page: true, dialog: true, rows: true, close: true, allBtn: true, whole: ["BEHIND THE SCENES", true] }, "fits a phone with 44px targets; a scene with no number shows its whole name; no Esc hint on a touch screen");
     await shot(ph, "record-scenes-page-mobile");
     await ph.locator('.scene-row[data-i="3"]').tap();
     await until(ph, () => !document.querySelector(".scenes-page").open);
@@ -1762,11 +1760,11 @@ export async function run({ browser, base, mode, out, part }) {
     const page = await ctx.newPage();
     watch(page);
     try {
-      // With OBS on, the paste window's camera cue line leads to CamFrame's switch under Saves to.
+      // With OBS on, the paste window shows CamFrame’s state.
       await page.goto(base);
       await page.locator('.empty [data-action="paste"]').click();
       await page.locator(".paste-dialog[open]").waitFor();
-      assert.equal(await page.locator(".cue-off").textContent(), "Camera cues show here when CamFrame is connected: turn on CamFrame under Saves to, by the record light, and open CamFrame with its Prompter link on.", "OBS on: the way to CamFrame's switch starts at Saves to");
+      assert.equal(await page.locator(".cue-off").textContent(), "CamFrame link: off");
       await page.keyboard.press("Escape");
       await page.locator(".paste-dialog[open]").waitFor({ state: "detached" });
       await open(page);
