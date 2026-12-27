@@ -3,7 +3,7 @@
 // spoken line between them are one stop: they show together and one way on passes them all.
 // scripts/build.mjs inlines this file into the page after src/follow.mjs and drops the import line below,
 // so keep it free of any other import and use only `export function`/`export const` forms.
-import { commonWord, followStart, followWords, sameWord, speechWords, voiceFrom, voiceSettled, voiceStep } from "./follow.mjs";
+import { commonWord, followIndex, followStart, followWords, sameWord, speechWords, voiceFrom, voiceSettled, voiceStep } from "./follow.mjs";
 
 /** How many words of the next line take the reader on. */
 export const GO_ON_WORDS = 3;
@@ -32,7 +32,13 @@ export function stopAhead({ stops, ended }, line, lines, section = 0) {
  */
 export function goOnWords(lines, stops, n) {
   const end = stops[n + 1]?.next ?? lines.length;
-  const words = lines.slice(stops[n].next, end).flatMap((ws, i) => ws.map((w) => ({ w, k: stops[n].next + i }))).slice(0, GO_ON_WORDS);
+  const words = [];
+  for (let k = stops[n].next; k < end && words.length < GO_ON_WORDS; k++) {
+    for (const w of lines[k]) {
+      words.push({ w, k });
+      if (words.length === GO_ON_WORDS) break;
+    }
+  }
   return words.length < 2 || (words.length < GO_ON_WORDS && words.every(({ w }) => commonWord(w))) ? [] : words;
 }
 
@@ -71,7 +77,7 @@ function findWords(words, said) {
 }
 
 /**
- * Follow up to stop `n`: the voice's state once the reader got there, else null. It then listens from the
+ * Follow up to the next stop: the voice's state once the reader got there, else null. It then listens from the
  * words after the last one read. The reader is there when:
  * - the last word before the stop is heard;
  * - its line was begun, and more words came after the last one that matched than it has left (at most two),
@@ -79,18 +85,16 @@ function findWords(words, said) {
  * - the words that take the reader on are heard while in that line, or in the one before it (they said
  *   that line in other words): they read straight on.
  */
-function followToStop(lines, voice, results, stops, n, sectionOf) {
-  const before = lines.slice(0, stops[n].next);
+function followToStop(before, voice, results, goOn, { sectionOf, index }) {
   const last = before.findLastIndex((ws) => ws.length);
   const lineBefore = before.findLastIndex((ws, k) => ws.length && k < last);
-  const goOn = goOnWords(lines, stops, n);
   const readsOn = goOn.some(({ w }) => !commonWord(w));
   const said = countedWords(voice, results);
   const paused = results.every((r) => r.isFinal);
   let { follow } = voice;
   for (const [i, word] of said.entries()) {
     if (word.from < voice.final) continue;
-    follow = followWords(before, follow, [word.w], { sectionOf });
+    follow = followWords(before, follow, [word.w], { sectionOf, index });
     if (follow.line < lineBefore) continue;
     // The words heard since the last one that matched.
     const since = follow.heard.length - 1 - follow.heard.findLastIndex((h) => h.used);
@@ -127,9 +131,10 @@ export function ownWordsStep(lines, voice, results, own, options = {}) {
     }
     up = stopAhead(own, voice.follow.line, lines, options.section);
     const before = up >= 0 ? lines.slice(0, own.stops[up].next) : lines;
-    const there = up >= 0 ? followToStop(lines, voice, results, own.stops, up, options.sectionOf) : null;
+    const match = up >= 0 ? { ...options, index: followIndex(before) } : options;
+    const there = up >= 0 ? followToStop(before, voice, results, goOnWords(lines, own.stops, up), match) : null;
     // A link's label said on the way to the stop still opens it.
-    const step = voiceStep(before, voice, there ? upToPlace(results, there) : results, options);
+    const step = voiceStep(before, voice, there ? upToPlace(results, there) : results, match);
     link = step.link || link;
     if (!there) return { ...step, link, up: -1, heard: 0 };
     voice = { ...there, linkKey: step.voice.linkKey, linkAt: step.voice.linkAt };

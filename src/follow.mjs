@@ -92,6 +92,18 @@ export function followStart(line) {
   return { line: Math.max(0, line), word: 0, heard: [], moved: false };
 }
 
+/** Share the script words across matches in one speech update before a question. */
+export function followIndex(lines) {
+  // All words in one list; starts[k] is where line k begins in it.
+  const flat = [];
+  const starts = lines.map((ws, k) => {
+    const s = flat.length;
+    for (const w of ws || []) flat.push({ w, k });
+    return s;
+  });
+  return { flat, starts };
+}
+
 /**
  * Follow the speaker word by word. `lines` holds each spoken line's
  * speechWords (QL questions and [reminders] left out by the caller); `state`
@@ -116,14 +128,8 @@ export function followStart(line) {
  * so does the first word followed from a place (`moved` still false: at the
  * start, or after the reader scrolled), where the reader may begin anywhere near.
  */
-export function followWords(lines, state, words, { ahead = 6, keep = 8, sectionOf = null } = {}) {
-  // All words in one list; starts[k] is where line k begins in it.
-  const flat = [];
-  const starts = lines.map((ws, k) => {
-    const s = flat.length;
-    for (const w of ws || []) flat.push({ w, k });
-    return s;
-  });
+export function followWords(lines, state, words, { ahead = 6, keep = 8, sectionOf = null, index = followIndex(lines) } = {}) {
+  const { flat, starts } = index;
   if (!flat.length) return state;
   const line = Math.min(Math.max(0, state.line), lines.length - 1);
   let at = Math.min(flat.length, starts[line] + Math.max(0, state.word));
@@ -354,13 +360,13 @@ export function voiceUnheld(results, hold) {
  * Words heard before the reader moved the place (voiceAt: `from`, `waiting`) count for neither lines nor
  * labels.
  */
-export function voiceStep(lines, voice, results, { links = [], shownUrl = "", sectionOf = null } = {}) {
+export function voiceStep(lines, voice, results, { links = [], shownUrl = "", sectionOf = null, index } = {}) {
   let { follow, final, linkKey, linkAt } = voice;
   const { from, skip, waiting } = voiceSettled(voice, results);
   const words = results.map((r, i) => (waiting || i < from ? [] : speechWords(r.transcript).slice(i === from ? skip : 0)));
-  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final], { sectionOf });
+  for (; final < results.length && results[final].isFinal; final++) follow = followWords(lines, follow, words[final], { sectionOf, index });
   let now = follow;
-  for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i], { sectionOf });
+  for (let i = final; i < results.length; i++) now = followWords(lines, now, words[i], { sectionOf, index });
   const line = now.moved ? now.line : -1;
   const word = now.moved ? now.word : 0;
   // The words heard from result `i` to the newest.

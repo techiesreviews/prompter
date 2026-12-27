@@ -31,6 +31,15 @@ function reader(texts, nexts, at = 0, options = {}) {
 
 const SCRIPT = ["Today we test the new camera.", "It records straight to disk.", "Back to the settings page now.", "Every option lives there."];
 
+test("a question ahead needs only one pass over the script for a speech update", () => {
+  const r = reader(SCRIPT, [2]);
+  let reads = 0;
+  const first = r.lines[0];
+  Object.defineProperty(first, 0, { get() { reads++; return "today"; } });
+  assert.equal(r.hear(interim("today we test the new camera")).line, 1);
+  assert.equal(reads, 1);
+});
+
 test("voice stops at the reminder as soon as the line before it is read", () => {
   const r = reader(SCRIPT, [2]);
   assert.equal(r.hear(interim("today we test the new camera")).up, -1);
@@ -105,6 +114,15 @@ test("two stops close together: each shows in turn", () => {
   assert.equal(r.hear(final("one good camera")).up, 0);
   assert.equal(r.hear(final("talk talk now sound")).up, 1, "the short line between them is read in the same breath");
   assert.equal(r.hear(final("more talk microphones matter most")).line, 2);
+});
+
+test("finding the three words after a question leaves the rest of the script unread", () => {
+  const lines = [["one"], [], ["two", "three", "four"], ["five"]];
+  Object.defineProperty(lines, 3, { get() { assert.fail("read a later line"); } });
+  Object.defineProperty(lines[2], 2, { get() { assert.fail("read a fourth word"); } });
+  assert.deepEqual(goOnWords(lines, [{ next: 0 }], 0), [
+    { w: "one", k: 0 }, { w: "two", k: 2 }, { w: "three", k: 2 },
+  ]);
 });
 
 test("a short next line reads on into the one after it; a few common words never go on by voice", () => {
