@@ -8,7 +8,7 @@ export const AWAKE_RETRY_MS = 60 * 1000;
 
 /**
  * `ask()` gives the browser's wake lock. `reading()` is true while a script shows in a visible page, and
- * `busy()` while Follow my voice or a recording runs. Auto-scroll calls `used()` as the text moves.
+ * `busy()` while Follow my voice or a recording runs. The page's scroll listener calls `used()` as the text moves.
  * Call `used()` when the reader does something, and `check()` when `reading` or `busy` may have changed.
  */
 export function keepAwake({ ask, reading, busy, now = Date.now }) {

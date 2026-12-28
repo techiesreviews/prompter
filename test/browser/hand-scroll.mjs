@@ -1040,6 +1040,26 @@ export async function run({ browser, base, out, part }) {
       ok("the screen may switch off after 20 minutes, and stays on again when the reader comes back to the tab");
     } finally { await timed.context.close(); }
 
+    const rolling = await awakeTab(false);
+    try {
+      const { page } = rolling;
+      await page.clock.install();
+      await openPasted(page, base, SCRIPT);
+      await page.evaluate(() => document.fonts.ready);
+      await page.locator(".dock-btn.auto").click();
+      await page.waitForFunction(() => scrollY > 0);
+      await page.clock.fastForward(19 * 60_000);
+      await page.waitForFunction(() => scrollY + innerHeight >= document.documentElement.scrollHeight - 1);
+      await page.clock.runFor(1000); // let the last scroll event reach the listener
+      await page.clock.fastForward(19 * 60_000);
+      assert.deepEqual(await locks(page), ["screen on"], "the last movement restarted the idle timer");
+      await page.clock.fastForward(2 * 60_000);
+      await page.clock.runFor(1000);
+      assert.equal(await page.locator(".dock-btn.auto").getAttribute("aria-pressed"), "true");
+      assert.deepEqual(await locks(page), ["screen off"]);
+      ok("with Play still on at the bottom, the screen may switch off after 20 idle minutes");
+    } finally { await rolling.context.close(); }
+
     const refused = await awakeTab(true);
     try {
       const { page } = refused;

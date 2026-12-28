@@ -64,7 +64,8 @@ test("voice or recording keeps the screen on without a touch", async () => {
 });
 
 // Run the page's actual auto-scroll and wake-lock wiring with a small scroll area.
-// As in the browser, scrollBy at the bottom sends no scroll event.
+// The page object supplies the globals for tick, runAuto and the wake-lock listener.
+// The hand-scroll browser suite checks that scrollBy at the bottom sends no scroll event.
 function scrollingPage(stop) {
   const s = setup();
   const window = new EventTarget();
@@ -89,8 +90,9 @@ function scrollingPage(stop) {
     showOwn(n) { ownWords.up = n; page.runAuto(); },
   };
   const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
-  const auto = app.match(/^function tick\(ts\) \{[\s\S]*?^function runAuto\(\) \{[\s\S]*?^\}/m)[0];
-  const awake = app.match(/^if \(navigator\.wakeLock\) \{[\s\S]*?^\}/m)[0];
+  const auto = app.match(/^function tick\(ts\) \{[\s\S]*?^function runAuto\(\) \{[\s\S]*?^\}/m)?.[0];
+  const awake = app.match(/^if \(navigator\.wakeLock\) \{[\s\S]*?^\}/m)?.[0];
+  assert.ok(auto && awake, "check where src/app.js defines tick, runAuto and the wake-lock listener");
   runInNewContext(`${auto}\n${awake}`, page);
   page.runAuto();
   s.frame(1000);
@@ -115,6 +117,7 @@ for (const stop of ["bottom", "question", "cue"]) {
     s.frame?.(4000);
     await s.check();
     assert.equal(s.on(), 1, "still on 19 minutes after movement");
+    // Reproduce the 21-minute end-of-script case and check the exact boundary at both pauses.
     s.now += stop === "bottom" ? 2 * 60_000 : 60_000;
     s.frame?.(5000);
     await s.check();
@@ -170,6 +173,25 @@ test("the script closes while the browser is still answering: the lock goes back
   answer();
   await asking;
   assert.equal(s.on(), 0);
+});
+
+test("a lock granted while hidden goes back and the reader gets a fresh one on return", async () => {
+  const s = setup();
+  const pending = Promise.withResolvers();
+  const ask = s.ask;
+  s.ask = async () => {
+    await pending.promise;
+    return ask();
+  };
+  const asking = s.awake.used();
+  s.reading = false;
+  await s.awake.used();
+  pending.resolve();
+  await asking;
+  assert.deepEqual([s.asked, s.on()], [1, 0]);
+  s.reading = true;
+  await s.awake.used();
+  assert.deepEqual([s.asked, s.on()], [2, 1]);
 });
 
 for (const quickReturn of [false, true]) {
