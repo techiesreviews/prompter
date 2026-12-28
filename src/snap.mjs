@@ -62,9 +62,10 @@ export function snapStops(tops, max) {
 }
 
 /**
- * Spoken lines run from top to bottom. Find the first starting below the glide's destination,
- * then measure enough neighbours for the move. Keep measurements for this call only, since
- * resizing or switching layouts can change every wrap before the next nudge.
+ * Return the sorted stops in 0..max needed to settle at `at` or move up to `n` steps from it.
+ * The `count` spoken lines run from top to bottom. rowsOf(i) gives line i's scroll positions
+ * in pixels, in reading order, or [] if hidden. Measure again on each call because the layout
+ * can change between nudges.
  */
 export function snapStopsNear(count, rowsOf, at, n, max) {
   const measured = new Map();
@@ -81,8 +82,9 @@ export function snapStopsNear(count, rowsOf, at, n, max) {
     else hi = mid;
   }
 
-  // Leave one spare stop at each edge. A line outside the window can share that row
-  // and round a pixel higher. The page top also counts as a stop on the left.
+  // Keep n stops plus one spare on either side. An unseen line can share the outer
+  // row and round a pixel higher. On the left, also discount the page top that
+  // snapStops always adds, even if we started measuring halfway down the page.
   for (let radius = n + 3; ; radius *= 2) {
     const start = Math.max(0, lo - radius);
     const end = Math.min(count, lo + radius);

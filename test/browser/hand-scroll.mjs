@@ -771,6 +771,27 @@ export async function run({ browser, base, out, part }) {
     } finally { await context.close(); }
   }
 
+  {
+    const { context, page } = await start({ script: LONG_SCRIPT, sections: 1 });
+    try {
+      await say(page, "alpha rivers cross the valley");
+      await marked(page, LONG, "start on the first row of the wrapped line");
+      await waitForScrollStop(page);
+      const tops = await page.evaluate(() => [...document.querySelector(".cur").getClientRects()].map(r => r.top + scrollY));
+      assert.ok(tops.length >= 4, "the line wraps over at least four rows");
+      const startY = await page.evaluate(() => scrollY);
+      let row = 0;
+      for (const direction of [1, 1, 1, -1, -1, -1]) {
+        await page.mouse.wheel(0, 100 * direction);
+        await waitForScrollStop(page);
+        row += direction;
+        const moved = await page.evaluate(() => scrollY) - startY;
+        assert.ok(Math.abs(moved - (tops[row] - tops[0])) <= 2, `one wheel click lands on row ${row + 1} (moved ${moved} px)`);
+      }
+      ok("wheel clicks follow each wrapped row down and back up");
+    } finally { await context.close(); }
+  }
+
   // TOOLS-491 step 5 (Lex, 2026-12-03: "make that the default"): snap to the line. A wheel click or an arrow
   // press glides one line onto the reading line, a flick several, and each line lands in the same place.
   // Sideways (Shift) wheel turns and a wheel over Reading look keep the browser's own scroll.

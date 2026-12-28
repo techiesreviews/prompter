@@ -214,6 +214,24 @@ test("nearby stops match the whole page through wraps, reversals and layout chan
   }
 });
 
+test("settling and stepping skip long runs of hidden lines in the middle and at both edges", () => {
+  const rows = Array.from({ length: 180 }, (_, i) =>
+    i < 20 || (i >= 60 && i <= 95) || i >= 160 ? [] : [10 * i]);
+  const full = () => snapStops(rows.flat(), 2000);
+  const near = (at, n) => snapStopsNear(rows.length, i => rows[i], at, n, 2000);
+  for (const y of [0, 199, 590, 774, 775, 776, 960, 1590, 2000]) {
+    for (const dir of [-1, 0, 1]) {
+      const land = (stops) => {
+        const page = fakePage({ stops, y, reduced: true });
+        if (dir) page.snap.step(dir);
+        else page.snap.settle();
+        return page.view.scrollY;
+      };
+      assert.equal(land(near), land(full), `from ${y}, direction ${dir}`);
+    }
+  }
+});
+
 test("a shared row continues past the last measured line and rounds a pixel higher", () => {
   const tops = [280, 321, 321, 321, 321, 320, 360];
   const stops = (at, n) => snapStopsNear(tops.length, i => [tops[i]], at, n, 2000);
@@ -244,5 +262,5 @@ test("one step in a long script measures only a few lines", () => {
     return [40 * i];
   }, 200000, 1, 400000);
   assert.ok(stops.includes(199960) && stops.includes(200040));
-  assert.ok(reads < 30, reads);
+  assert.ok(reads <= 24, reads);
 });
