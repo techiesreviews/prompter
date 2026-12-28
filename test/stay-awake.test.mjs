@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import { AWAKE_IDLE_MS, AWAKE_RETRY_MS, keepAwake } from "../src/stay-awake.mjs";
 import { INLINED } from "../scripts/build.mjs";
 
@@ -52,7 +54,7 @@ test("a script left open lets the screen switch off after a while, and reading o
   assert.equal(s.on(), 1);
 });
 
-test("a voice, auto-scroll or recording that runs keeps it on without a touch", async () => {
+test("voice or recording keeps the screen on without a touch", async () => {
   const s = setup();
   await s.awake.used();
   s.busy = true;
@@ -60,6 +62,65 @@ test("a voice, auto-scroll or recording that runs keeps it on without a touch", 
   await s.awake.check();
   assert.equal(s.on(), 1);
 });
+
+// Run the page's actual auto-scroll and wake-lock wiring with a small scroll area.
+// As in the browser, scrollBy at the bottom sends no scroll event.
+function scrollingPage(stop) {
+  const s = setup();
+  const window = new EventTarget();
+  window.scrollY = 0;
+  window.scrollBy = (_, dy) => {
+    const next = Math.min(100, window.scrollY + dy);
+    if (next === window.scrollY) return;
+    window.scrollY = next;
+    window.dispatchEvent(new Event("scroll"));
+  };
+  const ownWords = { up: -1 };
+  const page = {
+    window, document: Object.assign(new EventTarget(), { visibilityState: "visible" }),
+    root: {}, MutationObserver: class { observe() {} }, isEmpty: () => false,
+    navigator: { wakeLock: { request: s.ask } }, keepAwake: options => keepAwake({ ...options, now: () => s.now }),
+    setInterval(check) { s.check = check; },
+    autoOn: true, voiceOn: false, obs: { recording: false }, askShowing: false,
+    speed: 50, lastFrame: 0, autoFrame: 0, setAutoTip() {}, snap: { gliding: false },
+    requestAnimationFrame(fn) { s.frame = fn; return 1; }, cancelAnimationFrame() { s.frame = null; },
+    scripts: { now: { ownWords } }, reading: { look: () => ({}), topFor: () => 50 },
+    stopAhead: () => stop === "question" ? 0 : -1, ownStopEl() {},
+    showOwn(n) { ownWords.up = n; page.runAuto(); },
+  };
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  const auto = app.match(/^function tick\(ts\) \{[\s\S]*?^function runAuto\(\) \{[\s\S]*?^\}/m)[0];
+  const awake = app.match(/^if \(navigator\.wakeLock\) \{[\s\S]*?^\}/m)[0];
+  runInNewContext(`${auto}\n${awake}`, page);
+  page.runAuto();
+  s.frame(1000);
+  s.now += 10 * 60_000;
+  s.frame(2000);
+  if (stop === "cue") {
+    page.askShowing = true;
+    page.runAuto();
+  }
+  if (stop === "bottom") s.frame(3000);
+  assert.equal(window.scrollY, stop === "bottom" ? 100 : 50);
+  assert.equal(Boolean(s.frame), stop === "bottom");
+  assert.equal(page.autoOn, true);
+  return s;
+}
+
+for (const stop of ["bottom", "question", "cue"]) {
+  test(`auto-scroll at the ${stop}: count idle time from the last real movement`, async () => {
+    const s = scrollingPage(stop);
+    await s.check();
+    s.now += 19 * 60_000;
+    s.frame?.(4000);
+    await s.check();
+    assert.equal(s.on(), 1, "still on 19 minutes after movement");
+    s.now += stop === "bottom" ? 2 * 60_000 : 60_000;
+    s.frame?.(5000);
+    await s.check();
+    assert.equal(s.on(), 0, "released once idle for 20 minutes");
+  });
+}
 
 test("after a long recording the reader gets the full time again before the screen may switch off", async () => {
   const s = setup();
@@ -111,14 +172,44 @@ test("the script closes while the browser is still answering: the lock goes back
   assert.equal(s.on(), 0);
 });
 
+for (const quickReturn of [false, true]) {
+  test(`a request interrupted by hiding is refused ${quickReturn ? "after" : "before"} the reader returns`, async () => {
+    const s = setup();
+    const next = s.ask;
+    const pending = Promise.withResolvers();
+    s.ask = () => pending.promise;
+    const asking = s.awake.used();
+    s.reading = false;
+    await s.awake.used();
+    s.ask = next;
+    if (quickReturn) {
+      s.reading = true;
+      await s.awake.used();
+    }
+    pending.reject(new DOMException("hidden", "NotAllowedError"));
+    await asking;
+    if (!quickReturn) {
+      assert.equal(s.on(), 0);
+      s.reading = true;
+      await s.awake.used();
+    }
+    assert.equal(s.on(), 1, "no minute-long wait for a visible script");
+  });
+}
+
 test("a refusal is no error, and is not asked again with every scroll", async () => {
   const s = setup();
   s.refuse = true;
   await s.awake.used();
   await s.awake.used();
+  s.reading = false;
+  await s.awake.used();
+  s.reading = true;
+  s.now += AWAKE_RETRY_MS - 1;
+  await s.awake.used();
   assert.equal(s.asked, 1);
   s.refuse = false;
-  s.now += AWAKE_RETRY_MS;
+  s.now += 1;
   await s.awake.used();
   assert.equal(s.on(), 1);
 });
