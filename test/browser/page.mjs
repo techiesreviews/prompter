@@ -360,9 +360,15 @@ const passMark = (page, sel, dy = 0, n = 0) => page.evaluate(([q, d, i]) => {
 }, [sel, dy, n]);
 const passCueOn = (page, n, dy = 0) => passMark(page, `[data-cue="${n}"]`, dy);
 const NO_SPEECH = () => { delete window.SpeechRecognition; delete window.webkitSpeechRecognition; };
+// Hidden tips can still have full opacity when display is none.
+const barTipVisible = (selector) => {
+  const tip = getComputedStyle(document.querySelector(selector), "::after");
+  return tip.display === "block" && tip.visibility === "visible" && tip.opacity === "1";
+};
 // The box of the bar button's tooltip (`selector`'s ::after) in the window. An anchored tip's computed
 // left and top are measured from its position area, not the window, so this asks the browser's layout.
 const tipBoxOf = async (page, selector) => {
+  await page.waitForFunction(barTipVisible, selector);
   const cdp = await page.context().newCDPSession(page);
   try {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
@@ -1363,8 +1369,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "true", null, { timeout: 3000 });
   await scrollToSection(page, 2);
   await (await dock(page, ".next")).hover();
-  await page.waitForTimeout(600);
-  assert.equal(await page.locator(".dock .next").evaluate((el) => { const tip = getComputedStyle(el, "::after"); return tip.display === "block" && tip.visibility === "visible" && tip.opacity === "1"; }), true, "tooltip on hover");
+  await page.waitForFunction(barTipVisible, ".dock .next");
   const dockClip = await page.locator(".dock").boundingBox();
   await page.screenshot({ path: join(out, "dock-desktop.png"), clip: { x: dockClip.x - 40, y: dockClip.y - 60, width: dockClip.width + 80, height: dockClip.height + 70 } });
   screenshots.push(join(out, "dock-desktop.png"));
@@ -1392,7 +1397,11 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await lookBtn.evaluate((el) => {
     el.addEventListener("pointerenter", () => {
       const from = performance.now();
-      const look = () => { if (getComputedStyle(el, "::after").opacity === "1") el.tipAfter = performance.now() - from; else requestAnimationFrame(look); };
+      const look = () => {
+        const tip = getComputedStyle(el, "::after");
+        if (tip.display === "block" && tip.visibility === "visible" && tip.opacity === "1") el.tipAfter = performance.now() - from;
+        else requestAnimationFrame(look);
+      };
       look();
     }, { once: true });
   });
@@ -1414,10 +1423,8 @@ export async function run({ browser, base, mode, dist, out, part }) {
   // The tooltip shows above its button and inside the window, also for the last button on the right.
   for (const sel of [".open-btn", "#camframe-btn"]) {
     await (await dock(page, sel)).hover();
-    await page.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
-    const [opacity, btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [getComputedStyle(el, "::after").opacity, el.getBoundingClientRect().toJSON(), innerWidth]);
-    const tip = { ...(await tipBoxOf(page, `.dock ${sel}`)), opacity };
-    assert.equal(tip.opacity, "1", `${sel}: tooltip on hover`);
+    const tip = await tipBoxOf(page, `.dock ${sel}`);
+    const [btn, vw] = await page.locator(`.dock ${sel}`).evaluate((el) => [el.getBoundingClientRect().toJSON(), innerWidth]);
     assert.ok(tip.top + tip.height <= btn.top - 4, `${sel}: tooltip bottom ${Math.round(tip.top + tip.height)} is above the button top ${Math.round(btn.top)}`);
     assert.ok(tip.left >= 4 && tip.left + tip.width <= vw - 4, `${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.left + tip.width)} inside ${vw}px`);
     assert.ok(tip.left <= btn.right && tip.left + tip.width >= btn.left, `${sel}: tooltip overlaps its button's column`);
@@ -2189,7 +2196,6 @@ export async function run({ browser, base, mode, dist, out, part }) {
   });
   for (const sel of ends) {
     await (await dock(sl, sel)).hover();
-    await sl.waitForFunction((s) => getComputedStyle(document.querySelector(`.dock ${s}`), "::after").opacity === "1", sel);
     const tip = await tipBoxOf(sl, `.dock ${sel}`);
     assert.ok(tip.left >= 4 && tip.right <= 390 - 4, `phone-wide window ${sel}: tooltip ${Math.round(tip.left)}–${Math.round(tip.right)} inside 390px`);
   }
