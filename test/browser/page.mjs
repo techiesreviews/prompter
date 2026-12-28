@@ -365,10 +365,13 @@ const barTipVisible = (selector) => {
   const tip = getComputedStyle(document.querySelector(selector), "::after");
   return tip.display === "block" && tip.visibility === "visible" && tip.opacity === "1";
 };
-// The box of the bar button's tooltip (`selector`'s ::after) in the window. An anchored tip's computed
+const waitForBarTip = (page, selector) => until(page, barTipVisible, selector).catch((cause) => {
+  throw new Error(`The tooltip for ${selector} did not appear`, { cause });
+});
+// Wait for the bar button's tooltip, then measure its box in the window. An anchored tip's computed
 // left and top are measured from its position area, not the window, so this asks the browser's layout.
 const tipBoxOf = async (page, selector) => {
-  await page.waitForFunction(barTipVisible, selector);
+  await waitForBarTip(page, selector);
   const cdp = await page.context().newCDPSession(page);
   try {
     const { root } = await cdp.send("DOM.getDocument", { depth: -1 });
@@ -1369,7 +1372,7 @@ export async function run({ browser, base, mode, dist, out, part }) {
   await page.waitForFunction(() => document.querySelector(".clock").dataset.late === "true", null, { timeout: 3000 });
   await scrollToSection(page, 2);
   await (await dock(page, ".next")).hover();
-  await page.waitForFunction(barTipVisible, ".dock .next");
+  await waitForBarTip(page, ".dock .next");
   const dockClip = await page.locator(".dock").boundingBox();
   await page.screenshot({ path: join(out, "dock-desktop.png"), clip: { x: dockClip.x - 40, y: dockClip.y - 60, width: dockClip.width + 80, height: dockClip.height + 70 } });
   screenshots.push(join(out, "dock-desktop.png"));
@@ -1414,6 +1417,16 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual(await page.locator(".dock").evaluate(barTips), [], "it goes at once when the mouse leaves");
   await page.keyboard.press("Shift"); // the keyboard is in use, so focus shows as focus-visible
   assert.deepEqual(await lookBtn.evaluate((el) => { el.focus({ focusVisible: true }); const s = getComputedStyle(el, "::after"); const seen = [s.display, s.opacity, s.visibility]; el.blur(); return seen; }), ["block", "1", "visible"], "keyboard focus shows it at once");
+  await lookBtn.hover();
+  assert.deepEqual(await lookBtn.evaluate((el) => {
+    const before = getComputedStyle(el, "::after").opacity;
+    el.focus({ focusVisible: true });
+    const tip = getComputedStyle(el, "::after");
+    const seen = [before, tip.display, tip.visibility, tip.opacity];
+    el.blur();
+    return seen;
+  }), ["0", "block", "visible", "1"], "keyboard focus ends a hover wait immediately");
+  await page.mouse.move(700, 300);
   const POP_BUTTON = { "#open-menu": ".open-btn", "#look-pop": "#look-btn", "#screen-pop": "#screen-btn", "#voice-pop": "#voice-btn", "#obs-pop": ".rec-row .obs-dot", "#files-pop": "#saves-btn" };
   for (const [pop, button] of Object.entries(POP_BUTTON)) {
     const [popAnchor, buttonAnchor] = await page.evaluate(([p, b]) => [getComputedStyle(document.querySelector(p)).positionAnchor, getComputedStyle(document.querySelector(b)).anchorName], [pop, button]);
@@ -2551,11 +2564,12 @@ export async function run({ browser, base, mode, dist, out, part }) {
   const play = v.locator(".auto");
   await play.hover({ force: true });
   const reason = await play.evaluate((el) => {
+    const before = getComputedStyle(el, "::after").opacity;
     el.click(); // Playwright would wait for this disabled button to become enabled.
     const tip = getComputedStyle(el, "::after");
-    return [el.matches(":hover"), el.getAttribute("aria-pressed"), tip.display, tip.visibility, tip.opacity, getComputedStyle(el).opacity];
+    return [before, el.matches(":hover"), el.getAttribute("aria-pressed"), tip.display, tip.visibility, tip.opacity, getComputedStyle(el).opacity];
   });
-  assert.deepEqual(reason, [true, "false", "block", "visible", "1", "1"], "a press during the hover wait shows the reason immediately");
+  assert.deepEqual(reason, ["0", true, "false", "block", "visible", "1", "1"], "a press during the hover wait shows the reason immediately");
   assert.equal(await v.locator(".status").textContent(), "Auto-scroll is off while Follow my voice is on.");
   await v.mouse.move(700, 300);
   assert.notEqual(await v.locator(".auto").evaluate((el) => getComputedStyle(el).backgroundColor), "oklch(0.65 0.227 32.3)", "greyed out: not the orange play colour");
