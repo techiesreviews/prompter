@@ -421,9 +421,10 @@ export function cueInsertion(md, from, cue) {
 
 // ---------- Parsing ----------
 
-// parse trims the title. Let the title alone consume spaces before the final dot.
+// parse trims the title. Let the title alone consume spaces before the last ·.
 const timeRe = /^(.*)·\s*(\d{1,3}:\d{2})\s*$/;
-const linkRe = /^-\s*(?:(.+?):\s+)?(https?:\/\/\S+)\s*$/;
+// Skip spaces after the dash once. A blank label before a colon keeps its last space.
+const linkRe = /^-\s*(?:(\S.*?|\s):\s+)?(https?:\/\/\S+)\s*$/;
 const headingRe = /^#{2,3}\s+(.*)$/;
 // "[words](https://full-url)" inside a line. The address may hold one level of
 // brackets, as Wikipedia addresses do. Here and in splitOwnWords, require the

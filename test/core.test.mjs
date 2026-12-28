@@ -580,6 +580,7 @@ test("TOOLS-499: a file name that names no video is no video's name", () => {
 });
 
 test("[Your words: …] is a reminder with its own words; other brackets stay as they were", () => {
+  assert.deepEqual(splitOwnWords("[Your words:   ] Go on."), ["[Your words:   ] Go on."]);
   assert.deepEqual(classify("[Your words: why I switched]"), { type: "note", text: "Your words: why I switched", own: "why I switched" });
   assert.equal(classify("[your WORDS:why I switched]").own, "why I switched", "any case, with or without a space");
   for (const line of ["[Your words:]", "[Your words]", "[In your words: x]", "[Smile]"]) {
@@ -624,6 +625,7 @@ test("long unfinished links, questions and timestamps leave the next captures in
     "## " + title,
     "Read [" + words,
     "[Your words: " + words,
+    "-" + " ".repeat(30000) + "x",
     "## A · B \u00a0  · 123:45",
     "[Your words:  Why now?  ] Carry on.",
     "See [  two words  ](https://example.org/a(b)).",
@@ -633,7 +635,11 @@ test("long unfinished links, questions and timestamps leave the next captures in
   const used = process.cpuUsage(start);
   assert.equal(first.title, title);
   assert.equal(first.time, "");
-  assert.deepEqual(first.items.map(it => it.text), ["Read [" + words, "[Your words: " + words]);
+  assert.deepEqual(first.items.map(it => it.text), ["Read [" + words, "[Your words: " + words, "x"]);
+  assert.equal(first.items[2].type, "bullet");
+  assert.equal(classify("-   : https://example.org").label, " ");
+  assert.equal(classify("-   Chapter: intro: https://example.org").label, "Chapter: intro");
+  assert.equal(classify("-   https://example.org").label, "example.org");
   assert.equal(next.title, "A · B");
   assert.equal(next.time, "123:45");
   assert.equal(next.items[0].own, "Why now?");
