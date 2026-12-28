@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { sliderHit } from "../suite-kit.mjs";
 
 export const needsServer = false;
 
@@ -50,12 +51,7 @@ export async function run({ browser, out }) {
     }), ["none", 44, true, true, true], `${label}: the slider spans the whole box, the name on the left, the value on the right`);
 
     // A press on the name lands on the slider; the value takes presses to the box's edge.
-    const hitAt = (sel) => page.locator(`.size-field ${sel}`).evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      const edge = document.elementFromPoint(r.right - 2, r.top + r.height / 2);
-      return [hit.closest(".range-value") ? "value" : hit.id, edge.closest(".range-value") !== null];
-    });
+    const hitAt = (sel) => page.locator(`.size-field ${sel}`).evaluate(sliderHit);
     assert.deepEqual(await hitAt("label:first-child"), ["size", false], `${label}: a press on the name lands on the slider`);
     assert.deepEqual(await hitAt(".range-value"), ["value", true], `${label}: the value (to the box's edge) takes presses for typing`);
 

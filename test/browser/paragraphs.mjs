@@ -5,7 +5,7 @@
 // no box, the sentence that leads into them is bolder and sits close. Reminders, camera cues and link
 // lines stay, smaller than the words and dimmed.
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { openPasted, recorder } from "../suite-kit.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
 
@@ -39,19 +39,9 @@ const MUTED = "oklch(0.763 0.027 282)";
 const ACCENT = "oklch(0.65 0.227 32.3)";
 
 export async function run({ browser, base, out }) {
-  const checks = [];
-  const screenshots = [];
-  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
-  const shot = async (page, name) => {
-    const file = join(out, `paragraphs-${name}.png`);
-    await page.screenshot({ path: file });
-    screenshots.push(file);
-  };
+  const { checks, screenshots, ok, shot } = recorder(out, "paragraphs");
   const open = async (page) => {
-    await page.goto(base);
-    await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(SCRIPT);
-    await page.locator('[data-action="open-paste"]').click();
+    await openPasted(page, base, SCRIPT);
     await page.locator(".section").nth(1).waitFor();
     await page.evaluate(() => document.fonts.ready);
   };

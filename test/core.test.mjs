@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blocksOf, check, classify, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, splitOwnWords, spokenKind, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
+import { blocksOf, check, classify, cueChoices, cueInsertion, DEMO_SCRIPT, faceCue, firstPart, recordingName, scriptTitle, videoName, countWords, describeProblems, EXAMPLE_SCRIPT, formatGuide, lineJoins, linkAt, parse, PRESETS, splitOwnWords, spokenKind, textLinks, toSeconds, youtubeSeconds } from "../src/core.mjs";
 
 // The parser from the original single-file prompter, kept to prove compatibility.
 function legacyParse(md) {
@@ -400,8 +400,7 @@ test("format guide carries the format, the preset rules and the example", () => 
   assert.match(formatGuide("default"), /Preset: default/);
 });
 
-test("the demo script follows the lex preset and starts with a PREP checklist", async () => {
-  const { DEMO_SCRIPT } = await import("../src/core.mjs");
+test("the demo script follows the lex preset and starts with a PREP checklist", () => {
   const r = check(DEMO_SCRIPT, "lex");
   assert.equal(r.errors, 0, describeProblems(r));
   assert.equal(r.warnings, 0, describeProblems(r));
@@ -437,8 +436,7 @@ test("the demo script follows the lex preset and starts with a PREP checklist", 
   ], "and camera cues for CamFrame");
 });
 
-test("the demo gives the speaker a reminder and a quoted spotlight to practise fixing", async () => {
-  const { DEMO_SCRIPT } = await import("../src/core.mjs");
+test("the demo gives the speaker a reminder and a quoted spotlight to practise fixing", () => {
   const entries = parse(DEMO_SCRIPT).flatMap((s) => s.entries);
   const reminder = entries.findIndex((e) => e.own);
   assert.ok(reminder > 0, "the demo includes a Your words reminder");
@@ -453,8 +451,7 @@ test("the demo gives the speaker a reminder and a quoted spotlight to practise f
   assert.match(problems[0].message, /missing closing quote/);
 });
 
-test("cueChoices: the cue lines the list offers read back as the same cues, the layout Scenes first", async () => {
-  const { cueChoices, faceCue } = await import("../src/core.mjs");
+test("cueChoices: the cue lines the list offers read back as the same cues, the layout Scenes first", () => {
   const all = cueChoices(["Interview", "live small corner", "Odd. name", "Ready?", "A;B", "Go!", "Has [bracket]", "x".repeat(41), " padded", "Demo"], ["Live right large", "Live small corner"]);
   const texts = all.map((c) => c.text);
   assert.deepEqual(texts.slice(0, 2), ["[Face full]", "[Face small]"]);
@@ -465,8 +462,7 @@ test("cueChoices: the cue lines the list offers read back as the same cues, the 
   assert.equal(all.find((c) => c.text === "[Face: Live right large]").label, "Scene: Live right large (layout)");
 });
 
-test("cueInsertion: a cue goes on its own line, never splits a line, never ahead of a section's links or question line, and never where it would be skipped", async () => {
-  const { cueInsertion } = await import("../src/core.mjs");
+test("cueInsertion: a cue goes on its own line, never splits a line, never ahead of a section's links or question line, and never where it would be skipped", () => {
   const put = (md, from) => { const r = cueInsertion(md, from, "[Face full]"); return r && md.slice(0, r.at) + r.insert + md.slice(r.at); };
   const text = "### **A**\n\n- Site: https://x.test/a\nQL: Why?\nHello\nWorld";
   // from inside the title, on the blank line, at the start of the link line and of the question line: after the question line
@@ -478,7 +474,7 @@ test("cueInsertion: a cue goes on its own line, never splits a line, never ahead
   assert.equal(put("### **A**\nHello\n", 17), "### **A**\nHello\n[Face full]\n", "on the empty last line");
   assert.equal(put("- Docs: https://x.test/y/z\n### **A**\nHello", 20), null, "above the first title: skipped when read, so refused");
   assert.equal(put("", 0), null);
-  assert.equal(put("### **A**\nHello", 12) && cueInsertion("### **A**\nHello", 12, "[Face: Interview with a guest on the left]").insert, "\n[Face: Interview with a guest on the left]\n", "a long Scene name (over the preset's five words) is still inserted");
+  assert.equal(cueInsertion("### **A**\nHello", 12, "[Face: Interview with a guest on the left]").insert, "\n[Face: Interview with a guest on the left]\n", "a long Scene name (over the preset's five words) is still inserted");
   assert.equal(put("### **A**\nNext: x\nNow: y\nBye", 12), "### **A**\nNext: x\nNow: y\n[Face full]\nBye", "never between a Next: line and its Now: line");
   assert.equal(put("### **A**\n- Site: https://x.test/a", 3), "### **A**\n- Site: https://x.test/a\n[Face full]\n", "links as the last line: after them");
   assert.equal(put("### **A**\n- Site: https://x.test/a\nQL: Why?", 3), "### **A**\n- Site: https://x.test/a\nQL: Why?\n[Face full]\n", "a question line as the last line");
@@ -584,6 +580,7 @@ test("TOOLS-499: a file name that names no video is no video's name", () => {
 });
 
 test("[Your words: …] is a reminder with its own words; other brackets stay as they were", () => {
+  assert.deepEqual(splitOwnWords("[Your words:   ] Go on."), ["[Your words:   ] Go on."]);
   assert.deepEqual(classify("[Your words: why I switched]"), { type: "note", text: "Your words: why I switched", own: "why I switched" });
   assert.equal(classify("[your WORDS:why I switched]").own, "why I switched", "any case, with or without a space");
   for (const line of ["[Your words:]", "[Your words]", "[In your words: x]", "[Smile]"]) {
@@ -619,4 +616,37 @@ test("Text only carries hidden cues past an old silent question to the next spok
   const items = ["[Face small]", "QL: Why?", "Here is the answer."].map(classify);
   const blocks = blocksOf(items, true);
   assert.deepEqual(blocks.map((b) => [b.items[0].type, b.hidden.length]), [["ql", 0], ["say", 1]]);
+});
+
+test("long unfinished links, questions and timestamps leave the next captures intact", () => {
+  const words = "x".repeat(30000);
+  const title = "Start" + " ".repeat(30000) + "· 9:0";
+  const script = [
+    "## " + title,
+    "Read [" + words,
+    "[Your words: " + words,
+    "-" + " ".repeat(30000) + "x",
+    "## A · B \u00a0  · 123:45",
+    "[Your words:  Why now?  ] Carry on.",
+    "See [  two words  ](https://example.org/a(b)).",
+  ].join("\n");
+  const start = process.cpuUsage();
+  const [first, next] = parse(script);
+  const used = process.cpuUsage(start);
+  assert.equal(first.title, title);
+  assert.equal(first.time, "");
+  assert.deepEqual(first.items.map(it => it.text), ["Read [" + words, "[Your words: " + words, "x"]);
+  assert.equal(first.items[2].type, "bullet");
+  assert.equal(classify("-   : https://example.org").label, " ");
+  assert.equal(classify("-   Chapter: intro: https://example.org").label, "Chapter: intro");
+  assert.equal(classify("-   https://example.org").label, "example.org");
+  assert.equal(next.title, "A · B");
+  assert.equal(next.time, "123:45");
+  assert.equal(next.items[0].own, "Why now?");
+  assert.equal(next.items[1].text, "Carry on.");
+  assert.deepEqual(next.items[2].spans, [
+    { from: 4, to: 13, label: "two words", url: "https://example.org/a(b)", l: 0 },
+  ]);
+  // Each repeated search used to cost hundreds of milliseconds on its own.
+  assert.ok(used.user < 200000, `Parsing took ${used.user} µs of CPU time`);
 });

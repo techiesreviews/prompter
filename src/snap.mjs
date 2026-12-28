@@ -61,6 +61,41 @@ export function snapStops(tops, max) {
   return held.filter((t, i) => i === 0 || t - held[i - 1] >= 2);
 }
 
+/**
+ * Return the sorted stops in 0..max needed to settle at `at` or move up to `n` steps from it.
+ * The `count` spoken lines run from top to bottom. rowsOf(i) gives line i's scroll positions
+ * in pixels, in reading order, or [] if hidden. Measure again on each call because the layout
+ * can change between nudges.
+ */
+export function snapStopsNear(count, rowsOf, at, n, max) {
+  const measured = new Map();
+  function rows(i) {
+    if (!measured.has(i)) measured.set(i, rowsOf(i));
+    return measured.get(i);
+  }
+  let lo = 0, hi = count;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    let i = mid;
+    while (i < hi && !rows(i).length) i++;
+    if (i < hi && Math.round(rows(i)[0]) <= at) lo = i + 1;
+    else hi = mid;
+  }
+
+  // Keep n stops plus one spare on either side. An unseen line can share the outer
+  // row and round a pixel higher. On the left, also discount the page top that
+  // snapStops always adds, even if we started measuring halfway down the page.
+  for (let radius = n + 3; ; radius *= 2) {
+    const start = Math.max(0, lo - radius);
+    const end = Math.min(count, lo + radius);
+    const tops = [];
+    for (let i = start; i < end; i++) tops.push(...rows(i));
+    const list = snapStops(tops, max);
+    const nearest = snapNearest(list, at);
+    if ((start === 0 || nearest >= n + 2) && (end === count || list.length - nearest > n + 1)) return list;
+  }
+}
+
 /** The index of the stop in `stops` nearest to `y` (the first of two as near). */
 export function snapNearest(stops, y) {
   let best = 0;
@@ -70,8 +105,8 @@ export function snapNearest(stops, y) {
 
 /**
  * The glide itself. `view` is the window (scrollY, scrollTo(x, y)), `frame`/`cancel` queue and drop an
- * animation frame, `now()` is ms, `reduced()` says whether motion is reduced, `stops()` gives the
- * scroll tops of the lines now (snapStops) and `max()` how far the page scrolls. `onEnd()` runs when a
+ * animation frame, `now()` is ms, `reduced()` says whether motion is reduced, `stops(at, n)` gives the
+ * scroll tops within n steps of at and `max()` how far the page scrolls. `onEnd()` runs when a
  * glide lands or is dropped. Anything else that moves the page during a glide (a section jump, the
  * voice, the scrollbar) wins: the glide sees the page is not where it left it and stops.
  */
@@ -127,22 +162,23 @@ export function snapScroller({ view, frame, cancel, now, reduced, stops, max, on
      * reading line. Between two lines (after a section jump, a resize), the next line that way is the first.
      */
     step(dir, n = 1) {
-      const list = stops();
-      if (!list.length || !n) return;
+      if (!n) return;
       const y = view.scrollY;
-      let base = target ?? snapNearest(list, y);
+      const list = stops(target ?? y, n);
+      if (!list.length) return;
+      let base = snapNearest(list, target ?? y);
       if (target === null && Math.abs(list[base] - y) > 1.5) {
         const after = list.findIndex((s) => s > y);
         base = dir > 0 ? (after < 0 ? list.length : after) - 1 : after < 0 ? list.length : after;
       }
       const next = Math.max(0, Math.min(list.length - 1, base + dir * n));
       springTo(list[next]);
-      target = spring ? next : null;
+      target = spring ? list[next] : null;
     },
     /** The nearest line settles onto the reading line, a short ease-out glide (none if it is there). */
     settle() {
       if (spring || ease) return;
-      const list = stops();
+      const list = stops(view.scrollY, 1);
       if (!list.length) return;
       const y = clamp(list[snapNearest(list, view.scrollY)]);
       const dist = y - view.scrollY;

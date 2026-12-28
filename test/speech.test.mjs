@@ -221,7 +221,7 @@ test("on-device recognition is used once available; a missing language pack fall
 });
 
 test("on-device known to work starts there; failing without an end event still falls back within a second", () => {
-  const { clock, speech, log, keeper, latest } = setup();
+  const { clock, speech, log, latest } = setup();
   let lost = 0;
   const k2 = speechKeeper({ make: speech.make, now: clock.now, setTimer: clock.setTimer, clearTimer: clock.clearTimer, onLocalFailed: () => { lost++; }, onFatal: (e) => log.fatal.push(e) });
   k2.start({ local: true });
@@ -233,7 +233,6 @@ test("on-device known to work starts there; failing without an end event still f
   assert.equal(lost, 1, "the page hears that on-device did not work");
   assert.deepEqual(log.fatal, []);
   k2.stop();
-  keeper.stop();
   assert.equal(speech.running().length, 0);
 });
 

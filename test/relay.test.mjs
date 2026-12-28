@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pairs, FakeSocket } from "./runtime.mjs";
-import { checkToken, FUTURE_SLACK_MS, MAX_AGE_MS, newToken, relayName, TOKEN_RE } from "../src/token.mjs";
+import { checkToken, FUTURE_SLACK_MS, newToken, relayName, TOKEN_RE } from "../src/token.mjs";
 
 const { default: worker } = await import("../src/worker.mjs");
 const { Relay, ALARM_SLACK_MS } = await import("../src/relay.mjs");
-const { RELAY_PROTOCOL: PROTOCOL } = await import("../src/wire.mjs");
+const { RELAY_PROTOCOL: PROTOCOL, TOKEN_MAX_AGE_MS } = await import("../src/wire.mjs");
 const lastServer = () => pairs.at(-1)[1];
 const T0 = Date.UTC(2026, 9, 28, 20);
 const SCRIPT = "### **INTRO · 00:00**\n\nQL: Why?\n\nA secret line nobody may store.";
@@ -18,8 +18,8 @@ test("token: tp1-<birth time>-<32 random bytes>, made and checked by the Worker'
   assert.equal(born, T0);
   assert.notEqual(newToken(T0).token, token, "random part");
   assert.deepEqual(checkToken(token, T0 + 1000), { ok: true, born: T0 });
-  assert.deepEqual(checkToken(token, T0 + MAX_AGE_MS - 1), { ok: true, born: T0 });
-  assert.deepEqual(checkToken(token, T0 + MAX_AGE_MS), { ok: false, reason: "expired" }, "eight hours");
+  assert.deepEqual(checkToken(token, T0 + TOKEN_MAX_AGE_MS - 1), { ok: true, born: T0 });
+  assert.deepEqual(checkToken(token, T0 + TOKEN_MAX_AGE_MS), { ok: false, reason: "expired" }, "eight hours");
   assert.deepEqual(checkToken(token, T0 - FUTURE_SLACK_MS - 1), { ok: false, reason: "invalid" }, "from the future");
   assert.deepEqual(checkToken(token, T0 - FUTURE_SLACK_MS), { ok: true, born: T0 }, "a minute of slack");
   for (const bad of ["", "tp1-abc", `se2-${T0.toString(36)}-${"A".repeat(43)}`, `${token}x`, null]) assert.equal(checkToken(bad, T0).ok, false, String(bad));
@@ -87,10 +87,10 @@ test("relay: a tab's note lasts until birth + 8 h, with an alarm just after; pin
   assert.deepEqual([ctx.autoResponse.request, ctx.autoResponse.response], ['{"type":"ping"}', '{"type":"pong"}']);
   const ws = await tab();
   assert.deepEqual(ws.sent[0], { type: "ready", createdAt: T0 });
-  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + MAX_AGE_MS, revoked: false, agent: null });
-  assert.equal(ctx.alarm, T0 + MAX_AGE_MS + ALARM_SLACK_MS);
+  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + TOKEN_MAX_AGE_MS, revoked: false, agent: null });
+  assert.equal(ctx.alarm, T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS);
   assert.deepEqual(await relay.op({ op: "auth", born: T0 }), { status: "ok" });
-  now.t = T0 + MAX_AGE_MS;
+  now.t = T0 + TOKEN_MAX_AGE_MS;
   assert.deepEqual(await relay.op({ op: "auth", born: T0 }), { status: "unauthorized" }, "past expiresAt: refused before the alarm");
 });
 
@@ -148,7 +148,7 @@ test("relay: the alarm refuses what waits, closes the tab with 4003 and erases e
   const now = { t: T0 };
   const { ctx, relay, tab } = relayWith(now);
   const ws = await tab();
-  const due = T0 + MAX_AGE_MS + ALARM_SLACK_MS;
+  const due = T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS;
   now.t = due - 10;
   await relay.alarm();
   assert.equal(ctx.alarm, due, "early: set again");
@@ -166,7 +166,7 @@ test("relay: the alarm refuses what waits, closes the tab with 4003 and erases e
 });
 
 test("relay: a tab with a token past its time is refused with 4003 and nothing is written", async () => {
-  const now = { t: T0 + MAX_AGE_MS };
+  const now = { t: T0 + TOKEN_MAX_AGE_MS };
   const { ctx, tab } = relayWith(now);
   const ws = await tab(T0);
   assert.deepEqual([ws.accepted, ws.tags, ws.code, ws.reason], [true, undefined, 4003, "expired"]);
@@ -184,13 +184,13 @@ test("relay: Disconnect (revoke) refuses the token until its alarm, closes with 
   await relay.webSocketMessage(ws, JSON.stringify({ type: "revoke" }));
   assert.deepEqual(await waiting, { status: "unauthorized" });
   assert.deepEqual([ws.code, ws.reason], [4003, "revoked"]);
-  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + MAX_AGE_MS, revoked: true, agent: null });
-  assert.equal(ctx.alarm, T0 + MAX_AGE_MS + ALARM_SLACK_MS);
-  now.t = T0 + MAX_AGE_MS - 1;
+  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + TOKEN_MAX_AGE_MS, revoked: true, agent: null });
+  assert.equal(ctx.alarm, T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS);
+  now.t = T0 + TOKEN_MAX_AGE_MS - 1;
   assert.deepEqual(await relay.op({ op: "auth", born: T0 }), { status: "unauthorized" });
   const again = await tab();
   assert.deepEqual([again.code, again.reason], [4003, "revoked"], "a new tab does not bring it back");
-  now.t = T0 + MAX_AGE_MS + ALARM_SLACK_MS;
+  now.t = T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS;
   await relay.alarm();
   assert.equal(ctx.storage.data.size, 0);
 });
@@ -201,8 +201,8 @@ test("relay: a revoke with no note keeps one for a token's whole life, with an a
   const ws = new FakeSocket();
   ctx.acceptWebSocket(ws, ["tab"]);
   await relay.webSocketMessage(ws, JSON.stringify({ type: "revoke" }));
-  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + MAX_AGE_MS, revoked: true, agent: null });
-  assert.equal(ctx.alarm, T0 + MAX_AGE_MS + ALARM_SLACK_MS);
+  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + TOKEN_MAX_AGE_MS, revoked: true, agent: null });
+  assert.equal(ctx.alarm, T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS);
 });
 
 /* ---------- The Worker's routes ---------- */
@@ -265,7 +265,7 @@ test("worker /api/relay: a good token reaches its relay (by hash) with its birth
   assert.deepEqual(good.calls.idFromName, [await relayName(token)]);
   assert.equal(good.calls.fetch[0].init.headers["X-Token-Born"], String(born));
   const now = Date.now();
-  for (const [bad, reason] of [[newToken(now - MAX_AGE_MS - 1000).token, "expired"], [newToken(now + 3600_000).token, "invalid"]]) {
+  for (const [bad, reason] of [[newToken(now - TOKEN_MAX_AGE_MS - 1000).token, "expired"], [newToken(now + 3600_000).token, "invalid"]]) {
     const { env, calls } = relayEnv();
     const closed = await worker.fetch(relayRequest(bad), env);
     assert.equal(closed.status, 101);
@@ -286,7 +286,7 @@ test("worker /api/relay: a good token reaches its relay (by hash) with its birth
 test("worker /mcp: a token passes its birth time to its relay; an expired or revoked one gets 401", async () => {
   const mcp = (token, body = { jsonrpc: "2.0", id: 1, method: "tools/list" }) => new Request(`${SITE}/mcp`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
   const old = relayEnv();
-  const res = await worker.fetch(mcp(newToken(Date.now() - MAX_AGE_MS - FUTURE_SLACK_MS).token), old.env);
+  const res = await worker.fetch(mcp(newToken(Date.now() - TOKEN_MAX_AGE_MS - FUTURE_SLACK_MS).token), old.env);
   assert.equal(res.status, 401);
   assert.equal(res.headers.get("WWW-Authenticate"), "Bearer");
   assert.equal(old.calls.idFromName.length, 0, "no relay touched for an expired token");
@@ -310,8 +310,8 @@ test("relay: an agent that calls before the tab has connected waits for it, inst
   assert.equal(ctx.storage.data.size, 0, "nothing is written before a tab connects (tokens are not signed)");
   assert.ok(!ctx.alarm, "and no alarm is set");
   const ws = await tab();
-  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + MAX_AGE_MS, revoked: false, agent: { name: "codex", version: "1" } }, "the tab starts the note, with the early agent's name");
-  assert.equal(ctx.alarm, T0 + MAX_AGE_MS + ALARM_SLACK_MS, "the note starts with its alarm");
+  assert.deepEqual(ctx.storage.data.get("meta"), { createdAt: T0, expiresAt: T0 + TOKEN_MAX_AGE_MS, revoked: false, agent: { name: "codex", version: "1" } }, "the tab starts the note, with the early agent's name");
+  assert.equal(ctx.alarm, T0 + TOKEN_MAX_AGE_MS + ALARM_SLACK_MS, "the note starts with its alarm");
   assert.deepEqual(ws.sent.map((m) => m.type), ["ready", "agent"], "the tab hears who is connected when it arrives");
-  assert.deepEqual(await relay.op({ op: "auth", born: T0 - MAX_AGE_MS }), { status: "unauthorized" }, "an old token is still refused");
+  assert.deepEqual(await relay.op({ op: "auth", born: T0 - TOKEN_MAX_AGE_MS }), { status: "unauthorized" }, "an old token is still refused");
 });

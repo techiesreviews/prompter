@@ -8,42 +8,9 @@ import {
 } from "../src/relay-link.mjs";
 import { RELAY_CLOSE, TOKEN_MAX_AGE_MS, TOKEN_PATH } from "../src/wire.mjs";
 import { STORED } from "../src/settings.mjs";
+import { fakeClock, flush } from "./fake-clock.mjs";
 
 const URL_ = "wss://prompter.test/api/relay";
-const flush = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => { setImmediate(done); }); };
-
-/** Timers and a clock that move only when the test calls `advance(ms)`. */
-function fakeClock(start = 1_000_000) {
-  let now = start;
-  let ids = 0;
-  const timers = new Map();
-  const add = (fn, ms, every) => { timers.set(++ids, { fn, at: now + ms, every }); return ids; };
-  return {
-    now: () => now,
-    clock: {
-      setTimeout: (fn, ms) => add(fn, ms, 0),
-      clearTimeout: (id) => { timers.delete(id); },
-      setInterval: (fn, ms) => add(fn, ms, ms),
-      clearInterval: (id) => { timers.delete(id); },
-    },
-    pending: () => timers.size,
-    async advance(ms) {
-      const end = now + ms;
-      for (;;) {
-        await flush();
-        const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-        if (!due) break;
-        const [id, t] = due;
-        now = t.at;
-        if (t.every) t.at += t.every; else timers.delete(id);
-        t.fn();
-      }
-      now = end;
-      await flush();
-    },
-  };
-}
-
 /** A WebSocket class whose sockets the test opens, feeds and drops by hand, like the relay would. */
 function fakeSockets() {
   const sockets = [];
@@ -77,7 +44,7 @@ function fakeSockets() {
 
 function fakeStore(entries = {}) {
   const map = new Map(Object.entries(entries));
-  return { map, get: (k) => (map.has(k) ? map.get(k) : null), set: (k, v) => { map.set(k, String(v)); return true; }, del: (k) => { map.delete(k); } };
+  return { get: (k) => (map.has(k) ? map.get(k) : null), set: (k, v) => { map.set(k, String(v)); return true; }, del: (k) => { map.delete(k); } };
 }
 
 /** /api/agent-token as the Worker answers it; `next` changes the next answer (a status, or a thrown error). */

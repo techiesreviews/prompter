@@ -47,15 +47,15 @@ function readFrames(buf) {
  * as usual after that wait, { late: ms } makes the answer now, as things are, and sends it only after
  * that wait (OBS handles requests side by side, so an answer may arrive after a later event). Returns
  * { port, seen, record, connections, stopLag, startLag, drop(), stop(), clients() }: `seen` holds every message the page
- * sent (op and data), `record` OBS's recording ({ active, path, format, directory, remux }).
+ * sent (op and data), `record` OBS's recording ({ active, path, format, directory }).
  */
-export async function startObsStandin({ port = 0, password = null, host = "127.0.0.1" } = {}) {
+export async function startObsStandin({ port = 0, password = null } = {}) {
   const sockets = new Set();
   const obs = {
     password,
     answer: null,
     seen: [],
-    record: { active: false, path: "", format: "%CCYY-%MM-%DD %hh-%mm-%ss", directory: "D:\\Stream", remux: null },
+    record: { active: false, path: "", format: "%CCYY-%MM-%DD %hh-%mm-%ss", directory: "D:\\Stream" },
     /** Other profile parameters the page set, by "Category/Name" (as OBS keeps any in the profile's file). */
     profile: {},
     connections: 0,
@@ -117,12 +117,9 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
     if (custom?.delay) { setTimeout(() => { if (!sock.destroyed) request(sock, { ...d, asIs: true }); }, custom.delay); return; }
     if (custom && custom.ok === false) { reply(false, null, custom.code ?? 500, custom.comment); return; }
     switch (type) {
-      case "GetVersion": reply(true, { obsVersion: "31.0.0", obsWebSocketVersion: "5.5.0", rpcVersion: 1 }); break;
       case "GetRecordStatus": reply(true, { outputActive: obs.record.active, outputPaused: false, outputTimecode: "00:00:00.000", outputDuration: obs.record.active ? Date.now() - obs.record.startedAt : 0, outputBytes: 0 }); break;
       case "GetProfileParameter":
         if (requestData.parameterCategory === "Output" && requestData.parameterName in params()) reply(true, { parameterValue: params()[requestData.parameterName], defaultParameterValue: "%CCYY-%MM-%DD %hh-%mm-%ss" });
-        // Auto remux (the profile's Video/AutoRemux): `record.remux` "true" or "false", null for OBS's own default (on).
-        else if (requestData.parameterCategory === "Video" && requestData.parameterName === "AutoRemux") reply(true, { parameterValue: obs.record.remux, defaultParameterValue: "true" });
         else reply(true, { parameterValue: obs.profile[`${requestData.parameterCategory}/${requestData.parameterName}`] ?? null, defaultParameterValue: null });
         break;
       case "GetRecordDirectory": reply(true, { recordDirectory: obs.record.directory }); break;
@@ -188,7 +185,7 @@ export async function startObsStandin({ port = 0, password = null, host = "127.0
     sock.on("close", () => sockets.delete(sock));
     sock.on("error", () => sockets.delete(sock));
   });
-  await new Promise((ok, fail) => { server.once("error", fail); server.listen(port, host, ok); });
+  await new Promise((ok, fail) => { server.once("error", fail); server.listen(port, "127.0.0.1", ok); });
   server.unref();
   obs.port = server.address().port;
   return obs;

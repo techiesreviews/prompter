@@ -37,6 +37,7 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   for (const file of ["src/speech.mjs", "src/follow.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite checks that Follow my voice stops there`);
   for (const file of ["src/suggestions.mjs", "src/wire.mjs", "src/relay-link.mjs"]) assert.ok(reached(file).includes("own-words"), `${file}: the own words suite opens the Producer's cue over a reminder`);
   assert.deepEqual(reached("src/own-words.mjs"), ["hand-scroll", "own-words", "page", "record-light", "studio"], "every speech result goes through it");
+  assert.deepEqual(reached("src/stay-awake.mjs"), ["hand-scroll", "page"], "the hand scroll suite checks that the screen stays on while a script is read");
   assert.deepEqual(reached("test/browser/own-words.mjs"), ["own-words"]);
   assert.deepEqual(reached("test/browser/hand-scroll.mjs"), ["hand-scroll"]);
   assert.deepEqual(reached("test/browser/helper.mjs"), ["helper"]);
@@ -49,6 +50,8 @@ test("each change runs the browser suites it can reach, and docs run none", () =
   assert.deepEqual(reached("test/browser/studio.mjs"), ["studio"]);
   assert.deepEqual(reached("test/browser/take-script.mjs"), ["take-script"]);
   assert.deepEqual(reached("scripts/agents/prompter-kit.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the runner reaches every suite");
+  assert.deepEqual(reached("test/specs-ports.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the stand-ins' ports reach every suite");
+  assert.deepEqual(reached("test/suite-kit.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"], "the suites' shared helpers reach every suite");
   assert.deepEqual(reached("scripts/agents/specs-affected.mjs"), ["best-mark", "hand-scroll", "helper", "own-words", "page", "paragraphs", "preview-label", "range-field", "reading-wrap", "record-light", "studio", "take-script"]);
   for (const doc of ["src/ui/README.md", "docs/agents/kitchen-extras.md", "README.md"]) assert.deepEqual(reached(doc), [], doc);
   assert.deepEqual(suitesFor(["new-suite"], ["src/app.js"]), ["new-suite"], "a suite not named is reached by src/");

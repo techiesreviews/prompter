@@ -10,8 +10,8 @@ const root = css.match(/:root \{([\s\S]*?)\}/)[1];
 const tokens = Object.fromEntries([...root.matchAll(/--([\w-]+):\s*oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+|none)\)/g)]
   .map((m) => [m[1], [Number(m[2]) / 100, Number(m[3]), m[4] === "none" ? 0 : Number(m[4])]]));
 
-/** Linear sRGB of an OKLCH colour, clipped to the sRGB range. */
-function linear([L, C, h]) {
+/** Linear sRGB of an OKLCH colour, outside 0 to 1 where sRGB cannot show it. */
+function unclipped([L, C, h]) {
   const a = C * Math.cos((h * Math.PI) / 180);
   const b = C * Math.sin((h * Math.PI) / 180);
   const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
@@ -21,25 +21,20 @@ function linear([L, C, h]) {
     4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
     -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
-  ].map((v) => Math.min(1, Math.max(0, v)));
+  ];
 }
-const luminance = (t) => linear(t).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
-const hex = (t) => `#${linear(t).map((v) => Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055) * 255).toString(16).padStart(2, "0")).join("")}`;
+/** The same, clipped to the sRGB range. */
+const linear = (t) => unclipped(t).map((v) => Math.min(1, Math.max(0, v)));
+const weigh = (rgb) => rgb.reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const luminance = (t) => weigh(linear(t));
+const gamma = (t) => linear(t).map((v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+const hex = (t) => `#${gamma(t).map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}`;
 function contrast(a, b) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const inGamut = (t) => {
-  const [L, C, h] = t;
-  const a = C * Math.cos((h * Math.PI) / 180);
-  const b = C * Math.sin((h * Math.PI) / 180);
-  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
-  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
-  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
-  return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
-    .every((v) => v > -0.002 && v < 1.002);
-};
+const inGamut = (t) => unclipped(t).every((v) => v > -0.002 && v < 1.002);
 
 // [text, background, where, minimum]
 const PAIRS = [
@@ -150,8 +145,7 @@ test("text still to be read is white everywhere: no dimmer colour for other sect
 // into the page. It must stay LOW; do not raise it to AA. Browsers blend in
 // gamma-encoded sRGB, so the faded colour is mixed there.
 const veil = root.match(/--read-veil:\s*oklch\(([\d.]+)%\s+([\d.]+)\s+([\d.]+)\s*\/\s*([\d.]+)\)/);
-const gamma = (t) => linear(t).map((v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
-const fromGamma = (rgb) => rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+const fromGamma = (rgb) => weigh(rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)));
 
 // Shared components (src/ui/*.css) carry their own colours, which a page may replace with its
 // tokens. UI_COLOURS names every colour each one sets: text, what text may sit on (a translucent
@@ -221,7 +215,7 @@ test("a shared component's colour that is not listed, or set outside its main bl
 });
 
 test("every colour a shared component sets is known, and its text is AA in the page's colours and its own", () => {
-  const pageScope = Object.fromEntries(Object.entries(declarations(css, ":root")));
+  const pageScope = declarations(css, ":root");
   for (const [name, { selector, text, under, other }] of Object.entries(UI_COLOURS)) {
     const source = readFileSync(new URL(`../src/ui/${name}.css`, import.meta.url), "utf8");
     assert.deepEqual(colourProblems(name, source, { selector, text, under, other }), []);
@@ -274,14 +268,19 @@ test("the helper's site question card keeps its text AA on each of its fills", (
   }
 });
 
+/** A text colour under the read veil against the page colour; under 1 when it ends up darker than the page. */
+function readRatio(fg, bg, alpha) {
+  const [faded] = over([bg, alpha], [gamma(tokens[fg])]);
+  return (fromGamma(faded) + 0.05) / (luminance(tokens.bg) + 0.05);
+}
+
 test("read text above the reading line is deliberately faded below AA (the first exception)", () => {
   assert.ok(veil, "--read-veil (oklch with an alpha) is missing from :root: read text would no longer fade");
   const [L, C, h, alpha] = veil.slice(1).map(Number);
   assert.deepEqual([L / 100, C, h], tokens.bg, "the veil is the page colour");
   const bg = gamma(tokens.bg);
   for (const fg of ["text", "text-now", "dim", "ql", "next"]) {
-    const faded = gamma(tokens[fg]).map((v, i) => v * (1 - alpha) + bg[i] * alpha);
-    const ratio = (fromGamma(faded) + 0.05) / (luminance(tokens.bg) + 0.05);
+    const ratio = readRatio(fg, bg, alpha);
     assert.ok(ratio < 2, `--${fg} under the veil is ${ratio.toFixed(2)}:1 on --bg; read text stays faded below 2:1`);
     assert.ok(ratio > 1.05, `--${fg} under the veil is ${ratio.toFixed(2)}:1; still faintly there`);
   }
@@ -295,8 +294,7 @@ test("words already said in the line being read fade like read lines, below AA (
   assert.match(css, /::highlight\(said\)\s*\{\s*color:\s*var\(--said\);\s*\}/, "said words are drawn in --said");
   const [, , , alpha] = veil.slice(1).map(Number);
   const bg = gamma(tokens.bg);
-  const faded = gamma(tokens["text-now"]).map((v, i) => v * (1 - alpha) + bg[i] * alpha);
-  const read = (fromGamma(faded) + 0.05) / (luminance(tokens.bg) + 0.05);
+  const read = readRatio("text-now", bg, alpha);
   const said = contrast(tokens.said, tokens.bg);
   assert.ok(said < 2, `--said is ${said.toFixed(2)}:1 on --bg; said words stay faded below 2:1`);
   assert.ok(said > 1.05, `--said is ${said.toFixed(2)}:1; still faintly there`);

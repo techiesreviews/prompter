@@ -34,6 +34,7 @@ if (/^https?:$/.test(location.protocol)) {
 
 const $ = (sel) => document.querySelector(sel);
 const root = document.documentElement;
+const SECTION_HINT = "Each section starts with a title line like: ### **INTRO · 00:00**";
 const main = $(".script");
 const statusEl = $(".status");
 const clockBtn = $(".clock");
@@ -105,7 +106,7 @@ const recStar = $(".rec-star");
 const recRail = $(".rec-rail"); // the scene rail at the left edge
 const scenesPage = $(".scenes-page"); // All scenes: every scene with its takes (TOOLS-498)
 const scenesList = $(".scenes-list");
-const pasteStatus = $(".paste-status"); // the same for the paste window, which is modal too
+const pasteStatus = $(".paste-status"); // Screen readers use this status line while the modal paste window is open.
 const WINDOW_NAME = "prompter-main-screen";
 const SETTLE_MS = 700; // wait this long on a section before changing the main screen
 const LAST_KEY = STORED.lastScript;
@@ -203,7 +204,7 @@ function gaveUp(request) {
 function scriptFree() {
   if (studio) studio.idle(); else scripts.idle(); // Studio's looks at every waiting script first
 }
-// A take started here (its name in OBS) → { say, take, video, base, counted }, for its name while it records.
+// The details of the takes started here, by their name in OBS.
 const takeOf = new Map();
 let picked = {}; // the take picked on the rail, by scene folder; a new take or a new script clears it
 let recTimer = 0; // the timer's tick while OBS records
@@ -421,7 +422,7 @@ async function route() {
     // Only a link that opens a script brings its preset; a link without &p= was made for the default one.
     const how = { label: "Opened from link", saved, name, studioId, preset: p, request };
     if (!(await openScript(text, { fromLink: () => location.hash === hash, ...how }))) {
-      noScript("This link has no sections. Each section starts with a title line like: ### **INTRO · 00:00**");
+      noScript(`This link has no sections. ${SECTION_HINT}`);
     }
     return;
   }
@@ -903,7 +904,7 @@ const liveLink = relayLink({
       const text = typeof args.markdown === "string" ? args.markdown : "";
       if (text.length > MAX_SCRIPT_CHARS) return { error: `The script is longer than ${MAX_SCRIPT_CHARS} characters.` };
       const found = parse(text).length;
-      if (!found) return { error: "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**" };
+      if (!found) return { error: `No sections found. ${SECTION_HINT}` };
       if (scripts.held()) return { error: "Not opened: OBS is recording, starting or stopping a take, or has not said yet whether it is. The script on the prompter stays until the take has ended. Try again in a moment, or after the take." };
       preset = prefs.save("preset", args.preset);
       showAlert("");
@@ -971,8 +972,8 @@ window.addEventListener("message", (e) => {
 const copied = { on: false, timer: 0 };
 const prefetchToken = () => { if (live) liveLink.prefetchToken(); };
 
-// The action reads Wait for MCP, Waiting for MCP, Disconnect MCP or Use this tab (Copy MCP offline);
-// "Copied" with a check for two seconds after a copy. The Open button shows a dot and names the state.
+// The action reads Wait for MCP, Waiting for MCP, Disconnect MCP or Use this tab (Copy MCP offline).
+// The Open button shows a dot and names the state.
 function renderAgent() {
   const s = liveLink.state;
   const name = agentName(liveLink.info?.name);
@@ -1085,9 +1086,11 @@ const snap = snapScroller({
   cancel: cancelAnimationFrame,
   now: () => performance.now(),
   reduced: () => reducedMotion.matches,
-  stops() {
-    const at = window.scrollY - reading.y + LINE_INSET;
-    return snapStops([...main.querySelectorAll("[data-k]")].flatMap((el) => rowBoxes(el).map((r) => r.letters + at)), snapMax());
+  stops(at, n) {
+    const offset = window.scrollY - reading.y + LINE_INSET;
+    const lines = main.querySelectorAll("[data-k]");
+    const rows = (i) => rowBoxes(lines[i]).map((r) => r.letters + offset);
+    return snapStopsNear(lines.length, rows, at, n, snapMax());
   },
   max: snapMax,
   onEnd() { if (!snapTouching) handEnd(); },
@@ -1647,7 +1650,7 @@ function drawRecord() {
   const stopping = ((recording || taken) && obs.stopping) || calledOff;
   const starting = !stopping && (taken || (state === "on" && !recording && Boolean(obs.starting)));
   const trouble = state !== "on" ? OBS_LIGHT[why] : (!recording || obs.problem === "stop") && OBS_PROBLEM[obs.problem];
-  const view = takeView(counts, scene ? picked[folder] : 0, false, next);
+  const view = takeView(counts, scene ? picked[folder] : 0, next);
   const mine = recording ? (obs.take ? takeOf.get(obs.take) : null) : taken ? takeOf.get(obs.pending) : calledOff ? takeOf.get(obs.starting) : null;
   const waiting = obs.starting && !calledOff ? takeOf.get(obs.starting) : null; // the take being started, or the next one waiting for the stop before
   // A stop asked while OBS is out of reach waits for it: the light says so before the trouble. Also for
@@ -1709,7 +1712,7 @@ function drawRail(book, video) {
   const project = projectHere();
   const html = sceneTakes(scripts.now.sections, project, book, video).map((t) => {
     const { i, scene, folder } = t;
-    const view = takeView(t, picked[folder], false);
+    const view = takeView(t, picked[folder]);
     const say = sceneSay(scene);
     const dots = t.takes.map((n) => {
       return `<button class="rail-take" type="button" data-i="${i}" data-take="${n}" data-best="${t.best === n}" aria-pressed="${view.take === n}" aria-label="${esc(say)}, take ${n}${t.best === n ? ", the best" : ""}"></button>`;
@@ -1881,7 +1884,6 @@ async function starFile(i, take) {
   const keys = [`${folder}:${take}`, ...(was ? [`${folder}:${was}`] : [])];
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
-  drawFiles();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
   const sent = await sendFavourites(scene.base);
   if (!sent || !prefs.read("bestMark")) return; // the moved files flash only once OBS has the star (Plain picked meanwhile: none sent)
@@ -2005,7 +2007,7 @@ function starShownTake() {
   const video = videoHere();
   const folder = folderHere(scene);
   const book = takesBook();
-  const { take } = takeView(takesFor(book, video, folder), picked[folder], false, nextTake(book, folder));
+  const { take } = takeView(takesFor(book, video, folder), picked[folder], nextTake(book, folder));
   saveTakes(starTake(book, video, folder, take, Date.now()));
   drawRecord();
   setStatus(`Take ${take} is the best of ${sceneSay(scene)}.`);
@@ -2365,7 +2367,7 @@ function takeSites() {
 // A page through the helper: its tab comes to the front, opened there the first time. Failing (no
 // answer, the helper gone), the words keep scrolling, nothing pops up and the screen stays as it was:
 // Text only's strip says Missed, with Open.
-function helperShow(script, si, li, url, fromUser, opens) {
+function helperShow(script, si, li, url, fromUser) {
   const link = script.sections[si].links[li];
   const missed = () => { script.missedKey = `${si}:${li}`; drawNext(); };
   if (!fromUser && helperOpening) return; // Connect sends the reading line's page once the window is open
@@ -2378,7 +2380,7 @@ function helperShow(script, si, li, url, fromUser, opens) {
   if (!fromUser && url === script.shownUrl) return;
   const n = ++helperSeq;
   // Only a click (a link button, a key 1 to 9, Missed's Open) may open a new main screen in the helper.
-  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(opens) }).then((reply) => {
+  helper.ask(HELPER_ASKS.show, { url, area: screenArea(), click: Boolean(fromUser) }).then((reply) => {
     if (!scripts.current(script)) return;
     // The pre-open state of the page: a page whose tab could not be made or found failed (also when a
     // newer page went meanwhile), and is ready once shown.
@@ -2447,15 +2449,18 @@ function watchOwn(win, host) {
     if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
   }, 500);
 }
+function rememberCut(url) {
+  const host = hostOf(url);
+  const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
+  if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+}
 function screenGone() {
   clearInterval(screenWatch);
   mainWin = null;
   const soon = Date.now() - sent.at < CUT_MS;
   if (soon) {
     skip = { url: sent.url, site: sent.site };
-    const host = hostOf(sent.url);
-    const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
-    if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+    rememberCut(sent.url);
   }
   setConnected("cut");
   // "may have": a window closed by hand just then looks the same from here.
@@ -2637,12 +2642,10 @@ function screenUrl(url) {
   } catch { return url; }
 }
 
-// `opens`: with the helper, whether this may open a new main screen; a pre-open run's steps pass
-// false, as their window is already open and one closed meanwhile must stay closed.
-function showLink(si, li, fromUser, opens = fromUser) {
+function showLink(si, li, fromUser) {
   // A link chosen by hand (its button, a key 1 to 9, Missed's Open) is the newest choice: the run stops
   // and the main screen keeps it; the pages left open on the next Connect.
-  if (fromUser && opens && prepRun) endPrep(false);
+  if (fromUser && prepRun) endPrep(false);
   if (fromUser) scripts.unsettle(); // a scroll just before the click sends no page over it
   if (!fromUser && prepRun) return; // the pages are pre-opening on the main screen; the run puts the reading line's back after
   const script = scripts.now;
@@ -2650,7 +2653,7 @@ function showLink(si, li, fromUser, opens = fromUser) {
   if (!s || !s.links[li]) return;
   const link = s.links[li];
   const url = screenUrl(link.url);
-  if (helper.linked) { helperShow(script, si, li, url, fromUser, opens); return; } // no cut-off sites there: its tabs keep no link to this page
+  if (helper.linked) { helperShow(script, si, li, url, fromUser); return; } // no cut-off sites there: its tabs keep no link to this page
   // During the first Connect's placement wait, a link button is the newest choice: nothing held
   // before it goes over it when the wait ends.
   if (placing && fromUser) placingHeld = { script, done: true };
@@ -2753,8 +2756,8 @@ function markShown() {
   });
 }
 
-// Pages pre-open by themselves (TOOLS-491 step 5; Lex, 2026-12-03: the Before recording list moves to
-// the Producer; 2026-12-04, TOOLS-540: all at once, and say only what failed). Connecting the main screen
+// Pages pre-open by themselves (TOOLS-491 step 5; TOOLS-540: all at once, and
+// say only what failed). Connecting the main screen
 // opens every page the script opens at the same time, so logins, cookie banners and slow sites are seen
 // to before the take. With the helper each page gets its tab in the main screen's window, one ask after
 // the other with no wait (the tabs stay and keep loading). Without it each page opens in a window of its
@@ -2795,7 +2798,6 @@ function prepState(page) {
 // While a take runs, or may (takeRuns in src/obs.mjs), the main screen may be on the recording, so no page pre-opens.
 function connectAndPreopen() {
   if (isEmpty() || prepRun) { connect(); return; } // pressed again during a run: the run goes on
-  // A link that lost OBS keeps the take as recording until OBS answers again, so it says "may still be".
   if (takeRuns(obs)) { connect(); notDuringTake(); return; }
   // A page opened once stays opened (its sign-in stays in the browser), so a Reconnect opens only the rest.
   // A page that didn’t open is not marked opened, so this run tries it once more.
@@ -2866,7 +2868,7 @@ function prepByWindows(run, pages) {
   const script = run.script;
   pages.forEach((p, i) => {
     let win = null;
-    try { win = window.open(p.url, `${WINDOW_NAME}-page-${i}`, mainScreenFeatures(screenArea())); } catch { /* blocked */ }
+    try { win = openScreen(p.url, `${WINDOW_NAME}-page-${i}`); } catch { /* blocked */ }
     if (win) run.wins.push({ win, page: p });
     else failPage(script, p.url, "Pop-ups blocked: allow pop-ups for this site");
   });
@@ -2880,9 +2882,7 @@ function prepByWindows(run, pages) {
       // no longer close that window either, so it is named as failed with what to do. A window closed by
       // hand reads the same, so the words fit both.
       if (win.closed) {
-        const host = hostOf(page.url);
-        const list = host === location.hostname ? cutSites : rememberCutSite(cutSites, host); // the page's own player view never cuts
-        if (list !== cutSites) { cutSites = list; store.set(STORED.cutSites, JSON.stringify(list)); }
+        rememberCut(page.url);
         failPage(script, page.url, "Its window closed or cut itself off: close it by hand if it is still open");
       } else script.prepared.set(page.url, "ready");
     }
@@ -3444,9 +3444,6 @@ function bringSection(section) {
   followLine(); // at once, so quick repeated presses keep moving
 }
 
-// The browser's speech recognition turns the voice into words (Chrome sends
-// the audio to Google for that, unless it can do it on this device); the
-// script itself never leaves the page.
 // Scrolled by hand, a section jump or the line moved: follow on from the line
 // at the reading line (from the look `at`), marked there without scrolling. Still on
 // the followed line, or on another line of its row, the place in it is kept.
@@ -3464,7 +3461,6 @@ function voiceFromReadingLine(at) {
   ownAtRest(at);
 }
 
-// The line being read is pure white (CSS); the lines after it stay white.
 // The prompter's own scroll is over at its "scrollend" where it was going (voiceTarget), when the reader
 // takes over (handScroll), or after 2 s if none comes. Where the browser says when a scroll ends, a line
 // heard while that move is still going is marked but waits (a scrollbar the page hears no press on can be
@@ -3690,6 +3686,8 @@ function toggleVoice() {
   startVoice();
 }
 
+// The browser's speech recognition turns the voice into words. It can send the audio to the browser's
+// speech service (Chrome: Google) unless it runs on this device; the page never sends it the script.
 // Each start is a fresh recognition object (src/speech.mjs keeps them going).
 const voiceLang = () => navigator.language || "en-US";
 function newRecognition(local) {
@@ -3832,8 +3830,10 @@ function onVoiceResult(e) {
   const place = retakeSpeech?.first === first ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
   retakeSpeech = { ...retakeHearing(retakeSpeech, heard, now), first, place };
   const hold = voiceHeld(voiceHold, heard, now, askShowing);
-  // Held words still end the wait after a hand scroll once every result is final (voiceHeldStep).
-  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceHeldStep(script.voice, heard); return; }
+  // Held back: none of its words are followed. Once the speech service has finished every result, the wait
+  // after a hand scroll (voiceAt) ends here too, and only the results after these count, so the reader's
+  // first phrase after the hold is followed.
+  if (hold !== voiceHold) { voiceHold = hold; voiceHeard = heard; script.voice = voiceSettled(script.voice, heard); return; }
   const results = voiceUnheld(heard, voiceHold);
   voiceHeard = results;
   const follow = retakeSpeech.pending || retakeSpeech.command ? retakeSpeech.place : script.voice.heardPlace || script.voice.follow;
@@ -4046,7 +4046,7 @@ async function submitPaste() {
     const err = $(".paste-error");
     err.hidden = false;
     delete err.dataset.cue; // this one stays whatever the list does
-    err.textContent = "No sections found. Each section starts with a title line like: ### **INTRO · 00:00**";
+    err.textContent = `No sections found. ${SECTION_HINT}`;
     return;
   }
   showAlert("");
@@ -4068,7 +4068,7 @@ async function loadFile(file) {
   try { text = await file.text(); } catch { return fail(`${file.name} could not be read.`); }
   // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
   if (!(await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, ""), request }))) {
-    fail(`No sections found in ${file.name}. Each section starts with a title line like: ### **INTRO · 00:00**`);
+    fail(`No sections found in ${file.name}. ${SECTION_HINT}`);
   }
 }
 
@@ -4184,7 +4184,6 @@ window.addEventListener("scroll", () => {
 // the pointer moving with no button down), so a release the page never hears cannot keep it held.
 const handLetGo = () => { if (!handHeld) return; handHeld = false; handEnd(); snapArm(); };
 document.addEventListener("pointerdown", (e) => {
-  const root = document.documentElement;
   if (e.target === root && e.clientX >= root.clientWidth) { handHeld = true; handScroll(); } else handLetGo();
 }, { passive: true, capture: true });
 window.addEventListener("pointerup", handLetGo, { passive: true, capture: true });
@@ -4469,6 +4468,21 @@ async function openVideoFolder() {
     if (error.name === "AbortError") { if (request) gaveUp(request); return; }
     fail("Could not read this video folder.");
   }
+}
+
+// The screen stays on while a script is read, so it never goes dark in the middle of a take.
+if (navigator.wakeLock) {
+  const awake = keepAwake({
+    ask: () => navigator.wakeLock.request("screen"),
+    reading: () => !isEmpty() && document.visibilityState === "visible",
+    // Auto-scroll counts through the scroll event below. Play can stay on while the text stands still.
+    busy: () => voiceOn || Boolean(obs.recording),
+  });
+  for (const type of ["scroll", "keydown", "pointerdown"]) window.addEventListener(type, awake.used, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", awake.used); // coming back to the script is reading it; a hidden page gives the lock back
+  new MutationObserver(awake.used).observe(root, { attributeFilter: ["data-view"] }); // a script opened or closed
+  if (!isEmpty()) awake.used(); // a script opened while this page loaded, before the observer
+  setInterval(awake.check, 1000); // Check for idle time and the end of voice following or recording.
 }
 
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,

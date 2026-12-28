@@ -13,7 +13,7 @@
 /** The kinds of cue: a question, the next prepared question, steer back, a talking point, an audience question. */
 export const SUGGESTION_KINDS = ["question", "next", "steer", "point", "audience"];
 /** The kinds that may carry the prepared question's number on the Producer. */
-const NUMBERED = ["question", "next"];
+export const NUMBERED = ["question", "next"];
 /** The most characters one cue takes (a prepared question on the Producer is at most 300). */
 export const SUGGESTION_MAX_CHARS = 300;
 /** The most cues waiting at once (and so the most in one push); a newer one pushes the oldest off. */
@@ -145,8 +145,14 @@ export function suggestionQueue({ now = Date.now } = {}) {
       return take();
     },
     boxOpen: (liveShow) => items.length > 0 && (opened || (Boolean(liveShow) && !aside)),
-    shown: (t = now()) => pushedAt !== null && t - pushedAt < SUGGESTION_STALE_MS && items.length > 0,
-    staleIn: (t = now()) => (pushedAt === null ? 0 : Math.max(0, pushedAt + SUGGESTION_STALE_MS - t)),
+    shown() {
+      const t = now();
+      return pushedAt !== null && t - pushedAt < SUGGESTION_STALE_MS && items.length > 0;
+    },
+    staleIn() {
+      const t = now();
+      return pushedAt === null ? 0 : Math.max(0, pushedAt + SUGGESTION_STALE_MS - t);
+    },
     get items() { return items.map(copy); },
     get at() { return at; },
     get current() { return items[at] ? copy(items[at]) : null; },

@@ -3,8 +3,9 @@
 // Space, arrow down, Play and a tap. Nothing said in between moves the script.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { startObsStandin } from "../obs-standin.mjs";
+import { OBS_PORT } from "../specs-ports.mjs";
+import { openPasted, recorder } from "../suite-kit.mjs";
 import { SPEECH_STUB } from "./page.mjs";
 
 const SCRIPT = `### **INTRO · 00:00**
@@ -37,15 +38,12 @@ Quebec towers watch the square.
 [Your words: say goodbye]
 `;
 
-export async function run({ browser, base, out }) {
-  const checks = [];
-  const screenshots = [];
-  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
-  const shot = async (page, name) => {
-    const file = join(out, `own-words-${name}.png`);
-    await page.screenshot({ path: file });
-    screenshots.push(file);
-  };
+// The suite runs as two parts that `kit specs` can run side by side (all of it, in order, without `part`).
+export const parts = ["first", "later"];
+
+export async function run({ browser, base, out, part }) {
+  const on = (name) => !part || part === name;
+  const { checks, screenshots, ok, shot } = recorder(out, "own-words");
 
   const start = async ({ width = 1366, height = 900, voice = true, reducedMotion = "reduce", script = SCRIPT, hasTouch = false, keep = {}, ready = async () => {} } = {}) => {
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion, hasTouch });
@@ -55,11 +53,7 @@ export async function run({ browser, base, out }) {
     const page = await context.newPage();
     page.on("pageerror", (e) => { throw e; });
     await ready(page);
-    await page.goto(base);
-    await page.locator('.empty [data-action="paste"]').click();
-    await page.locator("#paste-text").fill(script);
-    await page.locator('[data-action="open-paste"]').click();
-    await page.locator(".section").first().waitFor();
+    await openPasted(page, base, script);
     await page.evaluate(() => document.fonts.ready);
     if (voice) await page.locator("#voice-btn").click();
     await page.evaluate(() => document.activeElement?.blur());
@@ -123,6 +117,26 @@ export async function run({ browser, base, out }) {
     const [download] = await Promise.all([page.waitForEvent("download"), item.click()]);
     return JSON.parse(await readFile(await download.path(), "utf8"));
   };
+  const waiting = async (options) => {
+    const page = await start(options);
+    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
+    await until(page, { up: true }, "waiting for a tap");
+    await atRest(page);
+    return page;
+  };
+  const scrollPanel = async (page, panel, button) => {
+    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
+    await page.locator(button).focus();
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+      // The rail gives the script the key at the end of its scroll range. Start with room either way.
+      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
+      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
+      await page.keyboard.press(key);
+      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
+      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
+    }
+  };
+  if (on("first")) {
   {
     const page = await start({ script: "### INTRO\nRead this sentence.\nA new sentence starts here.\nThen we keep reading onward." });
     await say(page, "read this sentence");
@@ -227,7 +241,7 @@ export async function run({ browser, base, out }) {
   // R starts a take in the stand-in OBS. Two calls for the same sentence must
   // both point at its first word, even if the speaker hasn't resumed yet.
   {
-    const obs = await startObsStandin({ port: 4455 });
+    const obs = await startObsStandin({ port: OBS_PORT });
     try {
       const page = await start({ keep: { "prompter-obs": "on" },
         script: "### **INTRO · 00:00**\n\nHere is the first sentence. Blue mountains meet the sky." });
@@ -378,13 +392,6 @@ export async function run({ browser, base, out }) {
   }
 
   // Light dismissal, selection and moving the line are not requests to leave a question.
-  const waiting = async (options) => {
-    const page = await start(options);
-    await say(page, "alpha rivers cross the valley bravo mountains stand alone");
-    await until(page, { up: true }, "waiting for a tap");
-    await atRest(page);
-    return page;
-  };
   {
     const page = await waiting();
     const question = page.locator(".own[aria-current]");
@@ -455,18 +462,8 @@ export async function run({ browser, base, out }) {
     await done(page);
     ok("a drag moves the reading line, a tap on it goes on");
   }
-  const scrollPanel = async (page, panel, button) => {
-    await page.locator("#voice-btn").evaluate((el) => el.click()); // no speech to bring the question back
-    await page.locator(button).focus();
-    for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
-      // The rail gives the script the key at the end of its scroll range. Start with room either way.
-      await page.locator(panel).evaluate((el) => { el.scrollTop = (el.scrollHeight - el.clientHeight) / 2; });
-      const y = await page.locator(panel).evaluate((el) => el.scrollTop);
-      await page.keyboard.press(key);
-      assert.ok((await state(page)).up, key + " in " + panel + " keeps the question waiting");
-      await page.waitForFunction(([selector, from]) => document.querySelector(selector).scrollTop !== from, [panel, y]);
-    }
-  };
+  }
+  if (on("later")) {
   {
     const page = await waiting({ height: 380 });
     await page.mouse.move(683, 375);
@@ -528,8 +525,6 @@ export async function run({ browser, base, out }) {
     const show = (value) => page.evaluate((v) => document.querySelector(`input[name="show"][value="${v}"]`).click(), value);
     await show("text");
     await page.waitForFunction(() => document.documentElement.dataset.textOnly === "on");
-    const on = await page.evaluate(() => document.documentElement.dataset.textOnly);
-    assert.equal(on, "on", "Text only is on");
     assert.equal(await page.locator(".own").count(), 5);
     assert.equal(await page.locator(".note").count(), 0);
     await say(page, "alpha rivers cross the valley bravo mountains stand alone");
@@ -653,7 +648,7 @@ Echo canyons repeat every shout.
 
   // A jump from the scene rail and from the Scenes page while a reminder is up.
   {
-    const obs = await startObsStandin({ port: 4455 });
+    const obs = await startObsStandin({ port: OBS_PORT });
     try {
       const extra = Array.from({ length: 40 }, (_, i) => `\n### Scene ${i + 3}\nMore words to read here.\n`).join("");
       const long = await waiting({ script: SCRIPT + extra, keep: { "prompter-obs": "on" } });
@@ -855,5 +850,6 @@ Echo canyons repeat every shout.
     ok(`the Producer's cue over a reminder: the pill and the speech note clear of its words, the box opens and closes over it, auto-scroll waits for Space (${name})`);
   }
 
+  }
   return { checks, screenshots };
 }

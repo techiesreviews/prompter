@@ -208,12 +208,12 @@ function runTo(flat, heard, j, at) {
  * a `label`, in priority order (the current section's links, then the next
  * section's); `heard` is recent recognised text. A label matches when all its
  * words are heard together as whole words (case and accents ignored) within
- * the last `tailWords` words, so a label said a while ago does not match
+ * the last eight words, so a label said a while ago does not match
  * again. When several match, the one said last wins; a tie goes to the
  * earlier candidate. Returns the candidate or null.
  */
-export function heardLink(links, heard, { tailWords = 8 } = {}) {
-  const tail = speechWords(heard).slice(-tailWords);
+export function heardLink(links, heard) {
+  const tail = speechWords(heard).slice(-8);
   let pick = null;
   let pickEnd = -1;
   for (const link of links) {
@@ -317,15 +317,6 @@ export const VOICE_FREE = { upTo: 0, at: -Infinity, open: false };
 export function voiceHeld(hold, results, now, showing) {
   if (!showing && !hold.open && now - hold.at >= VOICE_PAUSE_MS) return hold;
   return { upTo: results.length, at: now, open: results.some((r) => !r.isFinal) };
-}
-
-/**
- * A speech result event held back (voiceHeld): `voice` with none of its words followed. Once the speech
- * service has finished every result, the wait after a hand scroll (voiceAt) ends there too, and only
- * the results after these count, so the reader's first phrase after the hold is followed.
- */
-export function voiceHeldStep(voice, results) {
-  return voiceSettled(voice, results);
 }
 
 /**

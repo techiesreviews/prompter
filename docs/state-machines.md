@@ -8,7 +8,7 @@ Keep this file up to date: a change that adds, removes or guards a move also cha
 
 ## Overview
 
-13 machines: 4 explicit, 9 implicit.
+14 machines: 4 explicit, 10 implicit.
 
 | Machine | Type | Risk | What it does |
 | --- | --- | --- | --- |
@@ -24,6 +24,7 @@ Keep this file up to date: a change that adds, removes or guards a move also cha
 | Cue box from the Producer | implicit | medium | Holds up to three cues, shows one over the script, and remembers which were used or skipped. |
 | Main screen window | implicit | medium | Tracks the second window that shows pages to viewers: not open, open, or closed and cut off. |
 | Auto-scroll and voice scroll | implicit | medium | Decides what moves the text: the timer, your voice, your hand, or nothing while a cue or your own words are up. |
+| Screen that stays on | implicit | low | Asks the device to keep the screen on while you read a visible script. |
 | Speech recognition keeper | explicit | medium | Restarts the browser's speech service when it stops, and gives up after 15 seconds of failures. |
 
 ## The script stays during a take
@@ -449,6 +450,10 @@ Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.m
 
 - Only one thing moves the text at a time.
 - After a cue closes the text goes on from where it was.
+- When you scroll by hand, Snap to the line measures the current layout on each step and settle.
+  A nudge during a glide counts from the destination in pixels, even if a line wraps differently.
+  The tests in `test/snap.test.mjs` compare nearby stops with the whole page and check a wrap change mid-glide.
+  `test/browser/hand-scroll.mjs` checks wheel steps across a reminder and along wrapped rows in Everything and Text only.
 
 **Moves**
 
@@ -459,6 +464,50 @@ Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.m
 | still | voice on | voice | none | `src/app.js` startVoice |
 | voice | hand scroll or cue box | voice, held | none | `src/app.js` voiceCatchUp |
 | voice | voice off or fatal error | still | none | `src/app.js` stopVoice |
+
+## Screen that stays on
+
+The page asks for one wake lock, the browser's way to keep the screen on. The device can refuse or take it back.
+
+Type: implicit. Risk: low. Tests: `test/stay-awake.test.mjs` and `test/browser/hand-scroll.mjs`.
+
+- “auto-scroll at the bottom: count idle time from the last real movement” also covers a Your words question and a Producer cue.
+- “a request interrupted by hiding is refused after the reader returns” and its counterpart cover both orders.
+- “a lock granted while hidden goes back and the reader gets a fresh one on return” checks a late grant.
+- The browser checks Play at the bottom and Open then Back to the start.
+
+**Kept in**
+
+- `src/stay-awake.mjs` keeps `lock`, `asking`, `interrupted`, `refusedAt`, `lastUse` and `wasBusy`.
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| Off | The page holds no lock and can ask when reading resumes. |
+| Asking | The browser has yet to answer. |
+| Interrupted | The tab hid or the script closed while the browser was answering. |
+| Waiting | The browser refused a visible script less than a minute ago. |
+| On | The page holds a lock. |
+
+**Must always hold**
+
+- Hold at most one lock and make at most one request at a time.
+- Give the lock back when the script closes or the tab hides, even if the answer comes late.
+- Only actual scrolling counts as movement. Play can stay on while the text stands still.
+
+**Moves**
+
+| From | Event | To | Guard | Code |
+| --- | --- | --- | --- | --- |
+| Off | Open a script, return to its tab or resume reading | Asking | Script visible and no refusal in the last minute | `src/stay-awake.mjs` check |
+| Asking or interrupted | Browser agrees | On | Still reading, otherwise release immediately | `src/stay-awake.mjs` check |
+| Asking | Tab hides or script closes | Interrupted | Wait for that answer before asking again | `src/stay-awake.mjs` check |
+| Interrupted | Browser refuses | Off or asking again | Ask again immediately if the reader has returned | `src/stay-awake.mjs` check |
+| Asking | Browser refuses while the script stays visible | Waiting | Wait 60 seconds even if the reader switches tabs | `src/stay-awake.mjs` check |
+| Waiting | Minute passes | Off or asking again | Ask only if still reading | `src/stay-awake.mjs` check |
+| On | Scroll, key press, click or tap | On | Restart the 20 minutes. Auto-scroll counts only when the text moves. | `src/app.js` awake.used |
+| On | Tab hides, script closes, browser releases the lock or 20 idle minutes pass | Off | Follow my voice and recording restart the idle timer when they stop | `src/stay-awake.mjs` wanted, letGo |
 
 ## Speech recognition keeper
 

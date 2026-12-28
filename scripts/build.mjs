@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Builds dist/: one self-contained index.html (core, the settings table, follow, the open script's state, speech, agent, the relay's wire list and tab
-// link, the Producer's suggestions strip, camframe, the reading line, the main screen's rules, the spotlight's rules, the browser helper link, the range field + app inlined, and the range field's styles), the _headers file whose
+// Builds dist/: one self-contained index.html (the shared modules in INLINED, then app.js, and the range field's styles), the _headers file whose
 // Content-Security-Policy pins that inline script's hash, the two font files
 // (the page falls back to system fonts without them), and the browser helper's zip (helper/prompter-helper.zip).
 // Usage: node scripts/build.mjs [outDir=dist] [--host <host> | --host=<host>]
@@ -22,7 +21,7 @@ export const FONTS = ["inter-latin.woff2", "roboto-mono-latin.woff2", "OFL.txt"]
  * Shared modules inlined into the page, in this order, without `export`. A module may import names from
  * one inlined before it (`import { … } from "./wire.mjs";`): they share the page's scope, so that line is dropped.
  */
-export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/own-words.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/camframe-download.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/snap.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/spot.mjs", "src/helper.mjs", "src/ui/range-field.mjs", "src/prompter-suite.mjs"];
+export const INLINED = ["src/core.mjs", "src/settings.mjs", "src/follow.mjs", "src/own-words.mjs", "src/open-script.mjs", "src/speech.mjs", "src/agent.mjs", "src/wire.mjs", "src/relay-link.mjs", "src/suggestions.mjs", "src/camframe.mjs", "src/camframe-download.mjs", "src/obs.mjs", "src/reading-line.mjs", "src/snap.mjs", "src/next-up.mjs", "src/main-screen.mjs", "src/spot.mjs", "src/stay-awake.mjs", "src/helper.mjs", "src/ui/range-field.mjs", "src/prompter-suite.mjs"];
 
 /** The browser helper's files (helper/), zipped into one folder for the download at /helper/prompter-helper.zip. */
 export const HELPER_FILES = ["manifest.json", "background.js", "screen.js", "content.js", "spot.js", "waiting.html", "waiting.js"];
@@ -83,7 +82,7 @@ export function zipStore(entries) {
 }
 
 /** Shared component styles inlined into the page's style at its marker. */
-export const UI_CSS = ["src/ui/range-field.css"];
+const UI_CSS = ["src/ui/range-field.css"];
 
 /** Inline the page script: the shared modules, then the app, in one function scope. */
 export function pageScript(files = INLINED, source = read) {
@@ -164,7 +163,7 @@ ${host === LIVE_HOST ? "" : "  X-Robots-Tag: noindex\n"}/fonts/*
   for (const file of FONTS) copyFileSync(join(root, "fonts", file), join(dir, "fonts", file));
   mkdirSync(join(dir, "helper"), { recursive: true });
   writeFileSync(join(dir, "helper", "prompter-helper.zip"), zipStore(HELPER_FILES.map((file) => [`prompter-helper/${file}`, readFileSync(join(root, "helper", file))])));
-  return { html, headers, hash, dir };
+  return { html, headers, dir };
 }
 
 if (import.meta.main) {
