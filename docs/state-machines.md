@@ -469,6 +469,35 @@ Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.m
 
 The page asks for one wake lock, the browser's way to keep the screen on. The device can refuse or take it back.
 
+Type: implicit. Risk: low. Tests: `test/stay-awake.test.mjs` and `test/browser/hand-scroll.mjs`.
+
+- “auto-scroll at the bottom: count idle time from the last real movement” also covers a Your words question and a Producer cue.
+- “a request interrupted by hiding is refused after the reader returns” and its counterpart cover both orders.
+- “a lock granted while hidden goes back and the reader gets a fresh one on return” checks a late grant.
+- The browser checks Play at the bottom and Open then Back to the start.
+
+**Kept in**
+
+- `src/stay-awake.mjs` keeps `lock`, `asking`, `interrupted`, `refusedAt`, `lastUse` and `wasBusy`.
+
+**States**
+
+| State | Meaning |
+| --- | --- |
+| Off | The page holds no lock and can ask when reading resumes. |
+| Asking | The browser has yet to answer. |
+| Interrupted | The tab hid or the script closed while the browser was answering. |
+| Waiting | The browser refused a visible script less than a minute ago. |
+| On | The page holds a lock. |
+
+**Must always hold**
+
+- Hold at most one lock and make at most one request at a time.
+- Give the lock back when the script closes or the tab hides, even if the answer comes late.
+- Only actual scrolling counts as movement. Play can stay on while the text stands still.
+
+**Moves**
+
 | From | Event | To | Guard | Code |
 | --- | --- | --- | --- | --- |
 | Off | Open a script, return to its tab or resume reading | Asking | Script visible and no refusal in the last minute | `src/stay-awake.mjs` check |
@@ -479,10 +508,6 @@ The page asks for one wake lock, the browser's way to keep the screen on. The de
 | Waiting | Minute passes | Off or asking again | Ask only if still reading | `src/stay-awake.mjs` check |
 | On | Scroll, key press, click or tap | On | Restart the 20 minutes. Auto-scroll counts only when the text moves. | `src/app.js` awake.used |
 | On | Tab hides, script closes, browser releases the lock or 20 idle minutes pass | Off | Follow my voice and recording restart the idle timer when they stop | `src/stay-awake.mjs` wanted, letGo |
-
-`test/stay-awake.test.mjs` checks “auto-scroll at the bottom: count idle time from the last real movement” and the same rule at a Your words question and a Producer cue.
-“a request interrupted by hiding is refused after the reader returns” and its counterpart cover both orders.
-`test/browser/hand-scroll.mjs` checks that Open then Back to the start releases the lock.
 
 ## Speech recognition keeper
 
