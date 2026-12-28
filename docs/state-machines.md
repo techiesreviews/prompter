@@ -452,6 +452,7 @@ Type: implicit. Risk: medium. Tests: test/follow.test.mjs, test/own-words.test.m
 - When you scroll by hand, Snap to the line measures the current layout on each step and settle.
   A nudge during a glide counts from the destination in pixels, even if a line wraps differently.
   The tests in `test/snap.test.mjs` compare nearby stops with the whole page and check a wrap change mid-glide.
+  `test/browser/hand-scroll.mjs` checks wheel steps across a reminder and along wrapped rows in Everything and Text only.
 
 **Moves**
 
