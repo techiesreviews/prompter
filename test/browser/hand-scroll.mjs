@@ -104,6 +104,11 @@ export async function run({ browser, base, out, part }) {
     r.checked = true;
     r.dispatchEvent(new Event("change", { bubbles: true }));
   }, value);
+  const show = (page, value) => page.evaluate((v) => {
+    const input = document.querySelector(`input[name="show"][value="${v}"]`);
+    input.checked = true;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
   // After the hand scroll: the page stays where the reader put it, the line there is the one marked, and
   // reading that line moves on to the next one.
   const goesOnFromHere = async (page, here, kind) => {
@@ -620,15 +625,10 @@ export async function run({ browser, base, out, part }) {
       assert.equal(await said(), LONG_WORDS.slice(0, 5).join(" "), "the words heard so far (interim too) are marked, exactly up to the last one");
 
       // Text only draws the script again: the words marked heard come back, on the same line, both ways.
-      const show = (value) => page.evaluate((v) => {
-        const input = document.querySelector(`input[name="show"][value="${v}"]`);
-        input.checked = true;
-        input.dispatchEvent(new Event("change", { bubbles: true }));
-      }, value);
-      await show("text");
+      await show(page, "text");
       assert.equal(await page.evaluate(() => document.documentElement.dataset.textOnly), "on");
       assert.deepEqual([await said(), await cur(page)], [LONG_WORDS.slice(0, 5).join(" "), LONG], "Text only on: the same words marked heard, the same line being read");
-      await show("all");
+      await show(page, "all");
       assert.equal(await page.evaluate(() => document.documentElement.dataset.textOnly), undefined);
       assert.deepEqual([await said(), await cur(page)], [LONG_WORDS.slice(0, 5).join(" "), LONG], "Text only off: the same words marked heard, the same line being read");
 
@@ -771,12 +771,17 @@ export async function run({ browser, base, out, part }) {
     } finally { await context.close(); }
   }
 
-  {
-    const { context, page } = await start({ script: LONG_SCRIPT, sections: 1 });
+  // Leave more than four lines on each side so one step measures only part of the script.
+  for (const mode of ["all", "text"]) {
+    const { context, page } = await start({ script: SCRIPT.replace(LINES[8], `[Look up]\n${LONG}`) });
     try {
-      await say(page, "alpha rivers cross the valley");
-      await marked(page, LONG, "start on the first row of the wrapped line");
+      if (mode === "text") await show(page, mode);
+      assert.equal(await page.locator(".script").getByText("Look up", { exact: false }).count(), mode === "text" ? 0 : 1);
+      await readTo(page, 6);
       await waitForScrollStop(page);
+      await page.mouse.wheel(0, 100);
+      await waitForScrollStop(page);
+      assert.equal(await spokenAtLine(page), LONG, "one click skips the reminder and reaches the wrapped line");
       const tops = await page.evaluate(() => [...document.querySelector(".cur").getClientRects()].map(r => r.top + scrollY));
       assert.ok(tops.length >= 4, "the line wraps over at least four rows");
       const startY = await page.evaluate(() => scrollY);
@@ -788,7 +793,7 @@ export async function run({ browser, base, out, part }) {
         const moved = await page.evaluate(() => scrollY) - startY;
         assert.ok(Math.abs(moved - (tops[row] - tops[0])) <= 2, `one wheel click lands on row ${row + 1} (moved ${moved} px)`);
       }
-      ok("wheel clicks follow each wrapped row down and back up");
+      ok(`wheel clicks follow each wrapped row down and back up (Show: ${mode})`);
     } finally { await context.close(); }
   }
 
