@@ -8,7 +8,7 @@
 // - The phrase being heard when the reader scrolled (the speech service sends all of it again with every
 //   new word) was followed again from the new place, and its old words jumped back to where they were said.
 import assert from "node:assert/strict";
-import { openPasted, recorder, spokenAtLine, waitForScrollStop } from "../suite-kit.mjs";
+import { dock, openPasted, recorder, spokenAtLine, waitForScrollStop } from "../suite-kit.mjs";
 import { SPEECH_STUB } from "./page.mjs";
 
 // Four short sections of five lines, every line with words of its own, so each heard phrase names one place.
@@ -999,8 +999,11 @@ export async function run({ browser, base, out, part }) {
       await page.mouse.wheel(0, 400);
       await waitForScrollStop(page);
       assert.deepEqual(await locks(page), ["screen on"], "one lock, however much the reader scrolls");
-      await page.evaluate(() => { document.documentElement.dataset.view = "empty"; });
+      await (await dock(page, ".open-btn")).click();
+      await page.locator('#open-menu [data-action="start"]').click();
+      await page.locator('.empty [data-action="paste"]').waitFor();
       await page.waitForFunction(() => !window.__locks[0].on);
+      assert.deepEqual(await locks(page), ["screen off"]);
       ok("the screen stays on while a script is open, and may switch off again once it is closed");
     } finally { await pasted.context.close(); }
 

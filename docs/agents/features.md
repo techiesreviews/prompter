@@ -59,7 +59,7 @@ Each entry:
 
 ### F-read-03 The screen stays on while you read
 - Try: On a phone or tablet whose screen switches off after a short time, open a script and leave it alone for longer than that time. Then go back to the start screen and wait again.
-- Good: The screen stays on while the script is open, also when you read without touching it. After 20 minutes without a touch, a scroll, Follow my voice, auto-scroll or a recording it may switch off. On the start screen the device's own setting counts. A device that saves battery may refuse; the script then works as before, with no message.
+- Good: The screen can switch off 20 minutes after the last scroll, key press, click or tap. Auto-scroll counts only while the words move. Follow my voice and recording keep the screen on and give you another 20 minutes when they stop. On the start screen the device uses its own setting. If the device refuses to keep the screen on, the script still works and no message appears.
 - Files: `src/stay-awake.mjs`, `src/app.js`
 - Phone: yes
 - Spec: `test/browser/hand-scroll.mjs`

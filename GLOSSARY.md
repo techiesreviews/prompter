@@ -108,6 +108,9 @@ _Avoid_: toolbar, dock
 The script moving by itself at the chosen speed, started with the play button or Space.
 _Avoid_: play mode
 
+**Screen that stays on**:
+While you read, Prompter asks the device to keep the screen on. After 20 minutes without a scroll, key press, click or tap, the screen can switch off unless Follow my voice or a recording is running. Auto-scroll counts only while the words move.
+
 **Snap to the line**:
 How scrolling by hand settles: each small scroll glides one line onto the reading line, a flick moves several lines and lands on one, and a touch settles on the nearest line.
 _Avoid_: snap mode, step scroll
