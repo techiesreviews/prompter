@@ -53,7 +53,7 @@ export async function run({ browser, base, out }) {
     const poll = (route) => {
       const { since, timeoutMs } = route.request().postDataJSON();
       const asked = { route, since };
-      if (studio.events.length > since) return reply(asked);
+      if (studio.events.length !== since) return reply(asked); // A restarted helper can also answer with a lower number.
       asked.timer = setTimeout(reply, timeoutMs, asked);
       studio.waiting = asked;
     };
@@ -69,6 +69,7 @@ export async function run({ browser, base, out }) {
       if (pathname === "/api/active" && route.request().method() === "POST") {
         // As the real helper: every page hears of it first, then the one that chose gets its answer.
         const { id } = route.request().postDataJSON();
+        if (studio.refuse) return Promise.resolve(studio.slow).then(() => answer(route, {}, 409));
         return Promise.resolve(studio.slow).then(() => { studio.active = id; tell({ type: "active-changed", videoId: id }); return answer(route, { id }); });
       }
       if (pathname === "/api/active") return answer(route, { id: studio.active });
@@ -86,6 +87,11 @@ export async function run({ browser, base, out }) {
     await page.goto(base);
     return {
       page, files, studio, context,
+      restart(id) {
+        studio.active = id;
+        studio.events = [];
+        if (studio.waiting) reply(studio.waiting);
+      },
       save(id, text) { files[id] = text; tell({ type: "file-changed", videoId: id, role: "prompter" }); },
       choose(id) { studio.active = id; tell({ type: "active-changed", videoId: id }); },
     };
@@ -198,9 +204,40 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
 
-  { // A video chosen in this page's own list, and a file dropped before the Studio Helper has answered.
+  { // An older helper restarts with no events left to replay.
+    const { page, studio, restart, save, context } = await start();
+    await shows(page, "video one");
+    await page.locator("techies-suite .trigger").click();
+    const picker = page.locator("techies-suite .video-select");
+    studio.refuse = true;
+    const notice = page.locator("techies-suite .video-note");
+    await picker.selectOption("b");
+    await notice.waitFor({ state: "visible", timeout: 5000 });
+    assert.equal(await notice.textContent(), "Studio could not open that video.");
+    assert.equal(await picker.inputValue(), "a");
+    await shows(page, "video one");
+    const file = join(out, "studio-restored.png");
+    await page.screenshot({ path: file });
+    screenshots.push(file);
+    await page.locator("techies-suite .trigger").click();
+    await page.locator("techies-suite .trigger").click();
+    assert.equal(await notice.textContent(), "", "closing the menu clears the refusal");
+    ok("after a refusal the picker and script both show the saved video");
+    save("a", scriptOf(["Corrected first line."]));
+    await shows(page, "Corrected first line");
+    restart("b");
+    await shows(page, "video two");
+    assert.equal(await picker.inputValue(), "b");
+    save("b", scriptOf(["The next save."]));
+    await shows(page, "The next save");
+    ok("after the helper restarts at zero the new video opens and its saves come through");
+    await context.close();
+  }
+
+  for (const refuse of [false, true]) { // A file dropped before the Studio Helper has answered.
     const { page, studio, context } = await start();
     await shows(page, "Alpha reads");
+    studio.refuse = refuse;
     let answers;
     studio.slow = new Promise((go) => { answers = go; });
     await page.locator("techies-suite .trigger").click();
@@ -209,10 +246,14 @@ export async function run({ browser, base, out }) {
     await posted;
     await page.locator(".file-input").setInputFiles({ name: "newer.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the newer file"))) });
     await shows(page, "the newer file");
+    await page.evaluate(type => {
+      document.querySelector("techies-suite").addEventListener(type, () => { window.menuAnswered = true; }, { once: true });
+    }, refuse ? "techies:videorefused" : "techies:videoselect");
     answers();
+    await page.waitForFunction(() => window.menuAnswered, null, { timeout: 5000 });
     await never(page, "video two");
     await shows(page, "the newer file");
-    ok("a file opened just after a video was chosen here stays, also when the Studio Helper answers late");
+    ok(`a file opened just after a video was chosen here stays after a late ${refuse ? "refusal" : "success"}`);
     await context.close();
   }
 

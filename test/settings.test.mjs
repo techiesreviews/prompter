@@ -202,7 +202,13 @@ test("no file but the table types a storage key by hand", () => {
       assert.equal(key, "prompter-main-screen", `${file}: "${key}" looks like a storage key; add it to src/settings.mjs`);
     }
     assert.doesNotMatch(text, /\bstore\.(get|set|del)\(\s*["'`]/, `${file} reads or saves a storage key typed by hand`);
-    if (file !== "app.js") assert.doesNotMatch(text, /localStorage/, `${file} uses localStorage itself`);
+    if (file === "prompter-suite.mjs") {
+      // The build passes null as localStorage to this generated module (test/build.test.mjs).
+      assert.deepEqual(text.split("\n").filter(line => line.includes("localStorage")).map(line => line.trim()), [
+        "return typeof localStorage !== 'undefined' ? localStorage : null;",
+        "/** Read current persisted theme preference (cookie first, then localStorage). */",
+      ]);
+    } else if (file !== "app.js") assert.doesNotMatch(text, /localStorage/, `${file} uses localStorage itself`);
   }
   assert.equal((src("app.js").match(/localStorage\.(getItem|setItem|removeItem)/g) || []).length, 3, "only the page's store wrapper touches localStorage");
 });

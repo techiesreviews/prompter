@@ -171,7 +171,8 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 - What Studio sends by itself (a save, the video it has active at the start, or finds after a lost connection) never cancels a file or link: it waits until every request has ended.
 - A page that loads with a script link holds Studio back only while that link is being unpacked. A video chosen meanwhile overtakes the link (`test/browser/studio.mjs`, "a video chosen while a reloaded link still unpacks opens").
 - A video chosen again while its script is on screen counts as opened: nothing Studio sent for another video opens after it, and its own saves are followed again ("three in a row during a take").
-- A video chosen in this page's own list counts from the moment it is chosen, not from the Studio Helper's answer (`test/browser/studio.mjs`, "a file opened just after a video was chosen here stays"). Studio repeats each such choice later; that echo is never a new choice ("Studio's echoes of two videos chosen on this page").
+- A click in this page's list reserves a turn before Studio answers. A file dropped next wins. The reader waits for the answer and opens the saved video. If Studio refuses, the list and reader return to the last saved choice on that same turn. A late refusal cannot undo a newer choice. Without an answer the choice stays local. Studio's echo never counts as a new choice.
+- If an older helper restarts with a lower event number, ask again from zero. At zero, check the active video too, since there is nothing to replay. See `test/studio-bar.test.mjs` and `test/browser/studio.mjs` for refusals, later files and restarts.
 - A chosen video with no script of its own changes nothing: what was asked for before it opens, and saves of the video on screen still come through.
 
 **Moves**

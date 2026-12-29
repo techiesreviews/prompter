@@ -51,6 +51,23 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.ok(html.includes("<!--SCRIPT-START-->") && html.includes("<!--SCRIPT-END-->"));
 });
 
+test("the shared menu uses the theme cookie without reading or writing device storage", () => {
+  const file = "src/prompter-suite.mjs";
+  const suite = readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+  // techies-suite e6007e9, as generated.
+  assert.equal(createHash("sha256").update(suite).digest("hex"), "d04086d39b41844bb3a6ec71d96880eda1d40322698f0b75fb27f1929d31268b");
+  const script = pageScript([file], path => path === file ? suite : "return { suiteGetTheme, suiteSetTheme };");
+  const calls = [];
+  const storage = { getItem(key) { calls.push(key); return "dark"; }, setItem(key) { calls.push(key); } };
+  const { suiteGetTheme, suiteSetTheme } = new Function("localStorage", `return ${script.trim()}`)(storage);
+  const documentObj = { cookie: "" };
+  assert.equal(suiteGetTheme({ documentObj }), "system");
+  suiteSetTheme("light", { documentObj, hostname: LIVE_HOST });
+  assert.match(documentObj.cookie, /^techies_theme=light;.*Domain=\.techies\.tools/);
+  assert.equal(suiteGetTheme({ documentObj }), "light");
+  assert.deepEqual(calls, []);
+});
+
 test("the CSP pins the hash of the inline script", () => {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   assert.equal(script, pageScript());

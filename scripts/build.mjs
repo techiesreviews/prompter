@@ -95,6 +95,11 @@ export function pageScript(files = INLINED, source = read) {
     if (/^\s*import\s/m.test(code)) throw new Error(`${file} must not import anything`);
     const stripped = code.replace(/^export (?=(async )?function |const |let |class )/gm, "");
     if (/^export\b/m.test(stripped)) throw new Error(`${file} has an export form the build cannot strip`);
+    if (file === "src/prompter-suite.mjs") {
+      // Share the theme by cookie only. Hide device storage from the unmodified Suite copy.
+      const names = [...code.matchAll(/^export (?:function|const) (\w+)/gm)].map(match => match[1]).join(", ");
+      return `const { ${names} } = ((localStorage) => {\n${stripped}\nreturn { ${names} };\n})(null);`;
+    }
     return stripped;
   });
   return `\n(() => {\n${modules.join("\n")}\n${source("src/app.js")}\n})();\n`;

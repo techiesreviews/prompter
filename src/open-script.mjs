@@ -252,6 +252,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
   let choices = []; // the videos chosen that may still open, oldest first
   let echoes = []; // the videos chosen on this page that Studio has not repeated yet
+  let saving = null; // the menu only reports the result of its newest choice
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
   const shown = (id, text) => scripts.now.studioId === id && scripts.now.text === text;
@@ -263,10 +264,9 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (seen.studioId) active = seen.studioId;
   }
 
-  async function choose(id) {
-    if (!id) return;
+  async function choose(id, request = scripts.ask()) {
+    if (!id) { request.undo(); idle(); return; }
     active = id;
-    const request = scripts.ask();
     const choice = { id };
     choices.push(choice);
     let there = false;
@@ -329,11 +329,11 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let started = false;
   let found = null; // the video Studio had active after a lost connection: told next as chosen, but nobody chose it just now
   suite.addEventListener("techies:helperready", ({ detail }) => {
+    // Replayed events arrive after the refresh promise resolves. Keep this for the whole batch.
+    found = detail.reconnected ? detail.activeId : null;
     if (started && !detail.reconnected) return;
     if (detail.reconnected) {
       echoes = []; // what Studio said while the connection was lost never comes
-      found = detail.activeId;
-      queueMicrotask(() => { found = null; });
     }
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
@@ -341,11 +341,34 @@ export function linkStudio(suite, client, scripts, busy, open) {
     else if (!started && !scripts.now.text && !active) load(active = detail.activeId);
     started = true;
   });
-  suite.addEventListener("techies:videoselect", ({ detail }) => { echoes.push(detail.id); follow(); choose(detail.id); });
+  // Capture the change before the menu saves it, even when it answers immediately offline.
+  // Its echo may arrive before the save finishes. Neither gets a new turn over a later file.
+  function reserve(id) {
+    saving?.request.undo();
+    const pick = { id };
+    echoes.push(pick);
+    saving = { pick, request: scripts.ask() };
+    follow();
+  }
+  const picker = suite.shadowRoot?.querySelector(".video-select");
+  picker?.addEventListener("change", () => reserve(picker.value), true);
+
+  function finish({ id, restoredId }, refused) {
+    if (!saving || saving.pick.id !== id) return;
+    const { pick, request } = saving;
+    saving = null;
+    if (refused) echoes = echoes.filter(other => other !== pick);
+    if (request.out()) choose(refused ? restoredId : id, request);
+  }
+  suite.addEventListener("techies:videoselect", ({ detail }) => {
+    if (!picker) reserve(detail.id);
+    finish(detail, false);
+  });
+  suite.addEventListener("techies:videorefused", ({ detail }) => finish(detail, true));
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (event.type === "active-changed") {
       // Studio repeats what was chosen on this page, in that order: no new choice, also when another came since.
-      const at = echoes.indexOf(event.videoId);
+      const at = echoes.findIndex(pick => pick.id === event.videoId);
       echoes = at < 0 ? [] : echoes.slice(at + 1);
       if (at >= 0) return;
     }

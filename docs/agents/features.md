@@ -108,3 +108,13 @@ Each entry:
 - Phone: yes
 - Spec: `test/browser/preview-label.mjs`
 - Steps: none yet (no kit shots command)
+
+## Studio
+
+### F-studio-01 Choose a video
+- Try: Pick a video that Studio cannot save. Restart the helper with another video active and save its script.
+- Good: The list and the reader return to the saved video. After the restart both follow the new video and the reader shows its latest script. A file dropped after a choice stays open.
+- Files: `src/prompter-suite.mjs`, `src/open-script.mjs`
+- Phone: yes
+- Spec: `test/browser/studio.mjs`
+- Steps: none yet (no kit shots command)
