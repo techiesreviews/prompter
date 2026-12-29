@@ -639,8 +639,10 @@ export async function run({ browser, base, mode, dist, out, part }) {
   ok("the plain address shows the start screen: a centred card with one orange Open a script file, Paste, Wait for MCP, Try the demo, the drop hint and the privacy line; no sidebar, no bar, no script; indigo page; Inter and Roboto Mono");
 
   // Open a script file is a real button: Enter on it opens the file picker.
-  await card.locator('[data-action="open-file"]').focus();
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  const openFile = card.locator('[data-action="open-file"]');
+  await openFile.focus();
+  assert.ok(await openFile.evaluate(button => button === document.activeElement), "Open a script file has focus before Enter");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), openFile.press("Enter")]);
   // A real file on disk, last saved on a known day: the page shows that day, not today.
   const talkFile = join(out, "talk.md");
   writeFileSync(talkFile, "### **PREP**\n\n- Water\n\n### **MY TALK · 00:00**\n\nQL: Is this my file?\n\nYes, my file.");
