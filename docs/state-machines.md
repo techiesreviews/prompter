@@ -413,6 +413,7 @@ Type: implicit. Risk: medium. Tests: test/main-screen.test.mjs, test/helper.test
 
 - No page opens early while a take runs or may run (`takeRuns` in `src/obs.mjs`).
 - A page of an old script never appears after a new one opened.
+- The browser helper opens the main screen only for the live Prompter, `preview-prompter.techies.tools`, `localhost` or `127.0.0.1` (`test/helper.test.mjs`, "only the live site, current preview and local tests can ask the helper to open the main screen").
 
 **Moves**
 
