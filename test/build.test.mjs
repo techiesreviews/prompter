@@ -105,8 +105,9 @@ test("the start screen of a preview build says Preview and its version; the live
   const version = "0123456789abcdef0123456789abcdef01234567";
   const preview = (v) => build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST, version: v }).html;
   const label = `      <p data-version="${version}">Preview 0123456</p>\n`;
-  assert.ok(preview(version).includes(`${label}    </div>`), "the last line of the start screen's foot");
-  assert.equal(preview(version).replace(label, ""), html, "and the only difference from the live page");
+  const clean = preview(version);
+  assert.ok(clean.includes(`${label}    </div>`), "the last line of the start screen's foot");
+  assert.equal(clean.replace(label, ""), html, "and the only difference from the live page");
   assert.ok(preview(`${version}+`).includes(`<p data-version="${version}+">Preview 0123456+</p>`), "a build with uncommitted changes says so");
   assert.ok(preview("").includes('<p data-version="">Preview</p>'), "a copy without Git has no version to name");
   assert.doesNotMatch(html, /data-version|@PREVIEW@/);
