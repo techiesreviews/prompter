@@ -28,17 +28,17 @@ async function studio(t) {
   bar._trigger.setAttribute = () => {};
   bar.open();
   bar._helperConnected = true;
-  const scripts = openScripts();
-  const helper = { activeId: "a", videos: ["a", "b", "c"].map(id => ({ id, title: "Video " + id })) };
+  const helper = { activeId: "a", videos: ["a", "b", "c", "d"].map(id => ({ id, title: "Video " + id })) };
+  const scripts = openScripts({ held: () => Boolean(helper.taking) });
   const signal = new AbortController().signal;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
-    if (url.endsWith("/api/videos")) return Response.json(helper);
+    if (url.endsWith("/api/videos")) return helper.listFails ? failed() : Response.json(helper);
     if (opts?.method === "POST") return helper.post(JSON.parse(opts.body).id);
     if (helper.offline) throw new Error("offline");
     return Response.json({ id: helper.activeId });
   });
   const client = { readRole: async id => ({ text: "script " + id }) };
-  const reader = linkStudio(bar, client, scripts, () => false, (text, studioId, request) =>
+  const reader = linkStudio(bar, client, scripts, scripts.held, (text, studioId, request) =>
     scripts.open({ text, studioId }, { request, quiet: !request }));
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
@@ -89,7 +89,8 @@ test("a restart ignores older switches in the replay and waits for a pending fil
   const { bar, reader, scripts, helper, signal, select } = await studio(t);
   const file = scripts.ask();
   helper.activeId = "b";
-  const events = ["c", "b"].map(videoId => ({ type: "active-changed", videoId }));
+  // Seeing the current video once does not mean the replay has ended.
+  const events = ["b", "c", "b"].map(videoId => ({ type: "active-changed", videoId }));
   const polls = [];
   bar._fetchEvents = async since => {
     polls.push(since);
@@ -107,6 +108,64 @@ test("a restart ignores older switches in the replay and waits for a pending fil
   reader.idle();
   await setImmediate();
   assert.equal(scripts.now.studioId, "b");
+  assert.equal(scripts.asking, false);
+});
+
+test("after a restart a new switch survives a failed list refresh, an empty poll and a reconnect", async t => {
+  const { bar, scripts, helper, signal, select } = await studio(t);
+  const change = (seq, videoId) => ({ type: "active-changed", seq, videoId });
+  const states = [];
+  const ready = [];
+  bar.addEventListener("techies:helperready", ({ detail }) => ready.push([detail.activeId, detail.reconnected]));
+  bar._fetchEvents = async since => {
+    await setImmediate();
+    states.push([since, select.value, scripts.now.studioId, scripts.now.text]);
+    switch (states.length) {
+      case 1:
+        helper.activeId = "b";
+        return { reset: true, seq: 3, events: [change(2, "c"), change(3, "b")] };
+      case 2:
+        helper.activeId = "d";
+        helper.listFails = true;
+        return { seq: 4, events: [change(4, "d")] };
+      case 3:
+        helper.listFails = false;
+        return { seq: 4, events: [] };
+      case 4:
+        return { reset: true, seq: 0, events: [] };
+      default:
+        return null;
+    }
+  };
+  await bar._pollHelper(7, signal);
+  assert.deepEqual(ready, [["b", true], ["d", true]]);
+  assert.deepEqual(states, [
+    [7, "a", "a", "script a"],
+    [3, "b", "b", "script b"],
+    [4, "b", "d", "script d"], // Only the list is stale.
+    [4, "b", "d", "script d"],
+    [0, "d", "d", "script d"],
+  ]);
+});
+
+test("after an empty replay a new Studio switch with no list waits for the take to end", async t => {
+  const { bar, scripts, helper, signal, reader } = await studio(t);
+  helper.taking = true;
+  bar._fetchEvents = async since => {
+    if (since === 7) return { reset: true, seq: 0, events: [] };
+    if (since !== 0) return null;
+    helper.activeId = "b";
+    helper.listFails = true;
+    return { seq: 1, events: [{ type: "active-changed", videoId: "b" }] };
+  };
+  await bar._pollHelper(7, signal);
+  await setImmediate();
+  assert.equal(scripts.now.text, "script a");
+  helper.taking = false;
+  scripts.idle();
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "script b");
   assert.equal(scripts.asking, false);
 });
 

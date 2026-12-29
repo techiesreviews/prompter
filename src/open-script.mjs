@@ -324,15 +324,18 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (fits(id, over)) load(id);
   }
 
-  // The switcher repeats ready before every batch of changes. Only the first is a startup request, and one
-  // after a lost connection (`reconnected`) means saves may have been missed.
+  // Only the first ready is a startup request. After a lost connection, saves may have been missed.
   let started = false;
-  let found = null; // the video Studio had active after a lost connection: told next as chosen, but nobody chose it just now
+  let replay = null;
   suite.addEventListener("techies:helperready", ({ detail }) => {
-    // Replayed events arrive after the refresh promise resolves. Keep this for the whole batch.
-    found = detail.reconnected ? detail.activeId ?? "" : null;
+    replay = detail.reconnected ? detail : null;
     if (started && !detail.reconnected) return;
     if (detail.reconnected) {
+      // Suite sends ready inside the list refresh, then replays the whole batch when its await resumes.
+      // Queue the cleanup behind that continuation. The next poll can succeed without another ready.
+      queueMicrotask(() => queueMicrotask(() => {
+        if (replay === detail) replay = null;
+      }));
       // The menu discards replies from the previous helper. Release the turn it will never finish.
       saving?.request.undo();
       saving = null;
@@ -347,7 +350,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   // Capture the change before the menu saves it, even when it answers immediately offline.
   // Its echo may arrive before the save finishes. Neither gets a new turn over a later file.
   function reserve(id) {
-    found = null;
+    replay = null;
     saving?.request.undo();
     const pick = { id };
     echoes.push(pick);
@@ -381,7 +384,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (event.type === "active-changed") {
       // After a restart a replay can include several old switches. Only the current one matters.
-      if (found !== null && event.videoId !== found) return;
+      if (replay && event.videoId !== replay.activeId) return;
       // Studio repeats what was chosen on this page, in that order: no new choice, also when another came since.
       const at = echoes.findIndex(pick => pick.id === event.videoId);
       echoes = at < 0 ? [] : echoes.slice(at + 1);
@@ -392,7 +395,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
     const id = event.videoId;
     if (event.type === "active-changed") {
       if (id === active) return; // the one followed already
-      if (id === found) load(active = found); else choose(id);
+      if (replay) load(active = id); else choose(id);
     } else if (event.type === "file-changed" && id && (id === active || id === scripts.now.studioId) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
       // The script on screen saved, while another video found by Studio waits to open: that one goes first.
