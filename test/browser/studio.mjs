@@ -97,6 +97,14 @@ export async function run({ browser, base, out }) {
     };
   };
   const shows = (page, words) => page.locator(".script [data-k]", { hasText: words }).first().waitFor({ timeout: 5000 });
+  // A refusal can appear before Studio finishes checking which video is saved.
+  const watchPick = async (page, refuse) => {
+    await page.evaluate(type => {
+      window.menuAnswered = false;
+      document.querySelector("techies-suite").addEventListener(type, () => { window.menuAnswered = true; }, { once: true });
+    }, refuse ? "techies:videorefused" : "techies:videoselect");
+    return () => page.waitForFunction(() => window.menuAnswered, null, { timeout: 5000 });
+  };
   const never = async (page, words) => {
     await page.waitForTimeout(700); // long enough for the stand-in's answer to arrive and be drawn
     assert.equal(await page.locator(".script [data-k]", { hasText: words }).count(), 0, `"${words}" must not be shown`);
@@ -228,15 +236,21 @@ export async function run({ browser, base, out }) {
     const picker = page.locator("techies-suite .video-select");
     studio.refuse = true;
     const notice = page.locator("techies-suite .video-note");
+    const refused = await watchPick(page, true);
     await picker.selectOption("b");
+    await refused();
     await notice.waitFor({ state: "visible", timeout: 5000 });
-    assert.equal(await notice.textContent(), "Studio could not open that video.");
+    assert.equal(await notice.textContent(), "Studio could not open “\u2068Video b\u2069”.");
+    assert.equal(await notice.getAttribute("title"), "Video b");
+    assert.equal(await page.locator("techies-suite").getAttribute("refusal-note"), null);
+    assert.equal(await page.getByText("Studio could not open").count(), 1, "only the picker reports the refusal");
     assert.equal(await picker.inputValue(), "a");
     await shows(page, "video one");
     const file = join(out, "studio-restored.png");
     await page.screenshot({ path: file });
     screenshots.push(file);
     await page.locator("techies-suite .trigger").click();
+    assert.equal(await page.getByText("Studio could not open").count(), 0, "no refusal on the reading screen");
     await page.locator("techies-suite .trigger").click();
     assert.equal(await notice.textContent(), "", "closing the menu clears the refusal");
     ok("after a refusal the picker and script both show the saved video");
@@ -248,6 +262,35 @@ export async function run({ browser, base, out }) {
     save("b", scriptOf(["The next save."]));
     await shows(page, "The next save");
     ok("after the helper restarts at zero the new video opens and its saves come through");
+    await context.close();
+  }
+
+  { // A reply belongs to the menu in which the choice was made.
+    const { page, studio, context } = await start();
+    await shows(page, "video one");
+    await page.locator(".file-input").setInputFiles({ name: "local.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("my local file"))) });
+    await shows(page, "my local file");
+    studio.refuse = true;
+    let answer;
+    studio.slow = new Promise(resolve => { answer = resolve; });
+    const trigger = page.locator("techies-suite .trigger");
+    const picker = page.locator("techies-suite .video-select");
+    await trigger.click();
+    const refused = await watchPick(page, true);
+    await picker.selectOption("b");
+    await trigger.click();
+    await trigger.click();
+    answer();
+    await refused();
+    assert.equal(await picker.inputValue(), "a");
+    assert.equal(await page.locator("techies-suite .video-note").textContent(), "");
+    await never(page, "video one");
+    await shows(page, "my local file");
+    studio.refuse = false;
+    await picker.selectOption("b");
+    await shows(page, "video two");
+    assert.equal(await picker.inputValue(), "b");
+    ok("a late refusal leaves the file open and the reopened menu clear for a retry");
     await context.close();
   }
 
@@ -263,11 +306,9 @@ export async function run({ browser, base, out }) {
     await posted;
     await page.locator(".file-input").setInputFiles({ name: "newer.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the newer file"))) });
     await shows(page, "the newer file");
-    await page.evaluate(type => {
-      document.querySelector("techies-suite").addEventListener(type, () => { window.menuAnswered = true; }, { once: true });
-    }, refuse ? "techies:videorefused" : "techies:videoselect");
+    const answered = await watchPick(page, refuse);
     answers();
-    await page.waitForFunction(() => window.menuAnswered, null, { timeout: 5000 });
+    await answered();
     await never(page, "video two");
     await shows(page, "the newer file");
     ok(`a file opened just after a video was chosen here stays after a late ${refuse ? "refusal" : "success"}`);

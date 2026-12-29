@@ -25,22 +25,25 @@ async function studio(t) {
   bar._renderVideos = () => { select.value = bar._activeId; };
   bar._renderApps = () => {};
   bar._render();
+  bar._trigger.setAttribute = () => {};
+  bar.open();
   bar._helperConnected = true;
   const scripts = openScripts();
-  const helper = { activeId: "a", videos: ["a", "b", "c"].map(id => ({ id })) };
+  const helper = { activeId: "a", videos: ["a", "b", "c"].map(id => ({ id, title: "Video " + id })) };
   const signal = new AbortController().signal;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     if (url.endsWith("/api/videos")) return Response.json(helper);
     if (opts?.method === "POST") return helper.post(JSON.parse(opts.body).id);
+    if (helper.offline) throw new Error("offline");
     return Response.json({ id: helper.activeId });
   });
   const client = { readRole: async id => ({ text: "script " + id }) };
-  linkStudio(bar, client, scripts, () => false, (text, studioId, request) =>
+  const reader = linkStudio(bar, client, scripts, () => false, (text, studioId, request) =>
     scripts.open({ text, studioId }, { request, quiet: !request }));
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
   assert.equal(scripts.now.studioId, "a");
-  return { bar, scripts, helper, signal, select, async pick(id) {
+  return { bar, reader, scripts, helper, signal, select, async pick(id) {
     select.value = id;
     capture();
     await change();
@@ -49,6 +52,63 @@ async function studio(t) {
 }
 
 const refused = () => new Response(null, { status: 409 });
+const failed = () => new Response(null, { status: 503 });
+const dropped = () => { throw new Error("connection lost"); };
+const notice = "Studio could not open “\u2068Video b\u2069”.";
+
+test("a refusal leaves an open file in place", async t => {
+  const { pick, scripts, helper, select } = await studio(t);
+  const file = scripts.open({ text: "local file" });
+  helper.post = refused;
+  await pick("b");
+  assert.equal(select.value, "a");
+  assert.equal(scripts.now, file);
+  assert.equal(scripts.asking, false);
+});
+
+for (const order of ["before", "after"]) {
+  test(`a refusal preserves a file dropped ${order} the pick while it is still being read`, async t => {
+    const { pick, scripts, helper } = await studio(t);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    let file;
+    if (order === "before") file = scripts.ask();
+    const saving = pick("b");
+    if (order === "after") file = scripts.ask();
+    save.resolve(refused());
+    await saving;
+    assert.ok(file(), "the pending file still owns the next turn");
+    scripts.open({ text: "local file" }, { request: file });
+    await setImmediate();
+    assert.equal(scripts.now.text, "local file");
+    assert.equal(scripts.asking, false);
+  });
+}
+
+test("a restart ignores older switches in the replay and waits for a pending file", async t => {
+  const { bar, reader, scripts, helper, signal, select } = await studio(t);
+  const file = scripts.ask();
+  helper.activeId = "b";
+  const events = ["c", "b"].map(videoId => ({ type: "active-changed", videoId }));
+  const polls = [];
+  bar._fetchEvents = async since => {
+    polls.push(since);
+    if (since === 7) return { seq: 3, events: [] };
+    if (since === 0) return { seq: 3, events };
+    return null;
+  };
+  await bar._pollHelper(7, signal);
+  await setImmediate();
+  assert.deepEqual(polls, [7, 0, 3]);
+  assert.equal(select.value, "b");
+  assert.ok(file(), "replaying c must not cancel the file");
+  assert.equal(scripts.now.studioId, "a");
+  file.undo(); // The file could not be read. Follow the saved video again.
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.studioId, "b");
+  assert.equal(scripts.asking, false);
+});
 
 test("a refusal restores the saved video in the list and the reader until the next choice", async t => {
   const { bar, pick, scripts, helper, select } = await studio(t);
@@ -57,12 +117,96 @@ test("a refusal restores the saved video in the list and the reader until the ne
   await pick("b");
   assert.equal(scripts.now.studioId, "c");
   assert.equal(select.value, "c");
-  assert.equal(bar._videoNote.textContent, "Studio could not open that video.");
+  assert.equal(bar._videoNote.textContent, "", "a different saved video clears the old refusal");
   helper.post = id => Response.json({ id });
   await pick("a");
   assert.equal(bar._videoNote.textContent, "");
   assert.equal(select.value, "a");
   assert.equal(scripts.now.studioId, "a");
+});
+
+for (const [reason, reply] of [["refusal", refused], ["server error", failed], ["lost reply", dropped]]) {
+  test(`a ${reason} restores the saved picker without replacing a local file, then a retry works`, async t => {
+    const { bar, scripts, helper, pick, select } = await studio(t);
+    const file = scripts.open({ text: "local file" });
+    const refusals = [];
+    bar.addEventListener("techies:videorefused", event => refusals.push(event.detail));
+    helper.post = reply;
+    await pick("b");
+    assert.deepEqual(refusals, [{ id: "b", restoredId: "a" }]);
+    assert.equal(select.value, "a");
+    assert.equal(scripts.now, file);
+    assert.equal(scripts.asking, false);
+    assert.equal(bar._videoNote.textContent, notice);
+    assert.equal(bar._videoNote.title, "Video b");
+    helper.post = id => Response.json({ id });
+    await pick("b");
+    assert.equal(bar._videoNote.textContent, "");
+    assert.equal(bar._videoNote.title, "");
+    assert.equal(select.value, "b");
+    assert.equal(scripts.now.studioId, "b");
+    assert.equal(refusals.length, 1);
+  });
+}
+
+test("a lost reply still opens a video Studio saved", async t => {
+  const { bar, helper, scripts, pick, select } = await studio(t);
+  helper.post = id => { helper.activeId = id; return dropped(); };
+  await pick("b");
+  assert.equal(scripts.now.studioId, "b");
+  assert.equal(select.value, "b");
+  assert.equal(bar._videoNote.textContent, "");
+  assert.equal(scripts.asking, false);
+});
+
+test("a late refusal stays out of a reopened menu", async t => {
+  const { bar, helper, pick, select, scripts } = await studio(t);
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const saving = pick("b");
+  bar.close();
+  bar.open();
+  save.resolve(refused());
+  await saving;
+  assert.equal(bar._videoNote.textContent, "");
+  assert.equal(select.value, "a");
+  assert.equal(scripts.now.studioId, "a");
+  assert.equal(scripts.asking, false);
+});
+
+test("switching videos in Studio clears an old refusal in the open menu", async t => {
+  const { bar, helper, scripts, pick, select, signal } = await studio(t);
+  helper.post = refused;
+  await pick("b");
+  assert.equal(bar._videoNote.textContent, notice);
+  helper.activeId = "c";
+  bar._fetchEvents = async since => since === 0
+    ? { seq: 1, events: [{ type: "active-changed", videoId: "c" }] }
+    : null;
+  await bar._pollHelper(0, signal);
+  await setImmediate();
+  assert.equal(bar._videoNote.textContent, "");
+  assert.equal(bar._videoNote.title, "");
+  assert.equal(select.value, "c");
+  assert.equal(scripts.now.studioId, "c");
+});
+
+test("a restart releases the old pick even if its answer is lost", async t => {
+  const { bar, helper, scripts, pick, select, signal } = await studio(t);
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const saving = pick("b");
+  helper.activeId = "c";
+  bar._fetchEvents = async since => since === 7 ? { seq: 0, events: [] } : null;
+  await bar._pollHelper(7, signal);
+  await setImmediate();
+  assert.equal(scripts.asking, false);
+  assert.equal(scripts.now.studioId, "c");
+  save.resolve(refused());
+  await saving;
+  assert.equal(select.value, "c");
+  assert.equal(scripts.now.studioId, "c");
+  assert.equal(bar._videoNote.textContent, "");
 });
 
 for (const [result, reply] of [["refusal", refused], ["success", () => Response.json({ id: "b" })]]) {
@@ -149,7 +293,8 @@ test("a replay after reconnect never cancels a file still being read", async t =
 
 test("choosing a video without a helper answer keeps the choice local", async t => {
   const { bar, scripts, helper, pick } = await studio(t);
-  helper.post = () => { throw new Error("offline"); };
+  helper.offline = true;
+  helper.post = dropped;
   await pick("b");
   assert.equal(scripts.now.studioId, "b");
   bar._helperConnected = false;

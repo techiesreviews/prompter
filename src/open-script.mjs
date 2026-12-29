@@ -330,10 +330,13 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let found = null; // the video Studio had active after a lost connection: told next as chosen, but nobody chose it just now
   suite.addEventListener("techies:helperready", ({ detail }) => {
     // Replayed events arrive after the refresh promise resolves. Keep this for the whole batch.
-    found = detail.reconnected ? detail.activeId : null;
+    found = detail.reconnected ? detail.activeId ?? "" : null;
     if (started && !detail.reconnected) return;
     if (detail.reconnected) {
-      echoes = []; // what Studio said while the connection was lost never comes
+      // The menu discards replies from the previous helper. Release the turn it will never finish.
+      saving?.request.undo();
+      saving = null;
+      echoes = [];
     }
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
@@ -344,6 +347,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   // Capture the change before the menu saves it, even when it answers immediately offline.
   // Its echo may arrive before the save finishes. Neither gets a new turn over a later file.
   function reserve(id) {
+    found = null;
     saving?.request.undo();
     const pick = { id };
     echoes.push(pick);
@@ -357,8 +361,17 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (!saving || saving.pick.id !== id) return;
     const { pick, request } = saving;
     saving = null;
-    if (refused) echoes = echoes.filter(other => other !== pick);
-    if (request.out()) choose(refused ? restoredId : id, request);
+    if (!refused) {
+      if (request.out()) choose(id, request);
+      return;
+    }
+    echoes = echoes.filter(other => other !== pick);
+    if (!request.out()) return;
+    // A refusal is not a request to open the saved video. Give a waiting file its turn back,
+    // and only refresh a Studio script or an empty reader.
+    request.undo();
+    if (restoredId && (scripts.now.studioId || !scripts.now.text)) load(active = restoredId);
+    else idle();
   }
   suite.addEventListener("techies:videoselect", ({ detail }) => {
     if (!picker) reserve(detail.id);
@@ -367,6 +380,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
   suite.addEventListener("techies:videorefused", ({ detail }) => finish(detail, true));
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     if (event.type === "active-changed") {
+      // After a restart a replay can include several old switches. Only the current one matters.
+      if (found !== null && event.videoId !== found) return;
       // Studio repeats what was chosen on this page, in that order: no new choice, also when another came since.
       const at = echoes.findIndex(pick => pick.id === event.videoId);
       echoes = at < 0 ? [] : echoes.slice(at + 1);

@@ -20,7 +20,8 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.deepEqual(html.match(/fetch\([^,)]*/g), [
     "fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`",
     "fetch(`${base}/api/health`", "fetch(`${base}/api/events/poll`",
-    "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`", "fetch(`${this._helperBaseUrl(",
+    "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`",
+    "fetch(`${this._helperBaseUrl(", "fetch(`${this._helperBaseUrl(", // Check the saved video after a lost reply, and save a pick.
   ]);
   assert.deepEqual(html.match(/fetchImpl\([^,)]*/g), ["fetchImpl(`${root}${path}`"]);
   for (const key of ["DEFAULT_HELPER_URL", "DEFAULT_SUITE_HELPER_URL"]) {
@@ -54,8 +55,8 @@ test("the page is one self-contained file: no external scripts, styles or fetche
 test("the shared menu uses the theme cookie without reading or writing device storage", () => {
   const file = "src/prompter-suite.mjs";
   const suite = readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
-  // techies-suite e6007e9, as generated.
-  assert.equal(createHash("sha256").update(suite).digest("hex"), "d04086d39b41844bb3a6ec71d96880eda1d40322698f0b75fb27f1929d31268b");
+  // techies-suite 05fa19b, as generated.
+  assert.equal(createHash("sha256").update(suite).digest("hex"), "778dc689c31a949e87cf2718f5a7f7a8fc1d15c86d7c40ac49f03762284951aa");
   const script = pageScript([file], path => path === file ? suite : "return { suiteGetTheme, suiteSetTheme };");
   const calls = [];
   const storage = { getItem(key) { calls.push(key); return "dark"; }, setItem(key) { calls.push(key); } };

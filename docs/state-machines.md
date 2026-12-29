@@ -150,7 +150,7 @@ Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.
 
 **Kept in**
 
-- `src/open-script.mjs`, linkStudio: active, pending, choices, echoes, seen, started, loads, found; a chosen video is also a request in openScripts
+- `linkStudio` in `src/open-script.mjs` tracks active, pending, saving, choices, echoes, seen, started, loads and found. A chosen video also has a request in openScripts.
 
 **States**
 
@@ -167,12 +167,15 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 
 - The script never changes while a take keeps it, or while the page scrolls.
 - The newest chosen video wins.
-- A video the person chooses cancels every script asked for before it, also a file still being read. The exception is a choice made in the Studio app while a script opened by hand is open: that is ignored, as at any other time.
+- When a chosen video opens, it cancels earlier requests, including a file still being read. If a script opened by hand is on screen, a change in the Studio app leaves it there.
 - What Studio sends by itself (a save, the video it has active at the start, or finds after a lost connection) never cancels a file or link: it waits until every request has ended.
 - A page that loads with a script link holds Studio back only while that link is being unpacked. A video chosen meanwhile overtakes the link (`test/browser/studio.mjs`, "a video chosen while a reloaded link still unpacks opens").
 - A video chosen again while its script is on screen counts as opened: nothing Studio sent for another video opens after it, and its own saves are followed again ("three in a row during a take").
-- A click in this page's list reserves a turn before Studio answers. A file dropped next wins. The reader waits for the answer and opens the saved video. If Studio refuses, the list and reader return to the last saved choice on that same turn. A late refusal cannot undo a newer choice. Without an answer the choice stays local. Studio's echo never counts as a new choice.
-- If an older helper restarts with a lower event number, ask again from zero. At zero, check the active video too, since there is nothing to replay. See `test/studio-bar.test.mjs` and `test/browser/studio.mjs` for refusals, later files and restarts.
+- A click reserves a turn before Studio answers. A later choice or file wins. Studio's echo never counts as a new choice. See “a late refusal cannot replace a newer video or a dropped file” in `test/studio-bar.test.mjs`.
+- A refusal gives that turn back. The picker shows the saved video. A reader following Studio returns to that video, but a local file stays open and a pending file keeps its turn. See “a refusal leaves an open file in place” and “a refusal preserves a file dropped before the pick while it is still being read” in `test/studio-bar.test.mjs`.
+- After a server error or lost reply, the menu checks which video Studio saved. If the helper cannot answer either request, the choice stays local. See “a lost reply still opens a video Studio saved” and “a server error restores the saved picker without replacing a local file, then a retry works” in `test/studio-bar.test.mjs`.
+- Only the menu in which the choice was made shows the refusal, while it remains open. A retry or a change in Studio clears it. See “a late refusal leaves the file open and the reopened menu clear for a retry” in `test/browser/studio.mjs` and “switching videos in Studio clears an old refusal in the open menu” in `test/studio-bar.test.mjs`.
+- After a helper restart, release any pick the old helper can no longer answer. If the event number fell, an older helper may replay several switches from zero. Follow only the current video. See “a restart ignores older switches in the replay and waits for a pending file” and “after a helper restart at zero the reader hears of the active video once” in `test/studio-bar.test.mjs`.
 - A chosen video with no script of its own changes nothing: what was asked for before it opens, and saves of the video on screen still come through.
 
 **Moves**
@@ -181,6 +184,7 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | --- | --- | --- | --- | --- |
 | following | another video chosen | loading | reader not busy | `src/open-script.mjs` choose |
 | following | another video chosen while busy | waiting | none | `src/open-script.mjs` choose |
+| waiting for Studio | choice refused | previous request resumes or Studio refreshes | keep a local file open | `src/open-script.mjs` finish, load |
 | following | Studio sends a save | loading | reader not busy, no request out | `src/open-script.mjs` load |
 | following | Studio sends a save while busy or while a request is out | waiting | none | `src/open-script.mjs` load |
 | waiting, chosen | reader free | loading | no newer request can still open | `src/open-script.mjs` turn |

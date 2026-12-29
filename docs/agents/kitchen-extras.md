@@ -14,7 +14,8 @@ file wins.
   the tests and then puts that commit there (`.github/workflows/checks.yml`); when the tests fail, the
   version that was there stays. Its start screen says Preview and the commit. `npm run deploy:preview` puts
   the working folder's build there by hand and never touches the live Worker. The old address,
-  https://preview.prompter.techies.tools, shows the same build.
+  https://preview.prompter.techies.tools, shows the same build. Of the two preview addresses,
+  only https://preview-prompter.techies.tools can use the browser helper.
 - **Checks:** `kit unit` (all of `test/*.test.mjs`, about 2 s; `--affected` for a quick pass) on
   every change. The tests build the page themselves.
 - **Own check commands** (`scripts/agents/project.d/`):
