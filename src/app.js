@@ -2483,7 +2483,14 @@ let placingHeld = null;
 // The window that wait sends to: the newest Connect's, or the new main screen a page opened after the
 // waiting window was closed.
 let placingWin = null;
-const PLACING_NOTE = ". Waiting for window placement permission.";
+// The words in a new main screen's own window: what the last page held back was, and a permission still pending.
+function waitingNote(asking) {
+  const says = [
+    skip.url && `The last page (${skip.site}) was not sent again because it may disconnect this window.`,
+    asking && "Waiting for window placement permission.",
+  ].filter(Boolean);
+  return says.length ? `Main screen. ${says.join(" ")}` : "Main screen";
+}
 function drawWaiting(win, asking) {
   const doc = win.document;
   doc.title = "Main screen";
@@ -2491,9 +2498,7 @@ function drawWaiting(win, asking) {
   const note = doc.createElement("p");
   note.dataset.note = "";
   note.style.margin = "0";
-  note.textContent = "Main screen"
-    + (skip.url ? `. The last page (${skip.site}) was not sent again because it may disconnect this window.` : "")
-    + (asking ? PLACING_NOTE : "");
+  note.textContent = waitingNote(asking);
   doc.body.replaceChildren(note);
 }
 function askScreens() {
@@ -2566,13 +2571,11 @@ function connect() {
     if (win === mainWin) {
       try {
         if (win.location.href === "about:blank") {
-          const note = win.document.querySelector("[data-note]");
-          const text = note.textContent.replace(PLACING_NOTE, "");
           if (area) {
             win.moveTo(area.left, area.top);
             win.resizeTo(area.width, area.height);
           }
-          note.textContent = text;
+          win.document.querySelector("[data-note]").textContent = waitingNote(false);
         }
       } catch { /* already showing another site: it stays where it is */ }
     }

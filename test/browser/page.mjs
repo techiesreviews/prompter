@@ -3910,6 +3910,28 @@ export async function run({ browser, base, mode, dist, out, part }) {
   assert.deepEqual(muteVisits, [`${base}/fonts/OFL.txt?next=1`], "then the pages pre-open in windows of their own (TOOLS-540); the page that came during the wait goes on the main screen and stays (sent once)");
   assert.deepEqual(await ML.evaluate(() => window.__moved), [], "with no answer the window stays where it is");
   await muteCtx.close();
+  // A link button opened the main screen and its window closed at once, so that page is held back; the first
+  // Connect then asks for window placement: the waiting window says both, one full stop after each sentence.
+  const bothCtx = await browser.newContext(DESKTOP);
+  await bothCtx.addInitScript(NO_SPEECH);
+  await bothCtx.addInitScript(DENY_LATER);
+  const BW = await bothCtx.newPage();
+  watch(BW, "main screen placement, a page held back");
+  await BW.goto(await makeLink(`### **INTRO · 00:00**\n\n- Licence: ${base}/fonts/OFL.txt\n\nA page at the reading line.\nIts window is closed at once.\n`, "lex", base));
+  await BW.locator(".section").first().waitFor();
+  const [cutWin] = await Promise.all([bothCtx.waitForEvent("page"), BW.locator(".links .link").first().click()]);
+  await cutWin.waitForURL(`${base}/fonts/OFL.txt`);
+  await cutWin.close();
+  await BW.waitForFunction(() => document.querySelector("#screen-toggle").dataset.on === "cut");
+  const [bothWin] = await Promise.all([bothCtx.waitForEvent("page"), viaPop(BW, ".screen")]);
+  await bothWin.locator("[data-note]").waitFor();
+  const heldBack = "Main screen. The last page (127.0.0.1) was not sent again because it may disconnect this window.";
+  assert.equal(await bothWin.locator("[data-note]").textContent(), `${heldBack} Waiting for window placement permission.`, "the page held back and the pending permission, one sentence each");
+  await shot(bothWin, "main-screen-waiting-held-page");
+  await BW.evaluate(() => window.__deny());
+  await bothWin.waitForFunction((text) => document.querySelector("[data-note]").textContent === text, heldBack);
+  await bothCtx.close();
+  ok("the waiting window with a page held back and the permission pending says each in one sentence, and drops the second once it is answered");
   // A link chosen by hand during the wait is the newest choice: the page held before it is not sent
   // over it when the answer comes.
   const pickCtx = await browser.newContext(DESKTOP);
