@@ -259,7 +259,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let loads = 0; // counts what Studio sent by itself, so an older read that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
   let choices = []; // the videos chosen that may still open, oldest first: { id, request, here: picked on this page }
-  let known = []; // the videos picked here, or found by the menu, whose switch Studio has not told yet: { id }
+  let known = []; // the videos picked here, or found by the menu, whose switch Studio has not told yet: { id, again }
   let saving = null; // the newest pick, until the menu answers: { id, request, told: Studio has said that it has it }
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
@@ -311,7 +311,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
       loads++;
       reading = null;
       if (pending?.id !== choice.id) pending = null;
-    } else if (active === choice.id && choices.length) active = choices.at(-1).id;
+    } else if (active === choice.id) active = waiting()?.id ?? active;
     request.undo(); // it opened nothing: what was asked for before it may
     idle();
   }
@@ -364,12 +364,18 @@ export function linkStudio(suite, client, scripts, busy, open) {
     followSaved(id);
   }
 
-  /** The newest pick is over: its turn goes to what was asked for before it. */
-  function drop() {
+  /** The newest pick is settled, and given back. */
+  function settle() {
     const pick = saving;
     saving = null;
-    pick?.request.undo();
+    // The switch Studio told of may have been an earlier one to the same video: until a new choice comes from
+    // Studio, it may tell of that video once more (`again`).
+    if (pick?.told) known.push({ id: pick.id, again: true });
+    return pick;
   }
+
+  /** The newest pick is over: its turn goes to what was asked for before it. */
+  const drop = () => settle()?.request.undo();
 
   // A pick made here that waits for a take stays, whatever the menu finds after a restart in that take, except the
   // pick made after it.
@@ -414,15 +420,14 @@ export function linkStudio(suite, client, scripts, busy, open) {
   /** The newest pick stands: it opens on its own turn. */
   function finish(id) {
     if (!saving || saving.id !== id) return;
-    const { request } = saving;
-    saving = null;
+    const { request } = settle();
     told = id;
     request.unsure = false;
     if (request.out()) choose(id, request); else followSaved(id);
   }
   suite.addEventListener("techies:videoselect", ({ detail }) => {
     if (!picker) reserve(detail.id);
-    finish(detail.id);
+    if (saving) finish(detail.id); else followSaved(detail.id); // its turn went back when Studio told of another video
   });
   suite.addEventListener("techies:videorefused", ({ detail }) => {
     if (!saving || saving.id !== detail.id) return;
@@ -431,19 +436,23 @@ export function linkStudio(suite, client, scripts, busy, open) {
   });
 
   function switched(id, numbered) {
-    const pick = saving?.id === id && known.includes(saving) ? saving : known.find((one) => one.id === id);
+    // Oldest first, as Studio tells them. What the menu says after a restart is not Studio telling it.
+    const pick = !numbered && batch?.reconnected ? null : known.find((one) => one.id === id)
+      ?? (saving?.told && saving.id === id ? saving : null);
     known = known.filter((one) => one !== pick);
     // The list is newer than the switches that came with it. Only the video it names matters.
     const old = batch && id !== batch.activeId;
-    if (pick && pick === saving && !old) saving.told = true;
-    else if (saving?.told || (pick && pick === saving)) drop(); // Studio has gone on to another video
+    const other = saving?.told && saving.id !== id;
+    if (pick && pick === saving) saving.told = true;
+    if (other || (old && saving?.told)) drop(); // Studio has gone on to another video
     if (old || stays(id)) return;
-    if (!numbered && saving) { // Studio numbers its switches. The menu looked this one up after a failed save.
+    if (!numbered && saving && saving.id !== id) { // Studio numbers its switches. The menu looked this one up after a failed save.
       drop();
       found(id);
       return;
     }
     told = id;
+    if (!pick) known = known.filter((one) => !one.again);
     if (id === active) return;
     if (pick || batch?.reconnected) followSaved(id);
     else if (scripts.now.studioId || !scripts.now.text || waiting()) choose(id);

@@ -139,6 +139,13 @@ async function story(t, seed, inStudio) {
 
 // ORDERS=20000 FROM=1 node --test test/studio-orders.test.mjs plays more of them.
 const ORDERS = Number(process.env.ORDERS || 500), FROM = Number(process.env.FROM || 1);
+test("orders that once went wrong end right", async (t) => {
+  const wrong = [];
+  for (const seed of [106329, 120865, 137855, 140274, 152545, 168186]) wrong.push(...await story(t, seed, true));
+  for (const seed of [4665, 7211, 11885]) wrong.push(...await story(t, seed, false), ...await story(t, seed, true));
+  assert.deepEqual(wrong, []);
+});
+
 for (const inStudio of [true, false]) {
   test(`picks, files, saves, takes and restarts in ${ORDERS} random orders${inStudio ? ", with switches in Studio itself" : ""}: menu, reader and Studio agree, and nothing stays waiting`, async (t) => {
     const wrong = [];

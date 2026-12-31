@@ -498,6 +498,27 @@ test("a save of the old video in a replay never takes the place of the video Stu
   }
 });
 
+test("a switch in Studio to the video picked here, then the pick's own, keep the turn of a file asked for in between", async t => {
+  const { bar, pick, scripts, helper, signal } = await studio(t);
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const saving = pick("b");
+  const file = scripts.ask();
+  helper.activeId = "b";
+  helper.listFails = true;
+  const replies = [{ seq: 1, events: [switched(1, "b")] }, { seq: 2, events: [switched(2, "b")] }];
+  bar._fetchEvents = async () => replies.shift() ?? null;
+  await bar._pollHelper(0, signal);
+  await setImmediate();
+  assert.ok(file());
+  save.resolve(Response.json({ id: "b", seq: 2 }));
+  await saving;
+  file.undo();
+  await setImmediate();
+  assert.equal(scripts.now.studioId, "b");
+  assert.equal(scripts.asking, false);
+});
+
 test("a restart in a take leaves a pick that waits for its end, also when Studio repeats a switch to another video", async t => {
   for (const events of [[], [switched(31, "c")]]) {
     const { bar, pick, scripts, helper, signal, reader, requests } = await studio(t);
