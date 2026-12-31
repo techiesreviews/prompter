@@ -47,10 +47,12 @@ file wins.
     `kit specs --help` names the settings.
     Screenshots and close-ups (`*-close-up-*`, `range-field-*`) land in the evidence folder; open the
     close-ups first, they are a fraction of a full page.
+  - `kit shots --steps test/ux/<name>.steps.mjs --out DIR` for one feature's pictures at 390 and 1280 px;
+    `kit ux` runs it for each feature with a Steps file.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.
 - **Shared file:** none.
-- **Docs the shared rulebook names:** no runner guide, issue tracker guide, UX rulebook or
-  routines yet. Design rules: `AGENTS.md` and the kit's house style. The shared slider:
+- **Docs the shared rulebook names:** no runner guide, issue tracker guide or routines yet.
+  Design rules: `AGENTS.md`, the kit's house style and `docs/agents/ux-rulebook.md`. The shared slider:
   `src/ui/README.md`.
 
 ## Visible changes
