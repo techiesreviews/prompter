@@ -28,13 +28,16 @@ export async function takePictures({ browser, base, steps, out, widths }) {
 }
 
 // In the page: what sticks out sideways and, on a phone, controls in reach that are smaller than a finger.
-function measure(phone) {
+// It looks inside open shadow roots too (the Studio menu), each with its own hit test.
+export function measure(phone) {
   const found = [], say = (kind, el, detail) => found.push({ kind, selector: [el.localName, ...el.classList].slice(0, 3).join("."), detail });
   const { scrollWidth } = document.documentElement;
   if (scrollWidth > innerWidth) say("overflow", document.documentElement, `${scrollWidth} wide on a ${innerWidth} screen`);
-  if (phone) for (const el of document.querySelectorAll("button, a[href], select, input")) {
+  const roots = [document];
+  for (const root of roots) for (const el of root.querySelectorAll("*")) if (el.shadowRoot) roots.push(el.shadowRoot);
+  if (phone) for (const el of roots.flatMap((root) => [...root.querySelectorAll("button, a[href], select, input")])) {
     const r = el.getBoundingClientRect();
-    if (r.width && Math.min(r.width, r.height) < 43.5 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) say("tap-target", el, `${el.ariaLabel ?? el.textContent.trim().slice(0, 30)}: ${Math.round(r.width)} x ${Math.round(r.height)}`);
+    if (r.width && Math.min(r.width, r.height) < 43.5 && el.contains(el.getRootNode().elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) say("tap-target", el, `${el.ariaLabel ?? el.textContent.trim().slice(0, 30)}: ${Math.round(r.width)} x ${Math.round(r.height)}`);
   }
   return found;
 }

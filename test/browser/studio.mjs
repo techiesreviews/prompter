@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { videoKey } from "../../src/obs.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
+import { measure } from "../ux/pictures.mjs";
 
 const HELPER = "http://127.0.0.1:47830";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -35,7 +36,7 @@ const SLOW_UNPACKING = () => {
 
 /** Starts pages beside a stand-in Studio Helper (test/ux/ uses it too). `save` and `choose` do what Studio does. */
 export function besideStudio({ browser, base, device = { viewport: { width: 1366, height: 900 } } }) {
-  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
+  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null, titles = {} } = {}) => {
     const context = await browser.newContext({ ...device, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
     const studio = { active, events: [], waiting: null };
@@ -61,7 +62,7 @@ export function besideStudio({ browser, base, device = { viewport: { width: 1366
       const { pathname } = new URL(route.request().url());
       if (route.request().method() === "OPTIONS") return answer(route, {});
       if (pathname === "/api/health") return answer(route, { ok: true });
-      if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: `Video ${id}` })), activeId: studio.active });
+      if (pathname === "/api/videos") return answer(route, { videos: Object.keys(files).map((id) => ({ id, title: titles[id] ?? `Video ${id}` })), activeId: studio.active });
       if (pathname === "/api/active" && route.request().method() === "POST") {
         // As the real helper: every page hears of it first, then the one that chose gets its answer.
         const { id } = route.request().postDataJSON();
@@ -458,6 +459,50 @@ export async function run({ browser, base, out }) {
     await shows(page, "My own pasted line");
     ok("a script opened by hand is never replaced by Studio");
     await context.close();
+  }
+
+  { // Phones: the menu stays on the screen with its longest message, and every control in it fits a finger.
+    const title = "Zo bouw je een website met AI \u05d0\u05d9\u05da \u05dc\u05d1\u05e0\u05d5\u05ea \u05d0\u05ea\u05e8 \u4f7f\u7528\u4eba\u5de5\u667a\u80fd\u5efa\u7acb\u7f51\u7ad9 and everything that went wrong along the way";
+    for (const [width, height] of [[568, 320], [844, 390], [320, 568], [390, 844], [430, 932]]) {
+      const size = `${width} x ${height}`;
+      const phone = besideStudio({ browser, base, device: { viewport: { width, height }, isMobile: true, hasTouch: true } });
+      const { page, studio, context } = await phone({ titles: { b: title } });
+      await shows(page, "Alpha reads");
+      const inside = async (what) => assert.deepEqual(await what.evaluate((el) => {
+        const { left, top, right, bottom } = el.getBoundingClientRect();
+        return [left, top, innerWidth - right, innerHeight - bottom].map(Math.round).filter((room) => room < 0);
+      }), [], `${what} is on the screen at ${size}`);
+      await inside(page.locator(".dock"));
+      await page.locator("techies-suite .trigger").tap();
+      const picker = page.locator("techies-suite .video-select");
+      await picker.waitFor();
+      studio.refuse = true;
+      const refused = await watchPick(page, true);
+      await picker.selectOption("b");
+      await refused();
+      await page.locator("techies-suite .video-note").filter({ hasText: "could not open" }).waitFor();
+      const file = join(out, `studio-refused-${width}x${height}.png`);
+      await page.screenshot({ path: file });
+      screenshots.push(file);
+      await inside(page.locator("techies-suite .pop"));
+      await inside(picker);
+      // The bar's own buttons are narrower below 375px, so that all of them fit.
+      const small = async () => (await page.evaluate(measure, true)).filter(({ kind, selector }) => kind === "tap-target" && !selector.startsWith("button.dock-btn")).map(({ detail }) => detail);
+      assert.deepEqual(await small(), [], `every control in reach fits a finger at ${size}`);
+      const last = page.locator("techies-suite .apps-link");
+      await last.scrollIntoViewIfNeeded();
+      await inside(last);
+      assert.deepEqual(await small(), [], `also at the end of the menu at ${size}`);
+      studio.refuse = false;
+      await picker.scrollIntoViewIfNeeded();
+      await picker.selectOption("b");
+      await shows(page, "video two");
+      // The check itself sees a control that is too small inside the menu.
+      await picker.evaluate((el) => { el.style.blockSize = "30px"; });
+      assert.match((await small()).join(), /^Active video: \d+ x 30$/);
+      await context.close();
+    }
+    ok("on a phone, upright or on its side, the menu stays on the screen after a refusal and its controls fit a finger");
   }
 
   return { checks, screenshots };

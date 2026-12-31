@@ -121,7 +121,7 @@ Each entry:
 
 ### F-studio-01 Choose a video
 - Try: The Studio browser test makes the helper refuse a choice, then lets the next attempt succeed. It also restarts the helper with another video active and saves its script.
-- Good: Only the open menu shows the refusal. The picker returns to the saved video. The reader keeps a local file or follows the saved Studio script. After a restart it follows the active video's latest script.
+- Good: Only the open menu shows the refusal. The picker returns to the saved video. The reader keeps a local file or follows the saved Studio script. After a restart it follows the active video's latest script. On a phone, also on its side, the whole menu stays on the screen and scrolls when it is too tall.
 - Files: `src/prompter-suite.mjs`, `src/open-script.mjs`
 - Phone: yes
 - Spec: `test/browser/studio.mjs`

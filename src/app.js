@@ -4418,6 +4418,21 @@ if (navigator.wakeLock) {
   setInterval(awake.check, 1000); // Check for idle time and the end of voice following or recording.
 }
 
+// The Studio menu comes from techies-suite as it is. On this page it opens above the bar, so it may not grow past the
+// top of a low window, and on touch screens its controls get the 44px of all others.
+const MENU_CSS = `
+  .pop { max-block-size: calc(100dvh - var(--menu-free)); overflow-y: auto; overscroll-behavior: contain; }
+  @media (pointer: coarse) {
+    :host([placement="dock"]) .trigger, .theme-btn, .apps-link { inline-size: 44px; block-size: 44px; }
+    .video-select, .app { block-size: 44px; }
+  }
+`;
+{
+  const { shadowRoot } = $("techies-suite");
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(MENU_CSS);
+  shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets, sheet];
+}
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
   () => autoOn || voiceOn || scripts.held(),
   (text, studioId, request) => {

@@ -433,6 +433,8 @@
     display: flex; align-items: center; gap: 4px; padding: 6px;
     background: var(--panel); border-radius: 18px; box-shadow: var(--shadow);
   }
+  /* What the Studio menu leaves free under and above itself: the bar, the page's edge and 8px at the top (MENU_CSS in app.js). */
+  .dock > techies-suite { --menu-free: calc(82px + env(safe-area-inset-bottom, 0px)); }
   :root[data-view="empty"] :is(.dock, .reading-line, .read-veil, .script, .toast, .next-up, .rec, .rec-rail, .edge) { display: none; }
   /* Scrolling down tucks the bar away; scrolling up or the bottom edge brings it back. */
   .dock[data-tucked="true"] { opacity: 0; }
@@ -973,6 +975,7 @@
     .dock > techies-suite {
       position: absolute; inset-inline-start: 0; inset-block-end: calc(100% + 6px);
       padding: 5px; background: var(--panel); border-radius: 12px;
+      --menu-free: calc(140px + env(safe-area-inset-bottom, 0px));
     }
   }
   @media (max-width: 374px) {
