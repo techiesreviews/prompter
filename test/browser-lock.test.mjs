@@ -28,7 +28,7 @@ function project(t) {
   const root = mkdtempSync(join(tmpdir(), "prompter-browser-lock-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const dir of ["scripts/agents", "test/browser", "test/ux", "state"]) mkdirSync(join(root, dir), { recursive: true });
-  for (const file of ["scripts/agents/prompter-kit.mjs", "test/specs-ports.mjs"]) copyFileSync(own(file), join(root, file));
+  for (const file of ["scripts/agents/prompter-kit.mjs", "scripts/agents/kit", "test/specs-ports.mjs"]) copyFileSync(own(file), join(root, file));
   writeFileSync(join(root, "package.json"), '{ "type": "module" }');
   writeFileSync(join(root, "scripts/agents/kit.json"), "{}");
   writeFileSync(join(root, "scripts/build.mjs"), "export const build = () => ({ html: '' });\n");
@@ -43,7 +43,8 @@ function project(t) {
     free: () => spawnSync("flock", ["-n", lock, "true"]).status === 0,
     start(command, extra = {}) {
       const args = command === "shots" ? ["shots", "--steps", "any.mjs", "--out", join(root, "pictures")] : [command];
-      const child = spawn(process.execPath, [join(root, "scripts/agents/prompter-kit.mjs"), ...args], { cwd: root, env: { ...env, ...extra } });
+      // Through a shell that stays in between, as kit's own launcher does.
+      const child = spawn("sh", ["-c", '"$@"; exit $?', "sh", process.execPath, join(root, "scripts/agents/prompter-kit.mjs"), ...args], { cwd: root, env: { ...env, ...extra } });
       t.after(() => child.kill("SIGKILL"));
       const job = { text: "" };
       for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => { job.text += d; });
@@ -88,10 +89,23 @@ test("a run started by the lock's holder, as kit pr does, goes on without waitin
   const held = await kitMachineLock("browser-run", { owner: "landing", env: p.env });
   t.after(() => held.release());
   for (const command of ["specs", "shots"]) {
-    const run = p.start(command);
+    const run = p.start(command, command === "shots" ? { KIT_LIB_MJS: "" } : {}); // without it, the launcher names the Kit
     await until(() => p.log().includes(`end ${command}`), () => `${command} runs inside the holder's lock: ${run.text}`);
     assert.equal(await run.ended, 0, run.text);
     assert.doesNotMatch(run.text, /waiting for/);
     assert.ok(!p.free(), "the holder still has it");
   }
+});
+
+test("when the parents cannot be read, a run waits for the lock as usual instead of failing", { skip }, async (t) => {
+  const p = project(t);
+  mkdirSync(join(p.root, "bin"));
+  writeFileSync(join(p.root, "bin/ps"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const { kitMachineLock } = await import(pathToFileURL(kitLib));
+  const held = await kitMachineLock("browser-run", { owner: "other", env: p.env });
+  t.after(() => held.release());
+  const run = p.start("specs", { PATH: `${join(p.root, "bin")}:${process.env.PATH}` });
+  await until(() => run.text.includes("specs: waiting for other's full browser run"), () => run.text);
+  await held.release();
+  assert.equal(await run.ended, 0, run.text);
 });

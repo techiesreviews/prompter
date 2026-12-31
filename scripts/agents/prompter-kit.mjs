@@ -255,7 +255,8 @@ async function holdBrowserLock() {
   // `kit pr` holds the lock around the suites it starts and only its pid in the lock file tells: never wait for a parent.
   let holder = "";
   try { holder = readFileSync(join(kitStateDir(), "browser-run.lock"), "utf8").split(" ")[0]; } catch { /* never taken yet */ }
-  for (let pid = holder ? String(process.ppid) : ""; Number(pid) > 1; pid = run("ps", ["-o", "ppid=", "-p", pid]).trim()) if (pid === holder) return;
+  const parent = (pid) => { try { return run("ps", ["-o", "ppid=", "-p", pid]).trim(); } catch { return ""; } }; // it may have just ended
+  for (let pid = holder ? String(process.ppid) : ""; Number(pid) > 1; pid = parent(pid)) if (pid === holder) return;
   const lock = await kitMachineLock("browser-run", { onWait: (owner) => console.log(`${command}: waiting for ${owner}'s full browser run`) });
   if (lock.missing) console.log(`${command}: problem: flock is not installed, so browser runs are not kept one at a time (install util-linux)`);
   cleanups.push(lock.release);
