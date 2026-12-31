@@ -141,7 +141,7 @@ async function story(t, seed, inStudio) {
 const ORDERS = Number(process.env.ORDERS || 500), FROM = Number(process.env.FROM || 1);
 test("orders that once went wrong end right", async (t) => {
   const wrong = [];
-  for (const seed of [1050416, 106329, 120865, 137855, 140274, 152545, 168186]) wrong.push(...await story(t, seed, true));
+  for (const seed of [5016666, 1050416, 106329, 120865, 137855, 140274, 152545, 168186]) wrong.push(...await story(t, seed, true));
   for (const seed of [4665, 7211, 11885]) wrong.push(...await story(t, seed, false), ...await story(t, seed, true));
   assert.deepEqual(wrong, []);
 });

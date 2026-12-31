@@ -547,6 +547,32 @@ test("a new switch in Studio to a video picked here before still beats a file th
   assert.equal(await opens, false);
 });
 
+test("a switch back to the video on screen ends a late saved pick that waits for a take", async t => {
+  const { bar, pick, scripts, helper, signal, reader } = await studio(t);
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const saving = pick("b");
+  const tell = async (seq, id) => {
+    helper.activeId = id;
+    let polls = 0;
+    bar._fetchEvents = async () => polls++ ? null : { seq, events: [switched(seq, id)] };
+    await bar._pollHelper(seq - 1, signal);
+    await setImmediate();
+  };
+  await tell(1, "c");
+  assert.equal(scripts.now.text, "script c");
+  helper.taking = true;
+  save.resolve(Response.json({ id: "b", seq: 2 }));
+  await saving;
+  await tell(3, "c");
+  helper.taking = false;
+  scripts.idle();
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "script c");
+  assert.equal(scripts.asking, false);
+});
+
 test("a restart in a take leaves a pick that waits for its end, also when Studio repeats a switch to another video", async t => {
   for (const events of [[], [switched(31, "c")]]) {
     const { bar, pick, scripts, helper, signal, reader, requests } = await studio(t);

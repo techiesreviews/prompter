@@ -351,6 +351,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   /** The video Studio has, which is no new choice: a file keeps its turn, and a script opened by hand stays. */
   function followSaved(id) {
     if (!id) { idle(); return; }
+    follow(); // look at the script on screen first, so it does not count as newer than this video later
     told = id;
     const choice = waiting();
     if (choice) aim(choice, active = id);
