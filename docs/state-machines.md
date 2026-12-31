@@ -150,7 +150,7 @@ Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.
 
 **Kept in**
 
-- `linkStudio` in `src/open-script.mjs` tracks active, told, pending, reading, saving, choices, echoes, seen, started, loads and batch. A chosen video also has a request in openScripts.
+- `linkStudio` in `src/open-script.mjs` tracks active, told, pending, reading, saving, choices, known, seen, started, loads and batch. A chosen video also has a request in openScripts.
 
 **States**
 
@@ -158,7 +158,7 @@ Type: implicit. Risk: high. Tests: `test/browser/studio.mjs`; `test/open-script.
 | --- | --- |
 | not following | active is empty |
 | following | active holds a video id |
-| picked | saving holds a video picked in the menu here that Studio has not confirmed: its request keeps its place, unsure, and holds nothing up |
+| picked | saving holds a video picked in the menu here that the menu has not answered: its request keeps its place, unsure, and holds nothing up |
 | waiting | a chosen video's request waits for its turn(), or pending holds what Studio sent by itself while it could not open |
 | loading | the video's script is being read |
 
@@ -168,20 +168,22 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 
 - The script never changes while a take keeps it, or while the page scrolls.
 - The newest chosen video wins.
-- The reader follows the video Studio has now, whatever the order of the messages, and only a new choice gets a new turn. `test/studio-orders.test.mjs` plays 1000 random orders of picks, files, saves, takes and restarts, and checks that the menu, the reader and Studio agree at the end and that no request stays.
-- A pick without an answer holds nothing up, as the menu does not always say how it ended. See “switching back in Studio ends a pick whose answer comes …” in `test/studio-bar.test.mjs`.
+- The reader follows the video Studio has now, whatever the order of the messages, and only a new choice gets a new turn. `test/studio-orders.test.mjs` plays 1000 random orders of picks, files, saves, takes, restarts and lists that fail to load. It checks that the menu, the reader and Studio agree at the end, that no request stays, and that later switches in Studio never replace a file.
+- Only the menu's answer uses a pick's turn. `known` remembers every video picked here, and every one the menu found, until Studio tells of that switch, also across restarts. Such a message is no new choice. See “picks still unanswered at a restart are known when Studio repeats them …” in `test/studio-bar.test.mjs`.
+- A pick that was never saved stays in `known`. The next switch to that video in Studio is then followed, but does not overtake a file that waits.
+- A pick without an answer holds nothing up, as the menu does not always say how it ended. It leaves the queue once Studio has gone on to another video. See “switching back in Studio ends a pick whose answer comes …” in `test/studio-bar.test.mjs`.
 - What the menu looks up after a failed save is no new choice: a file keeps its turn. See “a failed save that finds another video in Studio keeps the turn of a file dropped after the pick …” in `test/studio-bar.test.mjs`.
 - A save of the video on screen never overtakes another video that waits or is being read. See “a save of the old video in a replay never takes the place of the video Studio switched to” in `test/studio-bar.test.mjs`.
-- One exception: a pick made here that waits for a take to end stays, also when the menu finds another video after a helper restart in that take. See “three in a row during a take …” in `test/open-script.test.mjs`. The menu then shows the other video until the next choice.
+- One exception: a pick made here that waits for a take to end stays, also when the menu finds another video after a helper restart in that take, or the helper repeats a switch to it. See “three in a row during a take …” in `test/open-script.test.mjs` and “a restart in a take leaves a pick that waits for its end …” in `test/studio-bar.test.mjs`. The menu then shows the other video until the next choice.
 - When a chosen video opens, it cancels earlier requests, including a file still being read. If a script opened by hand is on screen, a change in the Studio app leaves it there.
 - What Studio sends by itself (a save, the video it has active at the start, or finds after a lost connection) never cancels a file or link: it waits until every request has ended.
 - A page that loads with a script link holds Studio back only while that link is being unpacked. A video chosen meanwhile overtakes the link (`test/browser/studio.mjs`, "a video chosen while a reloaded link still unpacks opens").
 - A video chosen again while its script is on screen counts as opened: nothing Studio sent for another video opens after it, and its own saves are followed again ("three in a row during a take").
-- A click reserves a turn before Studio answers. A later choice or file wins. Studio's echo confirms the pick on that same turn and never counts as a new choice. See “a late refusal cannot replace a newer video or a dropped file” in `test/studio-bar.test.mjs`.
+- A click reserves a turn before Studio answers. A later choice or file wins. Studio's echo never counts as a new choice. See “a late refusal cannot replace a newer video or a dropped file” in `test/studio-bar.test.mjs`.
 - A refusal gives that turn back. The picker shows the saved video. A reader following Studio returns to that video, but a local file stays open and a pending file keeps its turn. See “a refusal leaves an open file in place” and “a refusal preserves a file dropped before the pick while it is still being read” in `test/studio-bar.test.mjs`.
 - After a server error or lost reply, the menu checks which video Studio saved. If the helper cannot answer either request, the choice stays local. See “a lost reply still opens a video Studio saved” and “a server error restores the saved picker without replacing a local file, then a retry works” in `test/studio-bar.test.mjs`.
 - Only the menu in which the choice was made shows the refusal, while it remains open. A retry or a change in Studio clears it. See “a late refusal leaves the file open and the reopened menu clear for a retry” in `test/browser/studio.mjs` and “switching videos in Studio clears an old refusal in the open menu” in `test/studio-bar.test.mjs`.
-- After a helper restart, a pick opens when Studio has that video now. If the event number fell, an older helper may replay several switches from zero. Follow only the current video. See “a pick Studio confirmed before it restarted opens without its answer …” in `test/studio-bar.test.mjs`. See “a restart ignores older switches in the replay and waits for a pending file” and “after a helper restart at zero the reader hears of the active video once” in `test/studio-bar.test.mjs`.
+- After a helper restart, a pick that Studio had confirmed opens on its own turn when Studio still has that video. If the event number fell, an older helper may replay several switches from zero. Follow only the current video. See “a pick Studio confirmed before it restarted opens without its answer …” in `test/studio-bar.test.mjs`. See “a restart ignores older switches in the replay and waits for a pending file” and “after a helper restart at zero the reader hears of the active video once” in `test/studio-bar.test.mjs`.
 - Once the replay ends, follow the next Studio choice even if the video list fails to load. During a take, wait until the take ends. The picker can show the old video until the next Studio change or reconnect loads the list. See “after a restart a new switch survives a failed list refresh, an empty poll and a reconnect” and “after an empty replay a new Studio switch with no list waits for the take to end” in `test/studio-bar.test.mjs`.
 - A chosen video with no script of its own changes nothing: what was asked for before it opens, and saves of the video on screen still come through.
 
@@ -192,7 +194,9 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | following | another video chosen | loading | reader not busy | `src/open-script.mjs` choose |
 | following | another video chosen while busy | waiting | none | `src/open-script.mjs` choose |
 | picked | choice refused | previous request resumes or Studio refreshes | keep a local file open | `src/open-script.mjs` followSaved, load |
-| picked | Studio repeats the pick, or has it after a restart | loading, on the pick's own turn | none | `src/open-script.mjs` switched, finish |
+| picked | the menu says it was saved, or Studio confirmed it and still has it after a restart | loading, on the pick's own turn | none | `src/open-script.mjs` finish |
+| picked | Studio repeats the pick | loading, without a turn | keep a local file open and a waiting file's turn | `src/open-script.mjs` switched, followSaved |
+| picked | Studio repeats the pick, then has another video | following | none | `src/open-script.mjs` switched, drop |
 | waiting, chosen | Studio has another video, by a refusal or an older pick's echo | waiting for that video, on the same turn | none | `src/open-script.mjs` followSaved, aim |
 | following | Studio sends a save | loading | reader not busy, no request out | `src/open-script.mjs` load |
 | following | Studio sends a save while busy or while a request is out | waiting | none | `src/open-script.mjs` load |
