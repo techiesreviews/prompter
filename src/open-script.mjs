@@ -92,7 +92,8 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  *   - it is dropped: a newer one opened, or a script or the start screen came with no request of its own.
  * `turn(request, busy)` waits until the request may open and says so, or false when it is dropped. It waits while
  * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
- * Call `idle()` when one of those two may have ended. `asking` says whether any request is out.
+ * Call `idle()` when one of those two may have ended. While `request.unsure` is true it keeps its place but holds nothing up:
+ * nobody may ever say how it ends. `asking` says whether any other request is out.
  * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
  */
 export function openScripts({ clock = globalThis, held = () => false } = {}) {
@@ -117,7 +118,8 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
 
   function ask() {
     const n = ++asked;
-    const request = () => requests.at(-1) === request;
+    const request = () => requests.findLast((other) => !other.unsure) === request;
+    request.unsure = false;
     request.n = n;
     request.out = () => requests.includes(request);
     request.done = () => keep((other) => other.n > n);
@@ -154,7 +156,7 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
     held,
     turn,
     idle,
-    get asking() { return requests.length > 0; },
+    get asking() { return requests.some((request) => !request.unsure); },
     settle,
     unsettle: () => { cancel(now.settleTimer); },
   };
@@ -243,42 +245,59 @@ export function videoScript(read) {
  * Follows the video chosen in Studio. A video the person chooses is a request like a file or a link. What Studio
  * sends by itself (a save, the video it has active at the start or finds after a lost connection) asks for nothing:
  * it waits until every request has ended, and opens only when the script it was for is still there.
+ * One rule for messages that come late or out of order: the reader follows the video Studio has now, and only a new
+ * choice gets a new turn. A video picked in the menu here has its turn from the click, but holds nothing up until
+ * Studio has it, as the menu does not always say how a pick ended.
  * `busy()`: the page scrolls, or a take keeps the script. `open(text, id, request)`: with no request for a save.
  */
 export function linkStudio(suite, client, scripts, busy, open) {
   let active = ""; // the Studio video followed here
+  let told = ""; // the video Studio last said it has, which may be another than the one opened by hand here
   let pending = null; // what Studio sent by itself while it could not open: { id, over: the script open then }
+  let reading = null; // what Studio sent by itself and is being read now: { id, turn: its number in loads }
   let loads = 0; // counts what Studio sent by itself, so an older read that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
-  let choices = []; // the videos chosen that may still open, oldest first
-  let echoes = []; // the videos chosen on this page that Studio has not repeated yet
-  let saving = null; // the menu only reports the result of its newest choice
+  let choices = []; // the videos chosen that may still open, oldest first: { id, request, here: picked on this page }
+  let echoes = []; // the videos picked on this page that Studio has not repeated yet
+  let saving = null; // the newest pick, until Studio or the menu says that it was saved or refused: { id, request }
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
   const shown = (id, text) => scripts.now.studioId === id && scripts.now.text === text;
   const fits = (id, over) => scripts.now === over || scripts.now.studioId === id || (!scripts.now.text && !over.text);
+  const waiting = () => choices.findLast((choice) => choice.request.out());
 
   function follow() {
     if (scripts.now === seen) return;
     seen = scripts.now;
-    if (seen.studioId) active = seen.studioId;
+    if (seen.studioId && !waiting()) active = seen.studioId;
   }
 
-  async function choose(id, request = scripts.ask()) {
+  /** A chosen video that still waits makes way for the one Studio has now, on the same turn. */
+  function aim(choice, id) {
+    if (choice.id === id) return;
+    Object.assign(choice, { id, here: false });
+    loads++; // what it was reading is for the other video
+  }
+
+  /** `turn`: the request of a pick made on this page. A choice made in Studio asks for a new one. */
+  async function choose(id, turn = null) {
+    const request = turn ?? scripts.ask();
     if (!id) { request.undo(); idle(); return; }
     active = id;
-    const choice = { id };
+    const newer = waiting();
+    if (newer?.request.n > request.n) { aim(newer, id); request.undo(); return; }
+    const choice = { id, request, here: Boolean(turn) };
     choices.push(choice);
     let there = false;
     try {
       // Read once it may open, and again when it had to wait or was saved meanwhile: always the newest text.
       while (await scripts.turn(request, busy)) {
         const from = loads;
-        const text = await read(id);
-        if (!text) break;
+        const text = await read(choice.id);
+        if (from === loads && !text) break;
         if (!request() || busy() || from !== loads) continue;
-        there = shown(id, text);
-        if (there) request.done(); else await open(text, id, request);
+        there = shown(choice.id, text);
+        if (there) request.done(); else await open(text, choice.id, request);
         break;
       }
     } catch {
@@ -287,10 +306,11 @@ export function linkStudio(suite, client, scripts, busy, open) {
     choices = choices.filter((other) => other !== choice);
     if (there) {
       // Already on screen, so no new script says that it is the one followed now: nothing sent for another opens.
-      active = id;
+      active = choice.id;
       loads++;
-      if (pending?.id !== id) pending = null;
-    } else if (active === id && choices.length) active = choices.at(-1).id;
+      reading = null;
+      if (pending?.id !== choice.id) pending = null;
+    } else if (active === choice.id && choices.length) active = choices.at(-1).id;
     request.undo(); // it opened nothing: what was asked for before it may
     idle();
   }
@@ -301,8 +321,9 @@ export function linkStudio(suite, client, scripts, busy, open) {
     const over = scripts.now;
     if (busy() || scripts.asking) { pending = { id, over }; return; }
     pending = null;
+    reading = { id, turn: mine };
     try {
-      const text = await read(id);
+      const text = await read(id).catch(() => null); // no answer is as good as no script
       if (mine !== loads || !fits(id, over)) return;
       if (!text) {
         // Nothing there. The script on screen may have been saved before this one, and this one took its place.
@@ -312,7 +333,9 @@ export function linkStudio(suite, client, scripts, busy, open) {
       if (busy() || scripts.asking) { pending = { id, over }; return; }
       if (!shown(id, text)) await open(text, id);
     } catch {
-      // The local helper may have gone away. Keep the current script.
+      // It could not be opened. Keep the current script.
+    } finally {
+      if (reading?.turn === mine) reading = null;
     }
   }
 
@@ -324,82 +347,114 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (fits(id, over)) load(id);
   }
 
+  /** The video Studio has, which is no new choice: a file keeps its turn, and a script opened by hand stays. */
+  function followSaved(id) {
+    if (!id) { idle(); return; }
+    told = id;
+    const choice = waiting();
+    if (choice) aim(choice, active = id);
+    else if (scripts.now.studioId || !scripts.now.text) load(active = id);
+    else idle();
+  }
+
   // Only the first ready is a startup request. After a lost connection, saves may have been missed.
   let started = false;
-  let replay = null;
+  let batch = null; // the list the menu just read, while it passes on the events that came with it
   suite.addEventListener("techies:helperready", ({ detail }) => {
-    replay = detail.reconnected ? detail : null;
+    batch = detail;
+    // Suite sends ready inside the list refresh, then sends the whole batch when its await resumes.
+    // Queue the cleanup behind that continuation. The next poll can succeed without another ready.
+    queueMicrotask(() => queueMicrotask(() => {
+      if (batch === detail) batch = null;
+    }));
     if (started && !detail.reconnected) return;
     if (detail.reconnected) {
-      // Suite sends ready inside the list refresh, then replays the whole batch when its await resumes.
-      // Queue the cleanup behind that continuation. The next poll can succeed without another ready.
-      queueMicrotask(() => queueMicrotask(() => {
-        if (replay === detail) replay = null;
-      }));
-      // The menu discards replies from the previous helper. Release the turn it will never finish.
-      saving?.request.undo();
-      saving = null;
-      echoes = [];
+      // The menu discards replies from the previous helper. When Studio has the picked video now, that is the answer.
+      // Else the new helper may still save it.
+      echoes = echoes.filter((pick) => pick === saving);
+      finish(detail.activeId);
     }
     follow();
     // It may have been saved while this page was closed or cut off. A change waiting for the take to end stays.
-    if (scripts.now.studioId) load(pending?.id ?? scripts.now.studioId);
+    // The video followed is another than the one on screen when it could not be read before.
+    if (detail.reconnected && detail.activeId && detail.activeId !== told && !waiting()?.here) followSaved(detail.activeId);
+    else if (scripts.now.studioId) load(pending?.id ?? active);
     else if (!started && !scripts.now.text && !active) load(active = detail.activeId);
+    told = detail.activeId || told;
     started = true;
   });
   // Capture the change before the menu saves it, even when it answers immediately offline.
   // Its echo may arrive before the save finishes. Neither gets a new turn over a later file.
   function reserve(id) {
-    replay = null;
+    batch = null;
     saving?.request.undo();
-    const pick = { id };
-    echoes.push(pick);
-    saving = { pick, request: scripts.ask() };
+    saving = { id, request: scripts.ask() };
+    saving.request.unsure = true;
+    echoes.push(saving);
     follow();
   }
   const picker = suite.shadowRoot?.querySelector(".video-select");
   picker?.addEventListener("change", () => reserve(picker.value), true);
 
-  function finish({ id, restoredId }, refused) {
-    if (!saving || saving.pick.id !== id) return;
-    const { pick, request } = saving;
+  /** Studio or the menu says that the newest pick stands. */
+  function finish(id) {
+    if (!saving || saving.id !== id) return;
+    const { request } = saving;
     saving = null;
-    if (!refused) {
-      if (request.out()) choose(id, request);
-      return;
-    }
-    echoes = echoes.filter(other => other !== pick);
-    if (!request.out()) return;
-    // A refusal is not a request to open the saved video. Give a waiting file its turn back,
-    // and only refresh a Studio script or an empty reader.
-    request.undo();
-    if (restoredId && (scripts.now.studioId || !scripts.now.text)) load(active = restoredId);
-    else idle();
+    told = id;
+    request.unsure = false;
+    if (request.out()) choose(id, request);
   }
   suite.addEventListener("techies:videoselect", ({ detail }) => {
     if (!picker) reserve(detail.id);
-    finish(detail, false);
+    finish(detail.id);
   });
-  suite.addEventListener("techies:videorefused", ({ detail }) => finish(detail, true));
-  suite.addEventListener("techies:helperevent", ({ detail: event }) => {
-    if (event.type === "active-changed") {
-      // After a restart a replay can include several old switches. Only the current one matters.
-      if (replay && event.videoId !== replay.activeId) return;
-      // Studio repeats what was chosen on this page, in that order: no new choice, also when another came since.
-      const at = echoes.findIndex(pick => pick.id === event.videoId);
-      echoes = at < 0 ? [] : echoes.slice(at + 1);
-      if (at >= 0) return;
+  suite.addEventListener("techies:videorefused", ({ detail }) => {
+    if (!saving || saving.id !== detail.id) return;
+    const pick = saving;
+    saving = null;
+    echoes = echoes.filter((other) => other !== pick);
+    // A refusal is not a request to open the saved video. Give a waiting file its turn back,
+    // and only refresh a Studio script or an empty reader.
+    const { request } = pick;
+    if (!request.out()) return;
+    request.undo();
+    followSaved(detail.restoredId);
+  });
+
+  function switched(id, numbered) {
+    // The list is newer than the switches that came with it. Only the video it names matters.
+    if (batch && id !== batch.activeId) return;
+    if (saving?.id === id && saving.request.out()) {
+      echoes = echoes.filter((pick) => pick !== saving);
+      finish(id);
+      return;
     }
-    if (scripts.now.text && !scripts.now.studioId) return;
-    follow();
+    // Studio repeats what was picked on this page. It also numbers its own switches: without a number the menu
+    // looked the video up, after a failed save or a restart. None of these is a new choice, and what the menu
+    // finds after a restart does not replace a pick made here that still waits.
+    if (batch?.reconnected && !numbered && waiting()?.here) return;
+    const at = echoes.findIndex((pick) => pick.id === id);
+    if (at >= 0) echoes.splice(at, 1);
+    if (at >= 0 || batch?.reconnected || (saving && !numbered)) {
+      if (id !== active) followSaved(id);
+      return;
+    }
+    echoes = [];
+    told = id;
+    if (scripts.now.text && !scripts.now.studioId && !waiting()) return;
+    if (id !== active) choose(id);
+  }
+  suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     const id = event.videoId;
-    if (event.type === "active-changed") {
-      if (id === active) return; // the one followed already
-      if (replay) load(active = id); else choose(id);
-    } else if (event.type === "file-changed" && id && (id === active || id === scripts.now.studioId) &&
+    follow();
+    if (event.type === "active-changed") switched(id, event.seq !== undefined);
+    else if (scripts.now.text && !scripts.now.studioId) return;
+    else if (event.type === "file-changed" && id && (id === active || id === scripts.now.studioId) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
-      // The script on screen saved, while another video found by Studio waits to open: that one goes first.
-      if (!pending || pending.id === id || id === active) load(id);
+      // The script on screen saved, while another video found by Studio waits or is being read: that one goes first.
+      const next = pending?.id ?? reading?.id ?? id;
+      if (next === id || id === active) load(id);
     }
   });
 

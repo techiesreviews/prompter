@@ -639,3 +639,38 @@ test("any two requests, in any order, failing, slow or overtaken, with and witho
   assert.equal(cases, 1000);
   assert.equal(wrong.length, 0, `${wrong.length} wrong in ${cases} orders:\n${wrong.join("\n")}`);
 });
+
+test("a save of the video on screen never overtakes another video still being read, and is not lost when that one has nothing", async () => {
+  for (const [found, want] of [["video b", "video b"], [null, "A saved"], ["fails", "A saved"]]) {
+    let answer;
+    const slow = new Promise((go) => { answer = go; });
+    const t = during({}, async (id) => {
+      if (id === "a") return "A saved";
+      await slow;
+      if (found === "fails") throw Error("the helper went away");
+      return found;
+    });
+    t.reconnect("b");
+    await settled();
+    t.save("a");
+    await settled();
+    answer();
+    await settled();
+    assert.equal(t.scripts.now.text, want, String(found));
+  }
+});
+
+test("after a lost connection the video whose script could not be read is tried again", async () => {
+  let gone = true;
+  const t = during({}, async (id) => {
+    if (gone) throw Error("the helper went away");
+    return `video ${id}`;
+  });
+  t.choose("b");
+  await settled();
+  assert.deepEqual(t.opened, ["A"]);
+  gone = false;
+  t.back();
+  await settled();
+  assert.equal(t.scripts.now.studioId, "b");
+});

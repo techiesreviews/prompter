@@ -32,6 +32,7 @@ async function studio(t) {
   const scripts = openScripts({ held: () => Boolean(helper.taking) });
   const signal = new AbortController().signal;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.endsWith("/api/videos")) await helper.listWaits;
     if (url.endsWith("/api/videos")) return helper.listFails ? failed() : Response.json(helper);
     if (opts?.method === "POST") return helper.post(JSON.parse(opts.body).id);
     if (helper.offline) throw new Error("offline");
@@ -360,4 +361,128 @@ test("choosing a video without a helper answer keeps the choice local", async t 
   await pick("c");
   assert.equal(scripts.now.studioId, "c");
   assert.equal(scripts.asking, false);
+});
+
+const switched = (seq, videoId) => ({ type: "active-changed", seq, videoId });
+
+for (const late of ["after", "before"]) {
+  test(`switching back in Studio ends a pick whose answer comes ${late} the switch, so a waiting file opens`, async t => {
+    const { bar, pick, scripts, helper, select, signal } = await studio(t);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    const file = scripts.ask();
+    const saving = pick("b");
+    const list = Promise.withResolvers();
+    if (late === "before") helper.listWaits = list.promise; // Studio's switch is known, but not passed on yet.
+    let polls = 0;
+    bar._fetchEvents = async () => polls++ ? null : { seq: 2, events: [switched(1, "b"), switched(2, "a")] };
+    const polling = bar._pollHelper(0, signal);
+    await setImmediate();
+    if (late === "after") await polling;
+    save.resolve(Response.json({ id: "b", seq: 1 }));
+    await saving;
+    list.resolve();
+    await polling;
+    await setImmediate();
+    assert.equal(select.value, "a");
+    assert.equal(scripts.now.studioId, "a");
+    assert.ok(file(), "the file has its turn back");
+    assert.equal(await scripts.turn(file), true);
+    scripts.open({ text: "local file" }, { request: file });
+    assert.equal(scripts.asking, false);
+  });
+}
+
+test("a pick Studio saved after another switch still opens, whichever message comes first", async t => {
+  for (const first of ["answer", "event"]) {
+    const { bar, pick, scripts, helper, select, signal } = await studio(t);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    const saving = pick("b");
+    const second = Promise.withResolvers();
+    let polls = 0;
+    bar._fetchEvents = async () => [{ seq: 1, events: [switched(1, "c")] }, second.promise][polls++] ?? null;
+    helper.activeId = "c";
+    const polling = bar._pollHelper(0, signal);
+    await setImmediate();
+    assert.equal(scripts.now.studioId, "c", "the switch in Studio is followed at once");
+    helper.activeId = "b";
+    const answer = async () => { save.resolve(Response.json({ id: "b", seq: 2 })); await saving; };
+    const event = async () => { second.resolve({ seq: 2, events: [switched(2, "b")] }); await polling; };
+    for (const comes of first === "answer" ? [answer, event] : [event, answer]) { await comes(); await setImmediate(); }
+    assert.equal(select.value, "b", first);
+    assert.equal(scripts.now.studioId, "b", first);
+    assert.equal(scripts.asking, false, first);
+    t.mock.restoreAll();
+  }
+});
+
+for (const opens of [true, false]) {
+  test(`a failed save that finds another video in Studio keeps the turn of a file dropped after the pick, which ${opens ? "opens" : "cannot be read"}`, async t => {
+    const { bar, pick, scripts, helper, select, signal, reader } = await studio(t);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    const saving = pick("b");
+    const file = scripts.ask();
+    helper.activeId = "c";
+    save.resolve(failed());
+    await saving;
+    assert.equal(select.value, "c");
+    assert.ok(file(), "finding c is no new choice");
+    // Studio's own messages about both videos come last.
+    let polls = 0;
+    bar._fetchEvents = async () => polls++ ? null : { seq: 2, events: [switched(1, "b"), switched(2, "c")] };
+    await bar._pollHelper(0, signal);
+    await setImmediate();
+    assert.ok(file(), "nor are Studio's late messages");
+    if (opens) scripts.open({ text: "local file" }, { request: file }); else file.undo();
+    reader.idle();
+    await setImmediate();
+    assert.equal(scripts.now.text, opens ? "local file" : "script c");
+    assert.equal(select.value, "c");
+    assert.equal(scripts.asking, false);
+  });
+}
+
+for (const order of ["alone", "with a file dropped before it", "with a file dropped after it"]) {
+  test(`a pick Studio confirmed before it restarted opens without its answer, ${order}`, async t => {
+    const { bar, pick, scripts, helper, select, signal } = await studio(t);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    const before = order.includes("before") && scripts.ask();
+    const saving = pick("b");
+    const after = order.includes("after") && scripts.ask();
+    helper.activeId = "b";
+    const replies = [{ seq: 1, events: [switched(1, "b")] }, { reset: true, seq: 9, events: [] }];
+    bar._fetchEvents = async () => replies.shift() ?? null;
+    await bar._pollHelper(0, signal);
+    await setImmediate();
+    assert.equal(select.value, "b");
+    if (after) {
+      assert.ok(after(), "the newer file keeps its turn");
+      scripts.open({ text: "local file" }, { request: after });
+    } else {
+      assert.equal(scripts.now.studioId, "b");
+      if (before) assert.equal(before.out(), false, "the video was chosen last");
+    }
+    save.resolve(Response.json({ id: "b", seq: 1 }));
+    await saving;
+    await setImmediate();
+    assert.equal(scripts.now.text, after ? "local file" : "script b");
+    assert.equal(scripts.asking, false);
+  });
+}
+
+test("a save of the old video in a replay never takes the place of the video Studio switched to", async t => {
+  for (const events of [[switched(8, "b"), "save a"], ["save a", switched(8, "b")], [switched(7, "c"), "save a", switched(8, "b"), "save a"]]) {
+    const { bar, scripts, helper, select, signal } = await studio(t);
+    helper.activeId = "b";
+    const replies = [{ reset: true, seq: 9, events: events.map(event => event === "save a" ? { type: "file-changed", videoId: "a", role: "prompter", seq: 9 } : event) }];
+    bar._fetchEvents = async () => replies.shift() ?? null;
+    await bar._pollHelper(20, signal);
+    await setImmediate();
+    assert.equal(select.value, "b");
+    assert.equal(scripts.now.studioId, "b");
+    t.mock.restoreAll();
+  }
 });
