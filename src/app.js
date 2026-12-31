@@ -837,16 +837,20 @@ function askOpen() {
 function askUse() { if (ask.use()) drawAsk(); }
 function askSkip() { if (ask.skip()) drawAsk(); }
 
+// What a key or a wheel turn was really on. For the Studio menu, e.target names only the whole menu.
+const under = (e) => e.composedPath()[0];
+
 // The box's keys, before the page's own: a clicker's Page Up/Down and the arrows move between the waiting
 // cues instead of the sections. Returns true when it took the key.
 function askKey(e) {
+  const at = under(e);
   if (!askShowing && askPill.hidden) return false;
   // CamFrame's download tip is a popover too, but only a hint: the box keeps its keys while it shows (its own Esc
   // listener closes the tip first).
   if (document.querySelector("dialog[open], :popover-open:not(.cam-tip)") || e.metaKey || e.ctrlKey || e.altKey) return false;
-  if (e.target.closest?.("textarea, select, input, .pop")) return false;
+  if (at.closest?.("textarea, select, input, .pop")) return false;
   const k = e.key;
-  const onButton = Boolean(e.target.closest?.("button, a"));
+  const onButton = Boolean(at.closest?.("button, a"));
   if (!askShowing) {
     if (k !== "Enter" || onButton) return false;
     e.preventDefault();
@@ -861,14 +865,14 @@ function askKey(e) {
   else if (k === "ArrowLeft" || k === "PageUp") { ask.move(-1); drawAsk(); }
   else if (k === "ArrowDown" || k === "ArrowUp") askText.scrollBy({ top: (k === "ArrowDown" ? 0.8 : -0.8) * askText.clientHeight }); // a long cue
   else if (k === "Enter" || k === " ") {
-    if (e.target.closest?.(".ask-box button")) return true; // Use and Skip press as buttons do
+    if (at.closest?.(".ask-box button")) return true; // Use and Skip press as buttons do
     if (k === "Enter" && onButton) return true; // a button the person moved to with Tab presses
     // Space on a focused button of the control bar means auto-scroll, as it does without the box (the page's key
     // handler below): Play shows the change and the scrolling still waits for the box.
-    if (k === " " && e.target.closest?.(".dock button")) return false;
+    if (k === " " && at.closest?.(".dock button")) return false;
     // Space on the record light or its star, reached by keyboard, presses it as a button (the scene rail is
     // under the veil and takes no focus while the box shows).
-    if (k === " " && e.target.closest?.(".rec")) return true;
+    if (k === " " && at.closest?.(".rec")) return true;
     if (k === "Enter") askUse();
   } else return true; // the page's own keys (digits, Space, size…) wait while the box shows; the browser's, like Tab, still work
   e.preventDefault();
@@ -4065,7 +4069,7 @@ for (const type of ["wheel", "touchmove"]) {
   window.addEventListener(type, (e) => {
     // They scroll themselves, never the script; a wheel turn with no button down there still lets go of
     // a scrollbar the page never heard released.
-    if (scrollsItself(e.target, type === "wheel" ? Math.sign(e.deltaY) : 0)) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
+    if (scrollsItself(under(e), type === "wheel" ? Math.sign(e.deltaY) : 0)) { if (type === "wheel" && !e.buttons) handLetGo(); return; }
     if (type === "wheel" && !e.buttons) handHeld = false; // a scrollbar release the page never heard
     handScroll();
     if (voiceOn) reading.ask({ voice: true });
@@ -4076,7 +4080,7 @@ for (const type of ["wheel", "touchmove"]) {
 // a dialog, a popover under the pointer and the reading line being dragged keep the browser's own wheel.
 window.addEventListener("wheel", (e) => {
   if (e.ctrlKey || e.shiftKey || isEmpty() || lineDrag || document.querySelector("dialog[open]")) return;
-  if (scrollsItself(e.target, Math.sign(e.deltaY)) || e.target.closest?.("dialog, :popover-open")) return;
+  if (scrollsItself(under(e), Math.sign(e.deltaY)) || e.target.closest?.("dialog, :popover-open")) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   if (ownUp()) {
     // Leave room to scroll through a question longer than the screen.
@@ -4321,35 +4325,36 @@ document.addEventListener("drop", (e) => {
 window.addEventListener("popstate", () => { showAlert(""); route(); });
 document.addEventListener("keydown", (e) => {
   if (askKey(e)) return; // the Producer's cue box, open or waiting, takes its keys first
+  const at = under(e);
   if (isEmpty() || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.target.closest("textarea, select, input:not([type=range])")) return;
+  if (at.closest("textarea, select, input:not([type=range])")) return;
   const k = e.key;
   // Esc also closes the rail the mouse alone opened (focus elsewhere), until the mouse leaves and comes back.
   if (k === "Escape" && !recRail.hidden && recRail.matches(":hover") && !recRail.hasAttribute("data-shut") && !document.querySelector(":popover-open")) { recRail.dataset.shut = ""; return; }
   // A focused slider keeps its arrow keys, Home and End (they change it, never scroll the page); every other shortcut still works.
-  if (e.target.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
+  if (at.matches?.("input[type=range]") && (k.startsWith("Arrow") || k === "Home" || k === "End")) return;
   // The focused reading line keeps its keys (arrows, Page Up/Down, Home, End).
-  if (e.target.closest(".line-handle") && LINE_KEYS.includes(k)) return;
-  if (e.target.closest(".edge") && EDGE_KEYS.includes(k)) return; // the edge's own width keys
+  if (at.closest(".line-handle") && LINE_KEYS.includes(k)) return;
+  if (at.closest(".edge") && EDGE_KEYS.includes(k)) return; // the edge's own width keys
   // Space on these buttons (and the Producer's cue pill, Use and Skip in its box, the strip's buttons, the record light, its star and the rail) presses them; on the control bar and the links it still means auto-scroll.
   // letGo: the record light, its star and the rail let go of focus after a mouse click or a tap, so Space
   // there presses them only when reached by keyboard, and never stops a take by surprise after a click.
-  if (k === " " && e.target.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail, .spot button")) return;
-  if (ownUp() && ["ArrowDown", "ArrowUp", "Home", "End"].includes(k) && scrollsItself(e.target, k === "ArrowDown" || k === "End" ? 1 : -1)) return;
+  if (k === " " && at.closest(".note-row, .pop, .ask-box, .ask-pill, .next-up button, .rec, .rec-rail, .spot button")) return;
+  if (ownUp() && ["ArrowDown", "ArrowUp", "Home", "End"].includes(k) && scrollsItself(at, k === "ArrowDown" || k === "End" ? 1 : -1)) return;
   if (ownUp() && (k === " " || k === "ArrowDown")) { e.preventDefault(); if (!e.repeat) goOnOwn(); return; } // a held key goes on once
   if (ownUp() && ["ArrowUp", "Home", "End"].includes(k)) hideOwn(); // back to the script, which the key then moves
   if (k === " ") { e.preventDefault(); toggleAuto(); }
   else if (k === "ArrowRight" || k === "PageDown") { e.preventDefault(); goSection(1); }
   else if (k === "ArrowLeft" || k === "PageUp") { e.preventDefault(); goSection(-1); }
   // Up and down glide a line onto the reading line (snap to the line); in a box that scrolls itself they scroll it.
-  else if ((k === "ArrowDown" || k === "ArrowUp") && !scrollsItself(e.target, k === "ArrowDown" ? 1 : -1)) {
+  else if ((k === "ArrowDown" || k === "ArrowUp") && !scrollsItself(at, k === "ArrowDown" ? 1 : -1)) {
     e.preventDefault();
     handScroll();
     snapDisarm();
     snap.step(k === "ArrowDown" ? 1 : -1);
   }
   // Home and End: the browser jumps (the reader takes over from the voice) and the page settles on a line.
-  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!scrollsItself(e.target, k === "End" ? 1 : -1)) snapArm(); }
+  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!scrollsItself(at, k === "End" ? 1 : -1)) snapArm(); }
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));

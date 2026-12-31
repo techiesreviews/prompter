@@ -500,10 +500,50 @@ export async function run({ browser, base, out }) {
       // The check itself sees a control that is too small inside the menu.
       await picker.evaluate((el) => { el.style.blockSize = "30px"; });
       assert.match((await small()).join(), /^Active video: \d+ x 30$/);
+      await picker.evaluate((el) => { el.style.blockSize = ""; });
+      await page.locator("techies-suite .trigger").evaluate((el) => { el.style.inlineSize = el.style.blockSize = "34px"; });
+      assert.deepEqual(await small(), ["Techies apps: 34 x 34"]);
       await context.close();
     }
     ok("on a phone, upright or on its side, the menu stays on the screen after a refusal and its controls fit a finger");
   }
+
+  for (const height of [320, 900]) { // The open menu keeps the wheel and its keys, also in a window where all of it fits.
+    const { page, context } = await besideStudio({ browser, base, device: { viewport: { width: 1000, height } } })();
+    await shows(page, "Alpha reads");
+    await page.evaluate(() => document.fonts.ready);
+    await readAt(page, "Delta");
+    const place = await page.evaluate(() => window.scrollY);
+    const stays = async (what) => {
+      await settled(page);
+      assert.equal(await page.evaluate(() => window.scrollY), place, `${what} leaves the script in its place at ${height} high`);
+      assert.equal(await page.locator(".auto").getAttribute("aria-pressed"), "false", `${what} starts no auto-scroll`);
+    };
+    await page.mouse.move(500, height - 5); // the bar comes back
+    await page.locator('.dock:not([data-tucked="true"])').waitFor();
+    await page.locator("techies-suite .trigger").click();
+    const menu = page.locator("techies-suite .pop");
+    await menu.locator(".app").first().hover();
+    await page.mouse.wheel(0, 100);
+    await stays("the wheel over the menu");
+    if (height === 320) assert.ok(await menu.evaluate((el) => el.scrollTop > 0), "the menu scrolls");
+    const file = join(out, `studio-menu-wheel-${height}.png`);
+    await page.screenshot({ path: file });
+    screenshots.push(file);
+    const size = () => page.evaluate(() => getComputedStyle(document.querySelector(".script [data-k]")).fontSize);
+    const before = await size();
+    await menu.locator(".video-select").focus();
+    await page.keyboard.press("+"); // in a list a key looks for a name
+    assert.equal(await size(), before, "a key typed in the video list is no shortcut");
+    await menu.locator(".app").first().focus();
+    await page.keyboard.press("ArrowDown");
+    await stays("an arrow key in the menu");
+    await menu.locator(".theme-btn").first().focus();
+    await page.keyboard.press("Space");
+    await stays("Space on a button in the menu");
+    await context.close();
+  }
+  ok("the open Studio menu keeps the wheel and its keys, and the script stays in its place");
 
   return { checks, screenshots };
 }
