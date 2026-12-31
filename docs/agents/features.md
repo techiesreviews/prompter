@@ -4,8 +4,8 @@ Prompter features a user can notice, in plain words: how to try them and what go
 this file: it picks the entries whose Files a change touches and has a reviewer judge them against the kit's house
 style. Only what is built is listed; this list started with TOOLS-555, and a feature joins when a card that changes it lands.
 
-Screenshots come from `kit specs page` (`test/browser/page.mjs`, desktop and phone). This repo has no `kit shots`
-command yet, so no entry has a scripted try (Steps).
+An entry with a Steps file (`test/ux/`) is tried by `kit shots`, which takes the pictures `kit ux` judges. For the
+others, screenshots come from the browser suite its Spec names.
 
 Each entry:
 
@@ -27,7 +27,7 @@ Each entry:
 - Files: `src/app.js`, `src/camframe.mjs`, `src/camframe-download.mjs`, `src/camframe-latest.mjs`, `src/page.html`
 - Phone: no
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-rec-02 Star a take: the OBS add-on puts 0- on its files
 - Try: Add the OBS add-on once (OBS > Tools > Scripts > +, the file `obs/techies-prompter-favourite.lua`). Turn the OBS link on, open the Files popover from the saves line and pick "0- in front" under "Best take's files". Record two takes of a scene and star one with the star button (or in the Files popover); press Stop. Then star the other take. Close OBS, star the first take again, and open OBS.
@@ -35,7 +35,7 @@ Each entry:
 - Files: `src/app.js`, `src/obs.mjs`, `src/page.html`, `src/settings.mjs`, `obs/techies-prompter-favourite.lua`
 - Phone: yes
 - Spec: `test/browser/best-mark.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: `test/ux/rec-02.steps.mjs`
 
 ### F-rec-03 The script stays during a take
 - Try: Turn the OBS link on, open a script and start a take. While OBS records, choose another video in Studio, open a script file, or let your agent show a script. Stop the take. Then record again, and paste a script during that take. Last, turn OBS off during a take, turn it on again and stop the recording in OBS; open the Files popover.
@@ -43,7 +43,7 @@ Each entry:
 - Files: `src/app.js`, `src/open-script.mjs`, `src/obs.mjs`
 - Phone: no
 - Spec: `test/browser/take-script.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Control bar
 
@@ -53,7 +53,7 @@ Each entry:
 - Files: `src/page.html`, `src/app.js`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-bar-02 Quiet reading controls
 - Try: Open Paste a script and the demo. Hover the section, clock and playback buttons. Reach a link without a main screen, then open the main screen.
@@ -61,7 +61,7 @@ Each entry:
 - Files: `src/page.html`, `src/app.js`, `src/main-screen.mjs`, `src/prompter-suite.mjs`, `helper/waiting.html`, `helper/waiting.js`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: `test/ux/bar-02.steps.mjs`
 
 ## Reading
 
@@ -71,7 +71,7 @@ Each entry:
 - Files: `src/stay-awake.mjs`, `src/app.js`
 - Phone: yes
 - Spec: `test/browser/hand-scroll.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-read-02 Say “again” to retake a sentence
 - Try: Open the demo, go to INTRO and turn on Follow my voice. Read “I keep missing this line.” Pause for a second and say “again” on its own. Read on through “Every time I start again, those words trip me up.” Open the folder menu and choose Download retakes.
@@ -79,7 +79,7 @@ Each entry:
 - Files: `src/follow.mjs`, `src/app.js`, `src/page.html`, `src/settings.mjs`, `src/core.mjs`
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-read-01 The yellow question stays in the script
 - Try: Open a script with `[Your words: Why did I switch?]` between two spoken lines. Turn Follow my voice on, read up to it, talk freely, then say the first three words of the next line. Do it again and go on with Space, arrow down or a tap. Try it with auto-scroll on, with two such reminders in a row, with one as the last line, and with Text only.
@@ -87,7 +87,7 @@ Each entry:
 - Files: `src/own-words.mjs`, `src/follow.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Editing
 
@@ -97,7 +97,7 @@ Each entry:
 - Files: `src/core.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Start screen
 
@@ -107,7 +107,7 @@ Each entry:
 - Files: `src/core.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-start-01 The test version says Preview
 - Try: Open https://preview-prompter.techies.tools and look at the last line of the start screen; open the demo. Then open https://prompter.techies.tools.
@@ -115,7 +115,7 @@ Each entry:
 - Files: `scripts/build.mjs`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/preview-label.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Studio
 
@@ -125,4 +125,4 @@ Each entry:
 - Files: `src/prompter-suite.mjs`, `src/open-script.mjs`
 - Phone: yes
 - Spec: `test/browser/studio.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: `test/ux/studio-01.steps.mjs`

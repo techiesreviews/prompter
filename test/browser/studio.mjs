@@ -33,14 +33,10 @@ const SLOW_UNPACKING = () => {
   };
 };
 
-export async function run({ browser, base, out }) {
-  const checks = [];
-  const screenshots = [];
-  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
-
-  /** A page beside a stand-in Studio Helper. `save` and `choose` do what Studio does. */
-  const start = async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
-    const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, reducedMotion: "reduce" });
+/** Starts pages beside a stand-in Studio Helper (test/ux/ uses it too). `save` and `choose` do what Studio does. */
+export function besideStudio({ browser, base, device = { viewport: { width: 1366, height: 900 } } }) {
+  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null } = {}) => {
+    const context = await browser.newContext({ ...device, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")) };
     const studio = { active, events: [], waiting: null };
     const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
@@ -96,6 +92,13 @@ export async function run({ browser, base, out }) {
       choose(id) { studio.active = id; tell({ type: "active-changed", videoId: id }); },
     };
   };
+}
+
+export async function run({ browser, base, out }) {
+  const checks = [];
+  const screenshots = [];
+  const ok = (line) => { checks.push(line); console.log(`ok ${line}`); };
+  const start = besideStudio({ browser, base });
   const shows = (page, words) => page.locator(".script [data-k]", { hasText: words }).first().waitFor({ timeout: 5000 });
   // A refusal can appear before Studio finishes checking which video is saved.
   const watchPick = async (page, refuse) => {

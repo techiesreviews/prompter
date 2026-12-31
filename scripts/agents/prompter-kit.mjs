@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// This project's own kit commands: specs (browser checks) and size (scripts/agents/project.d/), and the extra
+// This project's own kit commands: specs (browser checks), shots (pictures for kit ux) and size (scripts/agents/project.d/), and the extra
 // doctor checks (checks.doctor in scripts/agents/kit.json). Unit tests run through the shared `kit unit`.
 // Evidence: .scratch/prompter/<command>-<time>/. No installs, no deploys.
 import { execFileSync, spawn } from "node:child_process";
@@ -20,6 +20,7 @@ const kitResult = (status, text) => console.log(`RESULT: ${status} ${oneLine(tex
 const usage = {
   doctor: "Usage: node scripts/agents/prompter-kit.mjs doctor (run by kit doctor)\nChecks Node >=24, the required files, a scratch build, Playwright + Chromium launch, cached Wrangler (reported, not required) and conflict markers.",
   specs: `Usage: kit specs [suite] [--affected [--base REF]] [--static]\nRuns the browser suites in test/browser/ with screenshots (each file one suite; a name runs only the suites whose file name holds it: kit specs range-field; and suite:part only that part: kit specs page:mobile).\n--affected (kit pr uses it) runs the suites the changes since --base (default ${landBase}, from branches.land in scripts/agents/kit.json; committed or not, new files too) can reach, as REACHES in scripts/agents/specs-affected.mjs says; none for docs (.md) only.\nThe suites run side by side: a pool of KIT_SPECS_POOL (default 4) workers, each with its own browser, its own local server and its own ports for the OBS and CamFrame stand-ins (Chromium maps the page's fixed 127.0.0.1:4455 and 127.0.0.1:47833 to them; test/specs-ports.mjs), with KIT_SPECS_SLOTS (default 1, as more failed now and then on a busy machine; always 1 through wrangler) jobs at once in each. A suite that exports \`parts\` runs as one job per part (run({ part }); without part, all of it in order). SPECS_PORTS in this file names the fixed ports (OBS 4455, CamFrame 47833) each job may use; two jobs that share one never run at once in the same worker, a job not named there counts as using both, and one marked "alone" has its browser to itself. SPECS_COST orders the jobs, longest first. specs.json keeps each job's seconds under timings.\nThe page suite (page.mjs) serves the build through local \`wrangler dev\` (cached Wrangler only) or, with --static or without Wrangler, a local static server; suites that need no server (range-field.mjs) skip it.\nWhat each suite checks: the comments and assertion messages in its file. A failure names error.txt (the full error with the values) in the evidence folder.\nPlaywright: KIT_PLAYWRIGHT_MODULE, else "playwright" in scripts/agents/kit.json.`,
+  shots: "Usage: kit shots --steps FILE --out DIR [--width 390,1280]\nTakes the pictures kit ux judges: runs a Steps file (test/ux/) at each width against a local static server, and writes the pictures, one contact sheet per width and index.json to DIR. The page has one look, so there is no light and dark pair. Nothing outside this computer is reached, and no real Studio, OBS or CamFrame.",
   size: "Usage: kit size\nReports raw and gzip bytes of the built page and the Worker sources. Report only; no budget.",
 };
 if (args.includes("--help") || args.includes("-h")) { console.log(usage[command] || "Unknown command"); process.exit(0); }
@@ -200,6 +201,23 @@ try {
         }
       });
     });
+  } else if (command === "shots") {
+    const given = Object.fromEntries(args.flatMap((a, i) => (i % 2 ? [] : [[a, args[i + 1]]])));
+    const widths = (given["--width"] ?? "390,1280").split(",").map(Number);
+    if (!given["--steps"] || !given["--out"] || !widths.every((w) => w >= 320)) throw Error(usage.shots.split("\n")[0]);
+    await buildInto(join(out, "dist"));
+    const server = await startStatic(join(out, "dist"));
+    cleanups.push(server.stop);
+    Object.assign(process.env, { KIT_SPECS_OBS_PORT: String(await freePort()), KIT_SPECS_CAMFRAME_PORT: String(await freePort()) });
+    const { PORT_ARGS } = await import(pathToFileURL(join(root, "test/specs-ports.mjs")));
+    const { chromium } = await import(pathToFileURL(modulePath));
+    const { host } = new URL(server.base);
+    // Only this server and the stand-ins' ports are found; the real Studio Helper's address and every site are not.
+    const browser = await chromium.launch({ headless: true, args: [`${PORT_ARGS[0]}, MAP ${host} ${host}, MAP * ~NOTFOUND`] });
+    cleanups.push(() => browser.close());
+    const { takePictures } = await import(pathToFileURL(join(root, "test/ux/pictures.mjs")));
+    const bad = await takePictures({ browser, base: server.base, steps: resolve(given["--steps"]), out: resolve(given["--out"]), widths });
+    if (bad.length) throw Error(bad.join("; "));
   } else if (command === "size") {
     const dist = join(out, "dist");
     await buildInto(dist);
