@@ -74,8 +74,8 @@ links on their lines) and camera cue lines: section 2 the corner while the page 
 two layout Scenes `[Face: Live right large]` and `[Face: Live small corner]`, then `[Face small, top left]` and
 `[Face full]`; section 5 the corner and full again. With the CamFrame link on, scrolling past each cue line moves
 the real camera, if CamFrame holds the Scenes the cues name (an older CamFrame, a full one or a same-named Scene
-of Lex's own may not). With no main screen connected the links open nothing by themselves and no message appears;
-without CamFrame the cue lines are reminders.
+of Lex's own may not). Before a main screen has been opened, the links open nothing by themselves; Text only shows
+Missed with an Open button. Without CamFrame the cue lines are reminders.
 
 1. Open the Prompter, press "Try the demo", and for the pages open the main screen first (the Main screen button in the control bar).
    Scroll from section 2 on (or press play).
