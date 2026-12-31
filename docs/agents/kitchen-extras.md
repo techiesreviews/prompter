@@ -49,6 +49,8 @@ file wins.
     close-ups first, they are a fraction of a full page.
   - `kit shots --steps test/ux/<name>.steps.mjs --out DIR` for one feature's pictures at 390 and 1280 px;
     `kit ux` runs it for each feature with a Steps file.
+  - `kit specs` and `kit shots` take this computer's browser lock themselves and wait for another
+    project's run. Never wrap them in `flock` on that lock by hand: they would wait for it forever.
   - `kit size` when the page or the Worker grows: bytes of the built page and the Worker sources.
 - **Shared file:** none.
 - **Docs the shared rulebook names:** no runner guide, issue tracker guide or routines yet.
