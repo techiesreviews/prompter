@@ -259,7 +259,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let loads = 0; // counts what Studio sent by itself, so an older read that ends late changes nothing
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
   let choices = []; // the videos chosen that may still open, oldest first: { id, request, here: picked on this page }
-  let known = []; // the videos picked here, or found by the menu, whose switch Studio has not told yet: { id, again }
+  let known = []; // the videos picked here, or found by the menu, that Studio may still tell of: { id, again: told once }
   let saving = null; // the newest pick, until the menu answers: { id, request, told: Studio has said that it has it }
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text);
@@ -364,18 +364,23 @@ export function linkStudio(suite, client, scripts, busy, open) {
     followSaved(id);
   }
 
-  /** The newest pick is settled, and given back. */
-  function settle() {
+  /** The newest pick is over: its turn goes to what was asked for before it. */
+  function drop() {
     const pick = saving;
     saving = null;
-    // The switch Studio told of may have been an earlier one to the same video: until a new choice comes from
-    // Studio, it may tell of that video once more (`again`).
-    if (pick?.told) known.push({ id: pick.id, again: true });
-    return pick;
+    pick?.request.undo();
   }
 
-  /** The newest pick is over: its turn goes to what was asked for before it. */
-  const drop = () => settle()?.request.undo();
+  /** Studio tells of a switch: whether it is to a video picked or found here, oldest first. */
+  function recognise(id) {
+    const at = known.findIndex((one) => one.id === id);
+    const one = known[at];
+    // It may be an earlier switch to the same video. So the entry stays for one more, until Studio tells of a later
+    // pick or makes a choice of its own.
+    known = known.filter((other, i) => !(other.again && (!one || i <= at)));
+    if (one) one.again = true;
+    return one;
+  }
 
   // A pick made here that waits for a take stays, whatever the menu finds after a restart in that take, except the
   // pick made after it.
@@ -420,7 +425,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
   /** The newest pick stands: it opens on its own turn. */
   function finish(id) {
     if (!saving || saving.id !== id) return;
-    const { request } = settle();
+    const { request } = saving;
+    saving = null;
     told = id;
     request.unsure = false;
     if (request.out()) choose(id, request); else followSaved(id);
@@ -436,10 +442,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
   });
 
   function switched(id, numbered) {
-    // Oldest first, as Studio tells them. What the menu says after a restart is not Studio telling it.
-    const pick = !numbered && batch?.reconnected ? null : known.find((one) => one.id === id)
-      ?? (saving?.told && saving.id === id ? saving : null);
-    known = known.filter((one) => one !== pick);
+    // What the menu says after a restart is not Studio telling it.
+    const pick = !numbered && batch?.reconnected ? null : recognise(id);
     // The list is newer than the switches that came with it. Only the video it names matters.
     const old = batch && id !== batch.activeId;
     const other = saving?.told && saving.id !== id;
@@ -452,7 +456,6 @@ export function linkStudio(suite, client, scripts, busy, open) {
       return;
     }
     told = id;
-    if (!pick) known = known.filter((one) => !one.again);
     if (id === active) return;
     if (pick || batch?.reconnected) followSaved(id);
     else if (scripts.now.studioId || !scripts.now.text || waiting()) choose(id);

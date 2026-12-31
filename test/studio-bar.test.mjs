@@ -519,6 +519,34 @@ test("a switch in Studio to the video picked here, then the pick's own, keep the
   assert.equal(scripts.asking, false);
 });
 
+test("a new switch in Studio to a video picked here before still beats a file that waits", async t => {
+  const { bar, pick, scripts, helper, signal, reader } = await studio(t);
+  let seq = 0, told;
+  bar._fetchEvents = async () => { const now = told; told = null; return now; };
+  for (const id of ["b", "c"]) { // Studio tells of each pick before the menu gets its answer
+    helper.post = async () => {
+      helper.activeId = id;
+      told = { seq: ++seq, events: [switched(seq, id)] };
+      await bar._pollHelper(seq - 1, signal);
+      return Response.json({ id, seq });
+    };
+    await pick(id);
+    assert.equal(scripts.now.studioId, id);
+  }
+  helper.taking = true;
+  const file = scripts.ask();
+  const opens = scripts.turn(file);
+  helper.activeId = "b";
+  told = { seq: 3, events: [switched(3, "b")] };
+  await bar._pollHelper(2, signal);
+  helper.taking = false;
+  scripts.idle();
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "script b");
+  assert.equal(await opens, false);
+});
+
 test("a restart in a take leaves a pick that waits for its end, also when Studio repeats a switch to another video", async t => {
   for (const events of [[], [switched(31, "c")]]) {
     const { bar, pick, scripts, helper, signal, reader, requests } = await studio(t);
