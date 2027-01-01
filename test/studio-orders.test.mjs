@@ -69,7 +69,9 @@ async function story(t, seed, inStudio, all = true) {
     log.push(`${body.id} ${end}`);
     if (end === "refused") return new Response(null, { status: 409 });
     if (end === "failed") return new Response(null, { status: 503 });
-    if (end !== "silent" || dice(2)) switchTo(body.id); // a helper that falls silent may have saved it first
+    const saved = end === "silent" ? dice(3) : 1; // a helper that falls silent saved it first, long after, or not at all
+    if (saved === 1) switchTo(body.id);
+    if (saved === 2) ticks(GIVES_UP + dice(GIVES_UP)).then(() => switchTo(body.id));
     if (end === "silent") return new Promise((_, fail) => { signal.addEventListener("abort", () => fail(signal.reason)); });
     return end === "lost" ? null : Response.json({ id: body.id, seq: helper.seq });
   }

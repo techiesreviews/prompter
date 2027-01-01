@@ -480,6 +480,14 @@ export async function run({ browser, base, out }) {
     await picker.selectOption("c");
     await shows(page, "Alpha reads one calm line of video three");
     ok("a pick whose save Studio Helper never answers opens here, and the next one is saved as usual");
+    await page.reload(); // gives the page its own File back
+    await shows(page, "Alpha reads one calm line of video three");
+    assert.ok(await page.evaluate(() => location.hash.startsWith("#s=")));
+    await page.evaluate(() => { window.CompressionStream = class { readable = new ReadableStream(); writable = new WritableStream(); }; });
+    await page.locator(".file-input").setInputFiles({ name: "here.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the file"))) });
+    await shows(page, "Alpha reads one calm line of the file");
+    await page.waitForFunction(() => !location.hash.includes("s="), null, { timeout: 5000 });
+    ok("a script whose link never gets ready opens, and the address does not keep the link of the script before");
     await context.close();
   }
 

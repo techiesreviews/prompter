@@ -1009,6 +1009,31 @@ test("reads of one video share one clock until the last has answered, and a vide
   assert.equal(scripts.now.text, "b corrected while it was closed");
 });
 
+for (const second of ["answers", "fails too"]) {
+  test(`a read that fails leaves no old clock behind when the one still out ${second}: the video is asked again later`, async t => {
+    const at = await studio(t), { pick, scripts, client, helper, reader, timers, late } = at;
+    const { texts, save } = files(at), { readRole } = client, first = Promise.withResolvers();
+    const replies = [() => first.promise, () => { throw Error("connection lost"); }];
+    client.readRole = async (id, role) => id === "b" ? replies.shift()() : readRole(id, role);
+    helper.post = id => Response.json({ id });
+    await pick("b");
+    await save("b", "b corrected"); // read again, which fails at once
+    assert.equal(replies.length, 0);
+    if (second === "answers") first.resolve({ text: "script b" }); else first.reject(Error("connection lost"));
+    await setImmediate();
+    await late();
+    client.readRole = readRole;
+    texts.b = "b corrected while it was closed";
+    scripts.close();
+    reader.idle();
+    scripts.open({ text: "script b", studioId: "b" }); // Continue
+    reader.idle();
+    await setImmediate();
+    assert.equal(scripts.now.text, "b corrected while it was closed");
+    assert.equal(timers.size, 0, "no clock is left");
+  });
+}
+
 test("Back, Forward and Back again leave nothing of a switch in Studio that came meanwhile", async t => {
   const at = await studio(t), { scripts, reader, requests } = at, tell = teller(at);
   const { save } = files(at);

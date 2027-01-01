@@ -92,6 +92,7 @@ export function studioFetch(send, { setTimeout: later } = globalThis) {
     const end = () => stop.abort(signal.reason);
     if (signal?.aborted) end(); else signal?.addEventListener("abort", end, { once: true });
     const waits = String(url).endsWith("/api/events/poll") ? JSON.parse(options.body).timeoutMs : 0;
+    // Never cleared, as the answer's own text may still be on its way: breaking off a call that is over does nothing.
     later(() => {
       signal?.removeEventListener("abort", end);
       stop.abort(new Error("Studio Helper did not answer."));
@@ -319,17 +320,21 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     const limit = limits.get(id);
     limit.out = (limit.out ?? 0) + 1;
     const forget = () => { if (limits.get(id) === limit) limits.delete(id); };
-    const work = videoScript(async (role) => (await client.readRole(id, role))?.text).then((text) => {
-      limit.answered = true;
-      if (!--limit.out) { limit.end(); forget(); } // a newer read that still waits keeps the clock
-      return text;
-    });
+    let ended = false;
+    const work = videoScript(async (role) => (await client.readRole(id, role))?.text)
+      .then((text) => { limit.answered = true; return text; })
+      .finally(() => {
+        ended = true;
+        if (--limit.out) return; // a read still out keeps the clock
+        limit.end();
+        if (limit.answered || !limit.over) forget();
+      });
     try {
       const text = await limit.race(work);
       return text && opens(text) ? text : null;
     } catch {
-      // Also when the read failed at once: news of the video lets it try again. One that did answer is asked again anyway.
-      if (limit.answered) forget(); else limit.over = true;
+      // Out of time: only news of the video lets it try again. One that did answer is asked again anyway.
+      if (!ended) { if (limit.answered) forget(); else limit.over = true; }
       return null; // safe to drop: no answer counts as no script, and a reconnect tries again
     }
   }
