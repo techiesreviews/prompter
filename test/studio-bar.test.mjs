@@ -1070,11 +1070,10 @@ test("after Back an old switch in the replay of a reconnect opens nothing, a fre
 
 // Everything that can still be on its way when the person goes Back to the start screen. `before` sets it off and
 // returns how it arrives. `opens`: the one exception, a video picked here that Studio then has.
-const readLater = (at, done, text = "a local file") => { // as app.js reads a link, a file or a folder
+const readLater = (at) => { // as app.js reads a link, a file or a folder
   const request = at.scripts.ask();
   return async () => {
-    done?.();
-    if (await at.scripts.turn(request)) at.scripts.open({ text }, { request });
+    if (await at.scripts.turn(request)) at.scripts.open({ text: "a local file" }, { request });
   };
 };
 const AFTER_BACK = {
@@ -1091,6 +1090,11 @@ const AFTER_BACK = {
     return async () => { await at.connect(); at.helper.listFails = false; await at.connect(); };
   } },
   "a reconnect": { before: at => () => teller(at)(20, "a", true) },
+  "a reconnect, after a pick while Studio was away": { before: async at => {
+    at.bar._helperConnected = false;
+    await at.pick("b");
+    return () => teller(at)(20, "a", true);
+  } },
   "an old switch in the replay of a reconnect": { before: at => async () => {
     const replies = [{ reset: true, seq: 20, events: [switched(19, "b"), switched(20, "a")] }];
     at.bar._fetchEvents = async () => replies.shift() ?? null;

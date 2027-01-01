@@ -576,6 +576,11 @@ export async function run({ browser, base, out }) {
     choose("c");
     await shows(page, "Alpha reads one calm line of video three");
     ok("a video switched to in Studio after Back opens");
+    await page.evaluate(() => document.querySelector('#open-menu [data-action="open-folder"]').click());
+    await page.waitForFunction(() => window.waiting.length === 1);
+    await page.evaluate(() => window.waiting.pop()());
+    await shows(page, "Alpha reads one calm line of the folder");
+    ok("without Back that same folder, read late, does open");
     await context.close();
   }
 
@@ -673,6 +678,7 @@ export async function run({ browser, base, out }) {
       // The bar's own buttons are narrower below 375px, so that all of them fit.
       const small = async () => (await page.evaluate(measure, true)).filter(({ kind, selector }) => kind === "tap-target" && !selector.startsWith("button.dock-btn")).map(({ detail }) => detail);
       assert.deepEqual(await small(), [], `every control in reach fits a finger at ${size}`);
+      assert.equal(await picker.evaluate((el) => getComputedStyle(el).fontSize), "16px", `an iPhone does not zoom in on the picker at ${size}`);
       const last = page.locator("techies-suite .apps-link");
       await last.scrollIntoViewIfNeeded();
       await inside(last);

@@ -306,7 +306,8 @@ export function videoScript(read) {
  */
 export function linkStudio(suite, client, scripts, busy, open, opens = () => true) {
   let target = ""; // the Studio video to show; "" after Back to the start screen
-  let told = ""; // the video Studio last said it has
+  let told = ""; // the video Studio last said it has, or was last picked here
+  let heard = ""; // the video Studio itself last said it has
   let taken = ""; // the told video that was dealt with: shown, or a script opened by hand came instead
   let due = false; // the target, or its newest text, is not on screen yet
   let pick; // the place of the newest pick in the menu here
@@ -405,7 +406,9 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   function find(id) {
     follow();
     again();
-    if (id && id !== told) target = told = id;
+    // After Back only a video that is new to Studio opens, not the one it had before a pick here it never heard of.
+    if (id && id !== told && !(scripts.left && id === heard)) target = id;
+    if (id) told = heard = id;
     due = true;
     show();
   }
@@ -435,7 +438,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     const id = detail.activeId || "";
     if (!started && !detail.reconnected) {
       follow();
-      told = taken = id; // nobody chose it just now
+      told = taken = heard = id; // nobody chose it just now
       if (!target && !scripts.now.text && !scripts.left) target = id;
     }
     started = true;
@@ -458,7 +461,10 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     if (event.type === "active-changed") {
       // The list is newer than the switches that came with it. Only the video it names matters, and after a
       // lost connection these can be old ones.
-      if (!batch) aim(id); else if (id === batch.activeId) (batch.reconnected ? find : aim)(id);
+      if (!id || (batch && id !== batch.activeId)) return;
+      if (batch?.reconnected) { find(id); return; }
+      heard = id;
+      aim(id);
       return;
     }
     follow();

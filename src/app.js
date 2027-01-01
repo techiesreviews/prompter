@@ -4438,6 +4438,7 @@ const MENU_CSS = `
   @media (pointer: coarse) {
     .trigger, .theme-btn, .apps-link { min-inline-size: 44px; min-block-size: 44px; }
     .video-select, .app { min-block-size: 44px; }
+    .video-select { font-size: 16px; } /* smaller, and an iPhone zooms in on it */
   }
 `;
 {

@@ -141,8 +141,10 @@ async function story(t, seed, inStudio, all = true) {
   if (reloads) { log.push("the page loads with a link to a"); file(saved("a"), true, "a"); }
   const early = all && !reloads && !dice(3); // a script opened by hand, and maybe Back, before Studio answers
   if (!reloads) scripts.close(); // the page's first start screen
-  if (early) { log.push("opened before Studio answers"); choices.push({ name: "file 0", works: true }); scripts.open({ text: "file 0" }); free(); }
-  if (early && dice(2)) { log.push("Back"); choices.push({ back: true }); scripts.close(); free(); }
+  const unpacks = early && !dice(3); // that script is a link, still unpacking when Back comes
+  if (unpacks) { log.push("a link to a before Studio answers"); file(saved("a"), true, "a"); }
+  else if (early) { log.push("opened before Studio answers"); choices.push({ name: "file 0", works: true }); scripts.open({ text: "file 0" }); free(); }
+  if (unpacks || (early && dice(2))) { log.push("Back"); choices.push({ back: true }); scripts.close(); free(); }
   const polling = bar._connectHelper();
   while (!reloads && !early && !scripts.now.text) await tick();
 
