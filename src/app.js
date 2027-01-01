@@ -4354,7 +4354,7 @@ document.addEventListener("keydown", (e) => {
     snap.step(k === "ArrowDown" ? 1 : -1);
   }
   // Home and End: the browser jumps (the reader takes over from the voice) and the page settles on a line.
-  else if (SCROLL_KEYS.includes(k)) { handScroll(); if (!scrollsItself(at, k === "End" ? 1 : -1)) snapArm(); }
+  else if (SCROLL_KEYS.includes(k) && !scrollsItself(at, k === "End" || k === "ArrowDown" ? 1 : -1)) { handScroll(); snapArm(); }
   else if (k === "+" || k === "=") setSize(curSize() + 4);
   else if (k === "-" || k === "_") setSize(curSize() - 4);
   else if (k === "]" || k === "[") setSpeed(speed + (k === "]" ? 10 : -10));

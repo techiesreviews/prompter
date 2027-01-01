@@ -39,7 +39,7 @@ Each entry:
 
 ### F-rec-03 The script stays during a take
 - Try: Turn the OBS link on, open a script and start a take. While OBS records, choose another video in Studio, open a script file, or let your agent show a script. Stop the take. Then record again, and paste a script during that take. Last, turn OBS off during a take, turn it on again and stop the recording in OBS; open the Files popover.
-- Good: Nothing changes on the prompter during the take. The newest file or video opens by itself once OBS has stopped; the agent hears that it can try again after the take. A script you paste yourself opens at once. After OBS was off, the take says "OBS still writing…" only until OBS is back and has stopped; then it can get its star. No pop-up or note covers the script.
+- Good: Nothing changes on the prompter during the take. The newest file, or video picked in Prompter, opens by itself once OBS has stopped. A switch in Studio itself opens then too, but never instead of a file you opened; the agent hears that it can try again after the take. A script you paste yourself opens at once. After OBS was off, the take says "OBS still writing…" only until OBS is back and has stopped; then it can get its star. No pop-up or note covers the script.
 - Files: `src/app.js`, `src/open-script.mjs`, `src/obs.mjs`
 - Phone: no
 - Spec: `test/browser/take-script.mjs`
@@ -121,7 +121,7 @@ Each entry:
 
 ### F-studio-01 Choose a video
 - Try: The Studio browser test makes the helper refuse a choice, then lets the next attempt succeed. It also restarts the helper with another video active and saves its script.
-- Good: Only the open menu shows the refusal. The picker returns to the saved video. The reader keeps a local file or follows the saved Studio script. After a restart it follows the active video's latest script. On a phone, also on its side, the whole menu stays on the screen and scrolls when it is too tall.
+- Good: Only the open menu shows the refusal. The picker returns to the saved video. The reader keeps a file you opened yourself, whatever Studio does, until you open or pick something else in Prompter. Otherwise it follows the saved Studio script. After a restart it follows the active video's latest script. On a phone, also on its side, the whole menu stays on the screen and scrolls when it is too tall.
 - Files: `src/prompter-suite.mjs`, `src/open-script.mjs`
 - Phone: yes
 - Spec: `test/browser/studio.mjs`

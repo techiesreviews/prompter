@@ -32,7 +32,7 @@ async function studio(t) {
   const scripts = openScripts({ held: () => Boolean(helper.taking) });
   const requests = []; // every one ever asked for
   const { ask } = scripts;
-  scripts.ask = () => { requests.push(ask()); return requests.at(-1); };
+  scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
   const signal = new AbortController().signal;
   t.mock.method(globalThis, "fetch", async (url, opts) => {
     if (url.endsWith("/api/videos")) await helper.listWaits;
@@ -47,7 +47,7 @@ async function studio(t) {
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
   assert.equal(scripts.now.studioId, "a");
-  return { bar, reader, scripts, helper, signal, select, requests, async pick(id) {
+  return { bar, reader, client, scripts, helper, signal, select, requests, async pick(id) {
     select.value = id;
     capture();
     await change();
@@ -456,8 +456,8 @@ for (const listFails of [false, true]) for (const opens of [true, false]) {
 }
 
 for (const order of ["alone", "with a file dropped before it", "with a file dropped after it"]) {
-  test(`a pick Studio confirmed before it restarted opens without its answer, ${order}`, async t => {
-    const { bar, pick, scripts, helper, select, signal } = await studio(t);
+  test(`a pick Studio confirmed before it restarted opens without its answer, or leaves a file its turn, ${order}`, async t => {
+    const { bar, pick, scripts, helper, select, signal, reader } = await studio(t);
     const save = Promise.withResolvers();
     helper.post = () => save.promise;
     const before = order.includes("before") && scripts.ask();
@@ -473,8 +473,13 @@ for (const order of ["alone", "with a file dropped before it", "with a file drop
       assert.ok(after(), "the newer file keeps its turn");
       scripts.open({ text: "local file" }, { request: after });
     } else {
+      if (before) { // the restart took the menu's answer with it, so the file keeps its turn
+        assert.ok(before());
+        before.undo(); // it could not be read after all: then the reader follows Studio
+        reader.idle();
+        await setImmediate();
+      }
       assert.equal(scripts.now.studioId, "b");
-      if (before) assert.equal(before.out(), false, "the video was chosen last");
     }
     save.resolve(Response.json({ id: "b", seq: 1 }));
     await saving;
@@ -499,7 +504,7 @@ test("a save of the old video in a replay never takes the place of the video Stu
 });
 
 test("a switch in Studio to the video picked here, then the pick's own, keep the turn of a file asked for in between", async t => {
-  const { bar, pick, scripts, helper, signal } = await studio(t);
+  const { bar, pick, scripts, helper, signal, reader } = await studio(t);
   const save = Promise.withResolvers();
   helper.post = () => save.promise;
   const saving = pick("b");
@@ -514,12 +519,13 @@ test("a switch in Studio to the video picked here, then the pick's own, keep the
   save.resolve(Response.json({ id: "b", seq: 2 }));
   await saving;
   file.undo();
+  reader.idle();
   await setImmediate();
   assert.equal(scripts.now.studioId, "b");
   assert.equal(scripts.asking, false);
 });
 
-test("a new switch in Studio to a video picked here before still beats a file that waits", async t => {
+test("a file asked for here opens, also when Studio switches to another video after it", async t => {
   const { bar, pick, scripts, helper, signal, reader } = await studio(t);
   let seq = 0, told;
   bar._fetchEvents = async () => { const now = told; told = null; return now; };
@@ -536,15 +542,23 @@ test("a new switch in Studio to a video picked here before still beats a file th
   helper.taking = true;
   const file = scripts.ask();
   const opens = scripts.turn(file);
-  helper.activeId = "b";
-  told = { seq: 3, events: [switched(3, "b")] };
-  await bar._pollHelper(2, signal);
+  for (const id of ["a", "b"]) { // one that was never picked here, and one that was
+    helper.activeId = id;
+    told = { seq: ++seq, events: [switched(seq, id)] };
+    await bar._pollHelper(seq - 1, signal);
+  }
   helper.taking = false;
   scripts.idle();
   reader.idle();
   await setImmediate();
-  assert.equal(scripts.now.text, "script b");
-  assert.equal(await opens, false);
+  assert.equal(await opens, true);
+  scripts.open({ text: "local file" }, { request: file });
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "local file");
+  helper.post = id => Response.json({ id, seq: seq + 1 });
+  await pick("c");
+  assert.equal(scripts.now.text, "script c", "a new pick here does replace it");
 });
 
 test("a switch back to the video on screen ends a late saved pick that waits for a take", async t => {
@@ -573,9 +587,9 @@ test("a switch back to the video on screen ends a late saved pick that waits for
   assert.equal(scripts.asking, false);
 });
 
-test("a restart in a take leaves a pick that waits for its end, also when Studio repeats a switch to another video", async t => {
+test("after a restart in a take the reader follows the video Studio has, as the menu does", async t => {
   for (const events of [[], [switched(31, "c")]]) {
-    const { bar, pick, scripts, helper, signal, reader, requests } = await studio(t);
+    const { bar, pick, scripts, helper, select, signal, reader, requests } = await studio(t);
     helper.taking = true;
     helper.post = id => Response.json({ id, seq: 1 });
     await pick("b");
@@ -584,11 +598,13 @@ test("a restart in a take leaves a pick that waits for its end, also when Studio
     bar._fetchEvents = async () => polls++ ? null : { reset: true, seq: 31, events };
     await bar._pollHelper(1, signal);
     await setImmediate();
+    assert.equal(scripts.now.text, "script a", "never during the take");
     helper.taking = false;
     scripts.idle();
     reader.idle();
     await setImmediate();
-    assert.equal(scripts.now.text, "script b");
+    assert.equal(scripts.now.text, "script c");
+    assert.equal(select.value, "c");
     assert.equal(requests.some(request => request.out()), false);
     t.mock.restoreAll();
   }
@@ -620,3 +636,107 @@ for (const listFails of [false, true]) {
     assert.equal(scripts.now.text, "local file");
   });
 }
+
+/** Studio tells of a switch in a batch of its own, or restarts with this video active. */
+const teller = ({ bar, helper, signal }) => async (seq, id, restarts = false) => {
+  helper.activeId = id;
+  const replies = [restarts ? { reset: true, seq, events: [] } : { seq, events: [switched(seq, id)] }];
+  bar._fetchEvents = async () => replies.shift() ?? null;
+  await bar._pollHelper(seq - 1, signal);
+  await setImmediate();
+};
+
+for (const listFails of [false, true]) {
+  test(`a failed save that finds another video in Studio keeps a newer file's turn, also when Studio told of the pick first${listFails ? " and the list cannot be read" : ""}`, async t => {
+    const at = await studio(t), { pick, scripts, helper, reader, requests } = at, tell = teller(at);
+    const save = Promise.withResolvers();
+    helper.post = () => save.promise;
+    const saving = pick("b");
+    const file = scripts.ask();
+    helper.listFails = listFails;
+    await tell(1, "b");
+    helper.activeId = "c";
+    save.resolve(failed());
+    await saving;
+    await setImmediate();
+    assert.ok(file(), "the file keeps its turn");
+    assert.deepEqual(requests.filter(request => request.out()), [file]);
+    scripts.open({ text: "local file" }, { request: file });
+    reader.idle();
+    await setImmediate();
+    assert.equal(scripts.now.text, "local file");
+  });
+}
+
+test("a pick refused once and tried again leaves nothing behind when Studio switches back", async t => {
+  const at = await studio(t), { pick, scripts, helper, reader, requests } = at, tell = teller(at);
+  helper.post = refused;
+  await pick("b");
+  const file = scripts.ask();
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const saving = pick("b");
+  await tell(1, "b");
+  await tell(2, "a");
+  save.resolve(Response.json({ id: "b", seq: 1 }));
+  await saving;
+  assert.deepEqual(requests.filter(request => request.out()), [file]);
+  scripts.open({ text: "local file" }, { request: file });
+  await tell(3, "b");
+  await tell(9, "b", true);
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "local file");
+  assert.equal(scripts.asking, false);
+});
+
+test("a pick whose answer a restart discarded leaves nothing behind", async t => {
+  const at = await studio(t), { pick, scripts, helper, reader, requests } = at, tell = teller(at);
+  const save = Promise.withResolvers();
+  helper.post = () => save.promise;
+  const file = scripts.ask();
+  const saving = pick("b");
+  await tell(5, "a", true);
+  save.resolve(Response.json({ id: "b", seq: 1 }));
+  await saving;
+  assert.deepEqual(requests.filter(request => request.out()), [file]);
+  scripts.open({ text: "local file" }, { request: file });
+  await tell(6, "b");
+  await tell(9, "b", true);
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "local file");
+  assert.equal(scripts.asking, false);
+});
+
+test("a script that never comes does not hold up the next video", async t => {
+  const at = await studio(t), { scripts, client } = at, tell = teller(at);
+  const { readRole } = client;
+  client.readRole = id => id === "b" ? new Promise(() => {}) : readRole(id);
+  await tell(1, "b");
+  await tell(2, "c");
+  assert.equal(scripts.now.text, "script c");
+});
+
+test("a pick made while the menu reconnects keeps its place behind a newer file", async t => {
+  const { bar, pick, scripts, helper, signal, reader } = await studio(t);
+  const list = Promise.withResolvers(), save = Promise.withResolvers();
+  helper.listWaits = list.promise;
+  helper.post = () => save.promise;
+  const replies = [{ reset: true, seq: 30, events: [] }];
+  bar._fetchEvents = async () => replies.shift() ?? null;
+  const polling = bar._pollHelper(7, signal);
+  await setImmediate();
+  const saving = pick("b");
+  const file = scripts.ask();
+  list.resolve();
+  await polling;
+  save.resolve(Response.json({ id: "b", seq: 31 }));
+  await saving;
+  await setImmediate();
+  assert.ok(file(), "the file was asked for last");
+  scripts.open({ text: "local file" }, { request: file });
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "local file");
+});

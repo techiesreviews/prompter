@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { videoKey } from "../../src/obs.mjs";
 import { startObsStandin } from "../obs-standin.mjs";
 import { measure } from "../ux/pictures.mjs";
+import { SPEECH_STUB } from "./page.mjs";
 
 const HELPER = "http://127.0.0.1:47830";
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
@@ -361,9 +362,16 @@ export async function run({ browser, base, out }) {
       await page.evaluate(() => window.__read());
       await never(page, "the slow file");
       await page.keyboard.press("r");
+      await shows(page, "the slow file");
+      await never(page, "video one");
+      ok("a file opened here during a take opens after it, also when Studio switches video while the file is read");
+      choose("b");
+      await never(page, "video two");
+      const picker = page.locator("techies-suite .video-select");
+      await page.locator("techies-suite .trigger").click();
+      await picker.selectOption("a");
       await shows(page, "Alpha reads one calm line of video one");
-      await never(page, "the slow file");
-      ok("a video chosen during a take wins from a file asked for before it that still reads");
+      ok("a file opened here stays when Studio switches, until a video is picked in the menu here");
     } finally {
       await context.close();
       await obs.stop();
@@ -395,10 +403,11 @@ export async function run({ browser, base, out }) {
     await helper;
     await never(page, "Alpha reads");
     choose("b");
-    await shows(page, "Alpha reads one calm line of video two");
+    await never(page, "video two");
     await page.evaluate(() => window.__unpack());
+    await shows(page, "Alpha reads one calm line of video two");
     await never(page, "video one");
-    ok("a video chosen while a reloaded link still unpacks opens, and the link does not come back over it");
+    ok("a video chosen in Studio while a reloaded link still unpacks opens after it");
     await context.close();
   }
 
@@ -544,6 +553,40 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
   ok("the open Studio menu keeps the wheel and its keys, and the script stays in its place");
+
+  { // Arrow keys in the menu are no scroll by hand: the words heard right after one still count.
+    const { page, save, context } = await start();
+    await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
+    await context.addInitScript(SPEECH_STUB);
+    const read = ["Alpha rivers cross the valley.", "Bravo mountains stand alone.", "Charlie forests hide small birds.", "Delta lakes reflect bright clouds.", "Echo canyons repeat every shout.", "Foxtrot meadows bloom each spring."];
+    await shows(page, "Alpha reads");
+    save("a", scriptOf(read));
+    await shows(page, "Alpha rivers");
+    await page.reload();
+    await shows(page, "Alpha rivers");
+    await page.locator("#voice-btn").click();
+    assert.equal(await page.locator("#voice-btn").getAttribute("data-state"), "on");
+    const next = (line) => page.waitForFunction((text) => document.querySelector(".cur")?.textContent === text, line, { timeout: 3000 });
+    await page.evaluate((text) => window.__speech.say(text), read[0].toLowerCase());
+    await next(read[1]);
+    await settled(page);
+    await page.locator("techies-suite .trigger").click();
+    await page.locator("techies-suite .app").first().focus();
+    for (const [i, key] of ["ArrowDown", "ArrowUp", "End"].entries()) {
+      await page.evaluate(([name, text]) => {
+        const menu = document.querySelector("techies-suite").shadowRoot;
+        menu.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, composed: true, cancelable: true }));
+        window.__speech.say(text);
+      }, [key, read[i + 1].toLowerCase()]);
+      await next(read[i + 2]);
+      await page.waitForTimeout(700); // longer than a scroll by hand lasts, after which the line at the reading line counts
+      await settled(page);
+      assert.equal(await page.evaluate(() => document.querySelector(".cur").textContent), read[i + 2], `${key} keeps the voice's place`);
+      assert.equal((await at(page)).text, read[i + 2], `${key} lets the voice move the page on`);
+    }
+    ok("moving through the Studio menu leaves Follow my voice alone");
+    await context.close();
+  }
 
   return { checks, screenshots };
 }

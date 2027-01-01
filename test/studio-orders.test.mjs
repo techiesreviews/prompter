@@ -12,8 +12,6 @@ await import("../src/prompter-suite.mjs");
 
 const quiet = async () => { for (let i = 0; i < 80; i++) await tick(); };
 
-const tally = { kept: 0 };
-
 /** Plays one random story and returns what is wrong at its end. `inStudio`: videos are also chosen in Studio itself. */
 async function story(t, seed, inStudio) {
   let x = seed * 2654435761 >>> 0;
@@ -22,7 +20,6 @@ async function story(t, seed, inStudio) {
   const log = [];
   const helper = { active: "a", first: 100, seq: 100, events: [], saves: { a: 0, b: 0, c: 0 }, over: false };
   const emit = (event) => helper.events.push({ seq: ++helper.seq, ...event });
-  const own = new Set(); // the numbers of the switches made in Studio itself
   const switchTo = (id) => { helper.active = id; emit({ type: "active-changed", videoId: id }); };
   const save = (id) => { helper.saves[id]++; emit({ type: "file-changed", videoId: id, role: "prompter" }); };
   const unknown = (since) => since < helper.first || since > helper.seq;
@@ -70,7 +67,7 @@ async function story(t, seed, inStudio) {
   const scripts = openScripts({ held: () => take });
   const requests = [];
   const { ask } = scripts;
-  scripts.ask = () => { requests.push(ask()); return requests.at(-1); };
+  scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
   const client = { readRole: async (id) => { const text = `${id} saved ${helper.saves[id]}`; await lag(); return { text }; } };
   const reader = linkStudio(bar, client, scripts, scripts.held, (text, studioId, request) => {
     scripts.open({ text, studioId }, { request, quiet: !request });
@@ -85,10 +82,7 @@ async function story(t, seed, inStudio) {
   while (!scripts.now.text) await tick();
   started = true;
 
-  let files = 0, last = "", picked = "", kept = "";
-  bar.addEventListener("techies:videoselect", ({ detail }) => { picked = detail.id; });
-  bar.addEventListener("techies:helperevent", ({ detail }) => { if (own.has(detail.seq)) last = ""; }); // now it is the newest choice
-  bar.addEventListener("techies:helperready", ({ detail }) => { if (detail.reconnected && take) kept = picked; });
+  let files = 0, last = ""; // the file that must be on screen at the end, if any: only a newer pick here replaces it
   async function file(name, works) {
     const request = scripts.ask();
     await lag(12);
@@ -99,7 +93,7 @@ async function story(t, seed, inStudio) {
     await lag(8);
     const id = "abc"[dice(3)], what = dice(12);
     if (what < 4 && menu.value !== id) { log.push(`pick ${id}`); last = ""; menu.value = id; capture(); change(); }
-    else if (what === 4 && inStudio) { log.push(`Studio switches to ${id}`); switchTo(id); own.add(helper.seq); }
+    else if (what === 4 && inStudio) { log.push(`Studio switches to ${id}`); switchTo(id); }
     else if (what === 5 || what === 6) {
       const name = `file ${++files}`, works = dice(4) > 0;
       log.push(works ? name : `${name} cannot be read`);
@@ -115,12 +109,9 @@ async function story(t, seed, inStudio) {
   await quiet();
 
   const { text, studioId } = scripts.now, wrong = [];
-  helper.active0 = helper.active;
-  if (scripts.asking) wrong.push("a request never ends");
+  if (requests.some((request) => request.out())) wrong.push("a request never ends");
   if (!listFails && menu.value !== helper.active) wrong.push(`the menu shows ${menu.value}`);
-  // A pick made here that waits for a take stays, whatever the menu finds after a restart in that take.
-  const right = [helper.active, kept].filter(Boolean).map((id) => `${id} saved ${helper.saves[id]}`);
-  if (studioId ? !right.includes(text) : !text) wrong.push(`"${text}" is on screen`);
+  if (studioId ? text !== `${helper.active} saved ${helper.saves[helper.active]}` : !text) wrong.push(`"${text}" is on screen`);
   if (last && text !== last) wrong.push(`"${text}" took the place of ${last}`);
   // Whatever is left over must not come back: a script opened by hand stays, and one from Studio is followed.
   for (const id of ["b", "c", "a"]) {
@@ -133,7 +124,6 @@ async function story(t, seed, inStudio) {
   bar._stopHelper();
   await polling;
   t.mock.restoreAll();
-  if (studioId && kept && studioId !== helper.active0) tally.kept++;
   return wrong.map((what) => `${seed}: ${what}, after ${log.join(", ")}`);
 }
 
@@ -150,7 +140,6 @@ for (const inStudio of [true, false]) {
   test(`picks, files, saves, takes and restarts in ${ORDERS} random orders${inStudio ? ", with switches in Studio itself" : ""}: menu, reader and Studio agree, and nothing stays waiting`, async (t) => {
     const wrong = [];
     for (let seed = FROM; seed < FROM + ORDERS; seed++) wrong.push(...await story(t, seed, inStudio));
-    t.diagnostic(`a waiting pick stayed after a restart in a take: ${tally.kept}`);
     assert.equal(wrong.length, 0, `${wrong.length} wrong:\n${wrong.slice(0, 12).join("\n")}`);
   });
 }
