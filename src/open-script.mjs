@@ -76,6 +76,11 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
   };
 }
 
+/** How long Studio Helper, on this computer, has to give a script. */
+export const ANSWER_MS = 10_000;
+/** How long a file, a folder or a link has: a file may first have to come from the cloud. */
+export const FILE_MS = 30_000;
+
 /**
  * The page's one open script. `clock` ({ setTimeout, clearTimeout }) is the browser's, or a stand-in in tests.
  * Read: `now`, the open script's state (an empty one on the start screen). Do: `open({ text, saved,
@@ -94,6 +99,9 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
  * Call `idle()` when one of those two may have ended. `asking` says whether any other request is out.
  * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
+ * `left`: the person went to the start screen, so nothing from before may open there by itself.
+ * `inTime(work, ms)` ends as `work` does, or fails after `ms`. Everything a request fetches goes through it, or through
+ * `limit` when several tries share one time, so a fetch that never answers ends its request as a failed one does.
  */
 export function openScripts({ clock = globalThis, held = () => false } = {}) {
   // Plain calls: a browser's timers refuse to run on any other object.
@@ -103,6 +111,7 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
   let past = 0; // the newest place whose turn has gone: something asked for there or later has opened
   let requests = []; // those that may still open, oldest first
   let waiters = [];
+  let leftAt = null; // the empty state that came with leaving for the start screen
 
   /** Every waiting turn looks again. */
   function idle() {
@@ -143,6 +152,23 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
     return now;
   }
 
+  function close(how) {
+    const empty = replace(scriptState(), how);
+    if (!how?.quiet) leftAt = empty;
+    return empty;
+  }
+
+  function limit(ms) {
+    let timer;
+    const over = new Promise((_, fail) => { timer = later(() => fail(new Error("No answer.")), ms); });
+    return { race: (work) => Promise.race([work, over]), end: () => cancel(timer) };
+  }
+
+  function inTime(work, ms) {
+    const { race, end } = limit(ms);
+    return race(work).finally(end);
+  }
+
   function settle(fn, ms) {
     const script = now;
     cancel(script.settleTimer);
@@ -152,7 +178,10 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
   return {
     get now() { return now; },
     open: (fields, how) => replace(scriptState(fields), how),
-    close: (how) => replace(scriptState(), how),
+    close,
+    get left() { return now === leftAt; },
+    limit,
+    inTime,
     current: (script) => script === now,
     place,
     ask,
@@ -262,9 +291,30 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   let shows = 0; // counts the tries to show the target, so an older read that ends late changes nothing
   let reading = false;
 
-  const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text)
-    .then((text) => (text && opens(text) ? text : null))
-    .catch(() => null); // safe to drop: no answer counts as no script, and a reconnect tries again
+  const limits = new Map(); // the time each video has left to answer: a newer event does not give it more
+
+  async function read(id) {
+    if (!limits.has(id)) limits.set(id, scripts.limit(ANSWER_MS));
+    const limit = limits.get(id);
+    const work = videoScript(async (role) => (await client.readRole(id, role))?.text).then((text) => {
+      limit.end();
+      if (limits.get(id) === limit) limits.delete(id);
+      return text;
+    });
+    try {
+      const text = await limit.race(work);
+      return text && opens(text) ? text : null;
+    } catch {
+      limit.over = true; // also when the read failed at once: news of the video lets it try again
+      return null; // safe to drop: no answer counts as no script, and a reconnect tries again
+    }
+  }
+
+  /** News of this video, or of Studio itself: one that did not answer in time may try again. */
+  function again(id) {
+    for (const [video, { over }] of limits) if (over && (!id || video === id)) limits.delete(video);
+  }
+
   const ready = (turn) => !busy() && (turn ? turn() : !scripts.asking);
 
   /** Another script came on screen without this link: what Studio sent for the one before is gone. */
@@ -273,7 +323,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     const before = seen;
     seen = scripts.now;
     if (chosen?.out()) return;
-    if (!seen.text && !before?.text) return;
+    if (!seen.text && !before?.text && !scripts.left) return;
     due = Boolean(seen.studioId); // a link can hold an older text than Studio
     if (due && told !== taken) return; // Studio has switched since: that video comes next
     target = seen.studioId;
@@ -323,6 +373,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   /** Studio is found to have this video, after a lost connection or a refused pick. That alone is no switch. */
   function find(id) {
     follow();
+    again();
     if (id && id !== told) target = told = id;
     due = true;
     show();
@@ -332,6 +383,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   function aim(id) {
     if (!id) return;
     follow();
+    again(id);
     target = told = id;
     taken = "";
     due = true;
@@ -350,7 +402,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     }));
     if (started && !detail.reconnected) return;
     const id = detail.activeId || "";
-    if (!started) {
+    if (!started && !detail.reconnected) {
       follow();
       told = taken = id; // nobody chose it just now
       if (!target && !scripts.now.text) target = id;
@@ -373,13 +425,15 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     const id = event.videoId;
     if (event.type === "active-changed") {
-      // The list is newer than the switches that came with it. Only the video it names matters.
-      if (!batch || id === batch.activeId) aim(id);
+      // The list is newer than the switches that came with it. Only the video it names matters, and after a
+      // lost connection these can be old ones.
+      if (!batch) aim(id); else if (id === batch.activeId) (batch.reconnected ? find : aim)(id);
       return;
     }
     follow();
     if (event.type === "file-changed" && id && [target, chosen?.id, scripts.now.studioId].includes(id) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
+      again(id);
       due = true;
       show();
     }

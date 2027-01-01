@@ -167,13 +167,14 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 
 **Every request against every event**
 
-A request is something a person asked for here: a file, a link or a pick. "Studio's video" is no request, only the target. A script opens nothing when it is missing, cannot be read, has no section or is too large: all four are treated alike. "Ends" means the request leaves the list, and the one asked for before it is the newest again.
+A request is something a person asked for here: a file, a link or a pick. "Studio's video" is no request, only the target. A script opens nothing when it is missing, cannot be read, does not answer in time, has no section or is too large: all are treated alike. "Ends" means the request leaves the list, and the one asked for before it is the newest again.
 
 | Event | Pick not answered yet | File or link being read, or waiting | Saved pick, waiting or being read | Studio's video due or being read, no request |
 | --- | --- | --- | --- | --- |
 | A take begins, or the page scrolls | stays | waits; a scroll alone does not hold it | waits, read again afterwards | waits, read again afterwards |
 | The take ends, nothing newer is out | stays | opens | opens | opens, unless a script opened by hand is on screen |
 | Its script opens nothing | not read yet | ends | ends; the video on screen stays and is followed | the video on screen stays and is followed |
+| Its script never answers | nothing waits for it | ends after 30 seconds (`FILE_MS`: file, folder or link), with the same message as one that cannot be read | ends 10 seconds (`ANSWER_MS`) after its reading began; other events give it no more time | counts as no script after 10 seconds, until Studio tells of that video again or reconnects |
 | A newer file or link is asked for | its place is before it | waits for the newer one | waits for the newer one | waits for it |
 | The newer one opens nothing | stays | its turn again | its turn again | its turn again |
 | A newer request opens | its answer comes too late for a turn | ends | ends | gone with a script opened by hand; a link's own Studio video is the new target |
@@ -205,7 +206,7 @@ A request is something a person asked for here: a file, a link or a pick. "Studi
 - A save of the video on screen never overtakes another video that waits or is being read. See “a save of the old video in a replay never takes the place of the video Studio switched to” in `test/studio-bar.test.mjs`.
 - After a reload the script from the address opens first. The video Studio has at that moment stays away, unless the link is broken. A switch in Studio meanwhile opens after it (`test/browser/studio.mjs`, "a video chosen in Studio while a reloaded link still unpacks opens after it").
 - A Studio script opened by a link, a reload or Continue is read again from Studio as soon as it opens, so a save that came while the link unpacked is not lost. See “a save while the video's own link still unpacks is shown once it opens” in `test/studio-bar.test.mjs`.
-- What Studio sent for a script that is gone does not open on the start screen. After Back there is no target: a reconnect, a save or a refused pick opens nothing, only a switch or something asked for here does. See “after Back the start screen stays …” in `test/studio-bar.test.mjs`.
+- What Studio sent for a script that is gone does not open on the start screen. After Back there is no target, also when Studio switched while a link unpacked: a reconnect, an old switch in its replay, a save or a refused pick opens nothing, only a fresh switch or something asked for here does. See “after Back the start screen stays …”, “Back, Forward and Back again …” and “after Back an old switch in the replay …” in `test/studio-bar.test.mjs`.
 - A pick keeps its own video, so a switch in Studio never takes its turn for a video the person did not pick while the pick itself opens nothing. See “a pick with … gives a waiting file its turn back …” in `test/studio-bar.test.mjs`.
 - The picker shows the saved video after a refusal. After a server error or lost reply, the menu checks which video Studio saved. If the helper cannot answer either request, the choice stays local. See “a lost reply still opens a video Studio saved” and “a server error restores the saved picker without replacing a local file, then a retry works” in `test/studio-bar.test.mjs`.
 - Only the menu in which the choice was made shows the refusal, while it remains open. A retry or a change in Studio clears it. See “a late refusal leaves the file open and the reopened menu clear for a retry” in `test/browser/studio.mjs` and “switching videos in Studio clears an old refusal in the open menu” in `test/studio-bar.test.mjs`.
@@ -298,7 +299,7 @@ The open script and each request have their own state.
 
 - An older request never replaces a newer script.
 - When a request opens nothing, the newest one before it that can open does. A pick in the Studio menu ends the pick before it.
-- Every request ends: it opens, gives its turn back, or is dropped. None stays in the list.
+- Every request ends: it opens, gives its turn back, or is dropped. None stays in the list. Everything a request fetches goes through `inTime` or `limit`, so one that never gets an answer ends as a failed one does. The time covers the fetching only: a script that is there waits for a take as long as it takes. See “a fetch that never answers …” in `test/open-script.test.mjs`, “a saved pick whose script never answers ends …” in `test/studio-bar.test.mjs` and "… never answers" in `test/browser/studio.mjs`.
 - Timers of an old script do nothing.
 
 **Moves**
@@ -310,7 +311,7 @@ The open script and each request have their own state.
 | asked | text ready | ended, and the script opens | the newest request, script not held | `src/app.js` openScript |
 | asked | text ready during a take, or while a newer request is still being fetched | waiting | none | `src/open-script.mjs` turn |
 | waiting | the take has ended, or the newer request opened nothing | ended, and the script opens | the newest request, script not held | `src/open-script.mjs` turn |
-| asked | nothing to open: no sections, a broken link, a file that cannot be read | ended | the one before is the newest again | `src/app.js` gaveUp, `src/open-script.mjs` undo |
+| asked | nothing to open: no sections, a broken link, a file that cannot be read, no answer in time | ended | the one before is the newest again | `src/app.js` gaveUp, `src/open-script.mjs` undo |
 | asked or waiting | a newer request opens, a paste, or back to the start | ended | none | `src/open-script.mjs` replace |
 | open | a broken link | empty | it is the newest request, and no take keeps the script or kept it when the link was opened; older requests stay | `src/app.js` route |
 | open | back to the start | empty | none | `src/open-script.mjs` close |

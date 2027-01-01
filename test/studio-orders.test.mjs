@@ -10,9 +10,10 @@ globalThis.HTMLElement = class extends EventTarget {};
 globalThis.customElements = { get: () => Bar, define: (_, element) => { Bar = element; } };
 await import("../src/prompter-suite.mjs");
 
-const quiet = async () => { for (let i = 0; i < 80; i++) await tick(); };
+const ticks = async (many) => { for (let i = 0; i < many; i++) await tick(); };
+const GIVES_UP = 25; // ticks: longer than any answer that does come
 
-const NEVER_OPEN = { d: null, e: "notes without a section" }; // what these videos have for a script
+const NEVER_OPEN = { d: null, e: "notes without a section", f: "no answer" }; // what these videos have for a script
 const hasSection = (text) => text !== NEVER_OPEN.e;
 
 /**
@@ -36,15 +37,16 @@ function mayBeOpen(choices) {
 
 /**
  * Plays one random story and returns what is wrong at its end. `inStudio`: videos are also chosen in Studio itself.
- * `all`: also videos that open nothing, Back to the start screen, and links that take long to unpack, one of them as
+ * `all`: also videos that open nothing or never answer, files that never answer, Back to the start screen, and links that take long to unpack, one of them as
  * the page loads. The orders that once went wrong were found without those, and only go the same way without them.
  */
 async function story(t, seed, inStudio, all = true) {
   let x = seed * 2654435761 >>> 0;
   const dice = (sides) => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x % sides; };
   const lag = async (most = 6) => { for (let i = dice(most); i > 0; i--) await tick(); };
-  const log = [], ids = all ? "abcde" : "abc";
-  const helper = { active: "a", first: 100, seq: 100, events: [], saves: { a: 0, b: 0, c: 0, d: 0, e: 0 }, over: false };
+  const log = [], ids = all ? "abcdef" : "abc";
+  const quiet = () => ticks(all ? 160 : 80);
+  const helper = { active: "a", first: 100, seq: 100, events: [], saves: { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0 }, over: false };
   const emit = (event) => helper.events.push({ seq: ++helper.seq, ...event });
   const switchTo = (id) => { helper.active = id; emit({ type: "active-changed", videoId: id }); };
   const save = (id) => { helper.saves[id]++; emit({ type: "file-changed", videoId: id, role: "prompter" }); };
@@ -91,12 +93,15 @@ async function story(t, seed, inStudio, all = true) {
   bar._helperConnected = true;
 
   let take = false;
-  const scripts = openScripts({ held: () => take && Boolean(scripts.now.text) });
+  const scripts = openScripts({ held: () => take && Boolean(scripts.now.text), clock: {
+    setTimeout: (go) => { const timer = { go }; ticks(GIVES_UP).then(() => timer.go?.()); return timer; },
+    clearTimeout: (timer) => { if (timer) timer.go = null; },
+  } });
   const requests = [];
   const { ask } = scripts;
   scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
   const saved = (id) => id in NEVER_OPEN ? NEVER_OPEN[id] : `${id} saved ${helper.saves[id]}`;
-  const client = { readRole: async (id) => { const text = saved(id); await lag(); return { text }; } };
+  const client = { readRole: async (id) => { const text = saved(id); if (id === "f") await new Promise(() => {}); await lag(); return { text }; } };
   const reader = linkStudio(bar, client, scripts, scripts.held, async (text, studioId, request) => {
     if (!hasSection(text)) return;
     scripts.open({ text, studioId }, { request, quiet: !request });
@@ -109,10 +114,10 @@ async function story(t, seed, inStudio, all = true) {
   let files = 0;
   const choices = []; // what was asked for here, oldest first
   /** A file, or with a `studioId` the link to a script of Studio. */
-  async function file(name, works, studioId = "") {
+  async function file(name, works, studioId = "", answers = true) {
     choices.push({ name, works, studioId });
     const request = scripts.ask();
-    await lag(12);
+    await (answers ? lag(12) : scripts.inTime(new Promise(() => {})).catch(() => {})); // safe to drop: this file is in the story as one that fails
     if (works && await scripts.turn(request)) scripts.open({ text: name, studioId }, { request }); else request.undo();
     free();
   }
@@ -133,8 +138,9 @@ async function story(t, seed, inStudio, all = true) {
     else if (what === 4 && inStudio) { log.push(`Studio switches to ${id}`); switchTo(id); }
     else if (what === 5 || what === 6) {
       const name = `file ${++files}`, works = dice(4) > 0;
-      log.push(works ? name : `${name} cannot be read`);
-      file(name, works);
+      const answers = works || !all || dice(2) > 0;
+      log.push(works ? name : `${name} ${answers ? "cannot be read" : "never answers"}`);
+      file(name, works, "", answers);
     } else if (what === 7) { log.push(`save ${id}`); save(id); }
     else if (what === 8) { log.push("restart"); restart(); if (dice(2)) save("a"); }
     else if (what === 12) { log.push("Back"); choices.push({ back: true }); scripts.close(); free(); }
@@ -165,6 +171,7 @@ async function story(t, seed, inStudio, all = true) {
     const { active } = helper;
     if (!text && dice(2)) helper.active = "";
     restart();
+    if (helper.active && dice(2)) emit({ type: "active-changed", videoId: active }); // an old switch, in the replay
     await then("a restart", () => studioId ? saved(studioId) : text);
     helper.active = active;
   }

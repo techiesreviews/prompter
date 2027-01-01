@@ -409,7 +409,7 @@ async function route() {
       gaveUp(request);
     };
     let text;
-    try { text = await decodeScript(data || ""); } catch (error) {
+    try { text = await scripts.inTime(decodeScript(data || ""), FILE_MS); } catch (error) {
       noScript(`This link could not be opened: ${error.message}`);
       return;
     }
@@ -4003,7 +4003,7 @@ async function loadFile(file) {
     gaveUp(request);
   };
   let text;
-  try { text = await file.text(); } catch { return fail(`${file.name} could not be read.`); }
+  try { text = await scripts.inTime(file.text(), FILE_MS); } catch { return fail(`${file.name} could not be read.`); }
   // The takes' folder is named after the file (TOOLS-499), unless the script has a # Title of its own.
   if (!(await openScript(text, { label: `Loaded ${file.name}`, saved, name: file.name.replace(/\.(md|markdown|txt)$/i, ""), request }))) {
     fail(`No sections found in ${file.name}. ${SECTION_HINT}`);
@@ -4397,8 +4397,7 @@ async function openVideoFolder() {
     const picked = await window.showDirectoryPicker();
     request = scripts.ask(); // from here: a picker closed without a folder cancels nothing
     showAlert("");
-    const folder = await suiteOpenBrowserVideoFolder(picked);
-    const text = await videoScript(folder.readRole);
+    const [folder, text] = await scripts.inTime(suiteOpenBrowserVideoFolder(picked).then(async (found) => [found, await videoScript(found.readRole)]), FILE_MS);
     if (text == null) return fail("No prompter.md or script.md found in this video folder.");
     if (new Blob([text]).size > MAX_DECODED_BYTES) return fail("That file is too large for a script.");
     if (!(await openScript(text, { name: folder.name, label: "Opened video folder", request }))) fail("No sections found in the video folder’s script.");

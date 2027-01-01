@@ -155,6 +155,27 @@ test("only the newest request to open a script may open: a newer request, script
   assert.equal(scripts.ask()(), true, "a request with nothing after it may open");
 });
 
+test("a fetch that never answers fails in the end, and one that answers leaves no timer", async () => {
+  const { clock, pending, run } = fakeClock();
+  const scripts = openScripts({ clock });
+  const before = scripts.ask(), slow = scripts.ask();
+  const fetched = scripts.inTime(new Promise(() => {}), 30).catch(() => slow.undo());
+  assert.equal(before(), false);
+  run();
+  await fetched;
+  assert.ok(before(), "what was asked for before it has its turn");
+  assert.equal(await scripts.inTime(Promise.resolve("text"), 30), "text");
+  await assert.rejects(scripts.inTime(Promise.reject(Error("gone")), 30), /gone/);
+  assert.equal(pending(), 0);
+});
+
+test("app.js lets no request wait for a fetch without a limit", () => {
+  const app = readFileSync(resolve(import.meta.dirname, "../src/app.js"), "utf8");
+  const fetches = [...app.matchAll(/await ([^;]*(?:decodeScript|file\.text|suiteOpenBrowserVideoFolder)\()/g)].map(([, call]) => call);
+  assert.equal(fetches.length, 3);
+  for (const call of fetches) assert.match(call, /^scripts\.inTime\(/);
+});
+
 test("a link waiting to go on the main screen dies with its script", () => {
   const time = fakeClock();
   const scripts = openScripts({ clock: time.clock });

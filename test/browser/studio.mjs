@@ -37,9 +37,9 @@ const SLOW_UNPACKING = () => {
 
 /** Starts pages beside a stand-in Studio Helper (test/ux/ uses it too). `save` and `choose` do what Studio does. */
 export function besideStudio({ browser, base, device = { viewport: { width: 1366, height: 900 } } }) {
-  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null, titles = {} } = {}) => {
+  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null, titles = {}, more = {} } = {}) => {
     const context = await browser.newContext({ ...device, reducedMotion: "reduce" });
-    const files = { a, b: scriptOf(lines("video two")) };
+    const files = { a, b: scriptOf(lines("video two")), ...more };
     const studio = { active, events: [], waiting: null };
     const answer = (route, body, status = 200) => route.fulfill({ status, headers: CORS, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {}); // safe to drop: the page closed or reloaded while this answer was held back
     // As the real helper: every event newer than the asked number, or none when the asked time is over.
@@ -424,6 +424,31 @@ export async function run({ browser, base, out }) {
     await page.evaluate(() => window.__unpack());
     await shows(page, "Corrected while it unpacked");
     ok("a script saved in Studio while its reloaded link still unpacks shows the correction");
+    await context.close();
+  }
+
+  { // Reads that never answer. The page's own 10 and 30 seconds pass in less than one here.
+    const { page, choose, context } = await start({ more: { c: scriptOf(lines("video three")) } });
+    await context.addInitScript(() => {
+      const wait = window.setTimeout;
+      window.setTimeout = (go, ms, ...rest) => wait(go, ms === 10_000 || ms === 30_000 ? 900 : ms, ...rest);
+    });
+    let asked = 0;
+    await context.route(`${HELPER}/api/videos/b/role/*`, () => { asked++; }); // no answer
+    await page.reload();
+    await shows(page, "Alpha reads");
+    await page.locator("techies-suite .trigger").click();
+    const answered = await watchPick(page, false);
+    await page.locator("techies-suite .video-select").selectOption("b");
+    await answered();
+    await page.locator(".file-input").evaluate(() => { File.prototype.text = () => new Promise(() => {}); });
+    await page.locator(".file-input").setInputFiles({ name: "never.md", mimeType: "text/markdown", buffer: Buffer.from("x") });
+    await page.getByText("never.md could not be read").waitFor({ timeout: 5000 });
+    ok("a file that never answers says that it could not be read");
+    choose("c");
+    await shows(page, "Alpha reads one calm line of video three");
+    assert.ok(asked > 0);
+    ok("a picked video that never answers makes way for the video Studio switched to since");
     await context.close();
   }
 

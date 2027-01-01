@@ -31,7 +31,9 @@ async function studio(t) {
   bar.open();
   bar._helperConnected = true;
   const helper = { activeId: "a", videos: ["a", "b", "c", "d"].map(id => ({ id, title: "Video " + id })) };
-  const scripts = openScripts({ held: () => Boolean(helper.taking) });
+  const timers = new Set(); // what waits for an answer, and only gives up when a test says so
+  const clock = { setTimeout: fn => { const timer = { fn }; timers.add(timer); return timer; }, clearTimeout: timer => { timers.delete(timer); } };
+  const scripts = openScripts({ held: () => Boolean(helper.taking), clock });
   const requests = []; // every one ever asked for
   const { ask } = scripts;
   scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
@@ -50,7 +52,12 @@ async function studio(t) {
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
   assert.equal(scripts.now.studioId, "a");
-  return { bar, reader, client, scripts, helper, signal, select, requests, async pick(id) {
+  return { bar, reader, client, scripts, helper, signal, select, requests, timers, async late() {
+    const due = [...timers];
+    timers.clear();
+    for (const { fn } of due) fn();
+    await setImmediate();
+  }, async pick(id) {
     select.value = id;
     capture();
     await change();
@@ -867,7 +874,7 @@ test("a save while the video's own link still unpacks is shown once it opens", a
 
 test("after Back the start screen stays, whatever a reconnect, a save or a refused pick brings, until Studio switches", async t => {
   for (const active of ["", "a"]) {
-    const at = await studio(t), { bar, pick, scripts, helper, signal, reader } = at, tell = teller(at);
+    const at = await studio(t), { bar, pick, scripts, helper, signal, reader, select, requests } = at, tell = teller(at);
     const { save } = files(at);
     scripts.close();
     reader.idle();
@@ -879,6 +886,8 @@ test("after Back the start screen stays, whatever a reconnect, a save or a refus
     await bar._pollHelper(8, signal);
     await setImmediate();
     assert.equal(scripts.now.text, "", `reconnected with ${active || "no video"}`);
+    assert.equal(select.value, active, "the picker shows what Studio has");
+    assert.equal(requests.some(request => request.out()), false);
     await save("a", "a corrected");
     assert.equal(scripts.now.text, "", "a save");
     helper.videos = videos;
@@ -889,4 +898,82 @@ test("after Back the start screen stays, whatever a reconnect, a save or a refus
     assert.equal(scripts.now.text, "script c", "a switch in Studio is followed");
     t.mock.restoreAll();
   }
+});
+
+for (const since of [null, "c"]) for (const fileWaits of [false, true]) {
+  test(`a saved pick whose script never answers ends, ${since ? "and the video Studio switched to since opens" : "and the script on screen stays"}${fileWaits ? ", or the file that waits" : ""}`, async t => {
+    const at = await studio(t), { pick, scripts, helper, client, select, reader, requests, late } = at, tell = teller(at);
+    const { save } = files(at), { readRole } = client;
+    client.readRole = (id, role) => id === "b" ? new Promise(() => {}) : readRole(id, role);
+    const file = fileWaits && scripts.ask();
+    helper.post = id => Response.json({ id, seq: 1 });
+    await pick("b");
+    if (since) await tell(2, since);
+    assert.equal(scripts.now.text, "script a", "it may still answer");
+    await late();
+    assert.deepEqual(requests.filter(request => request.out()), fileWaits ? [file] : []);
+    if (fileWaits) {
+      scripts.open({ text: "local file" }, { request: file });
+      reader.idle();
+      await setImmediate();
+    }
+    assert.equal(scripts.now.text, fileWaits ? "local file" : `script ${since ?? "a"}`);
+    assert.equal(select.value, since ?? "b");
+    if (fileWaits || since) return;
+    await save("a", "a corrected");
+    assert.equal(scripts.now.text, "a corrected", "its corrections do not wait for b again");
+    client.readRole = readRole;
+    await save("b", "b corrected");
+    assert.equal(scripts.now.text, "b corrected", "b opens once it answers");
+  });
+}
+
+test("events that keep coming give a script that never answers no more time", async t => {
+  const at = await studio(t), { pick, scripts, client, helper, requests, timers, late } = at;
+  const { save } = files(at), { readRole } = client;
+  const breakOff = [];
+  client.readRole = (id, role) => id === "b" ? new Promise((_, fail) => { breakOff.push(fail); }) : readRole(id, role);
+  helper.post = id => Response.json({ id });
+  await pick("b");
+  const [first] = timers;
+  for (const id of ["a", "b", "a", "b"]) await save(id, `${id} corrected`);
+  breakOff[0](Error("the browser broke off the first read"));
+  await setImmediate();
+  assert.deepEqual([...timers], [first]);
+  await late();
+  assert.equal(scripts.now.text, "a corrected");
+  assert.equal(requests.some(request => request.out()), false);
+});
+
+test("Back, Forward and Back again leave nothing of a switch in Studio that came meanwhile", async t => {
+  const at = await studio(t), { scripts, reader, requests } = at, tell = teller(at);
+  const { save } = files(at);
+  scripts.close();
+  reader.idle();
+  scripts.ask(); // Forward: the link unpacks
+  await tell(1, "b");
+  assert.equal(scripts.now.text, "", "the link comes first");
+  scripts.close();
+  await save("b", "b corrected");
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "");
+  assert.equal(requests.some(request => request.out()), false);
+  await tell(2, "c");
+  assert.equal(scripts.now.text, "script c", "a fresh switch is followed");
+});
+
+test("after Back an old switch in the replay of a reconnect opens nothing, a fresh one does", async t => {
+  const at = await studio(t), { bar, scripts, reader, signal, select, requests } = at, tell = teller(at);
+  scripts.close();
+  reader.idle();
+  const replies = [{ reset: true, seq: 9, events: [switched(9, "a")] }];
+  bar._fetchEvents = async () => replies.shift() ?? null;
+  await bar._pollHelper(20, signal);
+  await setImmediate();
+  assert.equal(scripts.now.text, "");
+  assert.equal(select.value, "a");
+  assert.equal(requests.some(request => request.out()), false);
+  await tell(10, "a");
+  assert.equal(scripts.now.text, "script a", "chosen again in Studio");
 });
