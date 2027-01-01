@@ -120,7 +120,7 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   assert.equal(manifest.externally_connectable, undefined);
   assert.equal(manifest.web_accessible_resources, undefined);
   assert.deepEqual(manifest.content_scripts, [{
-    matches: ["https://prompter.techies.tools/*", "https://preview-prompter.techies.tools/*", "https://preview.prompter.techies.tools/*", "http://localhost/*", "http://127.0.0.1/*"],
+    matches: ["https://prompter.techies.tools/*", "https://preview-prompter.techies.tools/*", "http://localhost/*", "http://127.0.0.1/*"],
     js: ["content.js"],
     run_at: "document_start",
   }]);
@@ -131,11 +131,16 @@ test("the extension asks for as little as it can, on the Prompter's sites only",
   assert.doesNotMatch(content + read("helper/screen.js") + read("helper/waiting.js") + read("helper/spot.js"), /fetch\(|XMLHttpRequest|WebSocket|sendBeacon|console\./, "nothing leaves the browser, nothing is logged");
 });
 
+const prompterOrigins = ["https://prompter.techies.tools", "https://preview-prompter.techies.tools", "http://localhost:8787", "http://127.0.0.1:4173", "http://localhost"];
+const oldPreview = "https://preview.prompter.techies.tools";
+
 test("only the Prompter's sites and web pages count", () => {
-  for (const ok of ["https://prompter.techies.tools", "https://preview-prompter.techies.tools", "https://preview.prompter.techies.tools", "http://localhost:8787", "http://127.0.0.1:4173", "http://localhost"]) assert.ok(prompterSite(ok), ok);
+  for (const ok of prompterOrigins) assert.ok(prompterSite(ok), ok);
+  assert.equal(prompterSite(oldPreview), false);
   for (const no of ["https://prompter.techies.tools.evil.example", "https://preview-prompter.techies.tools.evil.example", "https://other.prompter.techies.tools", "http://prompter.techies.tools", "https://evil.example", "http://localhost.evil.example", "https://localhost:8787", "", undefined, "null"]) assert.ok(!prompterSite(no), String(no));
   assert.equal(pageAddress("https://a.example/x?y#z"), "https://a.example/x?y#z");
   assert.equal(pageAddress("http://a.example"), "http://a.example/");
+  assert.equal(pageAddress("https://preview-play.techies.tools"), "https://preview-play.techies.tools/");
   for (const no of ["javascript:alert(1)", "file:///c:/x", "chrome://settings", "data:text/html,x", "not a url", undefined]) assert.equal(pageAddress(no), "", String(no));
   assert.deepEqual(screenArea({ left: 1920, top: 0, width: 1920, height: 1040, extra: 1 }), { left: 1920, top: 0, width: 1920, height: 1040 });
   assert.deepEqual(screenArea({ left: -1280, top: -20, width: 1280, height: 1000 }), { left: -1280, top: -20, width: 1280, height: 1000 });
@@ -255,15 +260,18 @@ test("the helper opens one main screen per Prompter tab, and a real tab per page
   assert.deepEqual(chrome.wins.get([...chrome.wins.keys()][1]).width, PLAIN_WINDOW.width, "with no screen known, a plain window");
 });
 
-test("the background answers the live site and both test addresses, and no other site", async () => {
-  const ask = async (origin) => {
+test("only the live site, current preview and local tests can ask the helper to open the main screen", async () => {
+  const ask = async (sender) => {
     const chrome = fakeChrome();
     startHelper(chrome);
-    const answer = await chrome.ask({ type: "open-screen" }, { tab: { id: 7, windowId: 1 }, frameId: 0, origin });
+    const answer = await chrome.ask({ type: "open-screen" }, { tab: { id: 7, windowId: 1 }, frameId: 0, ...sender });
     return [answer, chrome.wins.size];
   };
-  for (const ok of ["https://prompter.techies.tools", "https://preview-prompter.techies.tools", "https://preview.prompter.techies.tools"]) assert.deepEqual(await ask(ok), [{ ok: true }, 1], ok);
-  assert.deepEqual(await ask("https://other.prompter.techies.tools"), ["ignored", 0]);
+  for (const origin of prompterOrigins) assert.deepEqual(await ask({ origin }), [{ ok: true }, 1], origin);
+  for (const origin of [oldPreview, "https://other.prompter.techies.tools", "https://preview-play.techies.tools"]) {
+    assert.deepEqual(await ask({ origin }), ["ignored", 0], origin);
+  }
+  assert.deepEqual(await ask({ url: `${oldPreview}/` }), ["ignored", 0], "the browser supplied only the tab URL");
 });
 
 test("a page tab closed by hand opens again; a main screen closed by hand is forgotten and its Prompter tab told", async () => {

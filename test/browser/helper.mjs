@@ -101,7 +101,7 @@ export async function run({ browser, base, out }) {
       return tabs;
     }).then((urls) => urls.map((u) => u.replace(host, "")));
     const waiting = screenTabs().find((p) => p.url().endsWith("/waiting.html"));
-    assert.equal(await waiting.locator("body > p:not([hidden])").last().textContent(), "Main screen. Pages open here, each in a tab of its own.");
+    assert.equal(await waiting.locator("body > p:not([hidden])").last().textContent(), "Main screen");
     assert.ok(await waiting.locator(".ask").isHidden(), "no site question: no spotlight in this script");
     await shot(waiting, "waiting-page");
     ok("Connect main screen opens the helper's main screen and pre-opens each page once, in a tab of its own; they stay open (each loaded once)");
@@ -301,6 +301,18 @@ export async function run({ browser, base, out }) {
   return { checks, screenshots };
 }
 
+// The helper sets the target transform before the browser finishes moving the page and highlight.
+async function waitForSpotlight(page) {
+  await page.waitForFunction(() => {
+    const root = document.documentElement;
+    const box = document.querySelector("techies-spot");
+    if (!box || !/scale\((?!1\))/.test(root.style.transform)) return false;
+    const moving = animation => animation instanceof CSSTransition && (animation.pending || animation.playState === "running");
+    return !root.getAnimations().some(a => a.transitionProperty === "transform" && moving(a)) &&
+      !box.getAnimations().some(moving) && getComputedStyle(box).opacity === "1";
+  }, null, { timeout: 1200 });
+}
+
 // TOOLS-491 step 5 (Lex, 2026-12-03: "spotlight en zoom seems like the best way, make sure that the
 // whole highlight is visible"; "once per site, and only for that script's sites"): on Connect the main
 // screen asks about the script's sites, one at a time; at a spotlight's lines the page on the main
@@ -396,7 +408,7 @@ async function spotChecks({ browser, base, out, ok, shot }) {
     await toLine("The pricing table is right here.");
     await P.mouse.wheel(0, 0);
     await price().waitForFunction(() => /scale\((?!1\))/.test(document.documentElement.style.transform), null, { timeout: 5000 });
-    await P.waitForTimeout(1200); // the zoom's 900 ms move ends before it is measured
+    await waitForSpotlight(price());
     const lit = await zoom();
     assert.match(lit.transform, /scale\(/, "zoomed in");
     assert.equal(lit.dim, "1", "the rest dimmed");
@@ -576,7 +588,7 @@ async function spotPageChecks({ browser, ok }) {
     await page.addScriptTag({ path: join(HELPER_DIR, "spot.js") });
     await page.evaluate(() => window.scrollTo(0, 5000));
     assert.equal(await page.evaluate(() => techiesSpot.spot("the deep words", true)), true);
-    await page.waitForTimeout(1200); // the zoom's 900 ms move ends before it is measured
+    await waitForSpotlight(page);
     const room = await page.evaluate(() => {
       const r = document.querySelector("techies-spot").getBoundingClientRect();
       return { left: r.left, top: r.top, right: innerWidth - r.right, bottom: innerHeight - r.bottom };

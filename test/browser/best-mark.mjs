@@ -66,7 +66,6 @@ export async function run({ browser, base, out }) {
       on: document.querySelector('input[name="best-mark"][value="on"]').checked,
       note: document.querySelector(".obs-mark-folder").textContent,
       addOn: addOn.hidden ? null : addOn.textContent,
-      plain: document.querySelector(".obs-mark-plain").textContent,
     };
   });
   const record = async (page, obs) => {
@@ -137,8 +136,7 @@ export async function run({ browser, base, out }) {
       shown: true,
       on: false,
       note: "Takes save to D:\\Stream\\melapress-black-friday\\.",
-      addOn: "Add the OBS add-on to get the 0- mark: techies-prompter-favourite.lua, then OBS > Tools > Scripts > +.",
-      plain: "Plain leaves any 0- already given in place.",
+      addOn: "0- mark: OBS add-on missing",
     }, "off by default; where the takes go; the add-on missing, said once with its file");
     assert.equal(await page.locator(".obs-mark-addon a").getAttribute("href"), ADDON, "the line links to the add-on file");
     assert.equal(await page.locator(".obs-mark-fix, .obs-mark-says").count(), 0, "no folder to pick or allow: the add-on renames");
@@ -162,7 +160,7 @@ export async function run({ browser, base, out }) {
     await page.locator('#files-pop input[name="best-mark"]:checked').focus();
     await page.waitForTimeout(250);
     assert.deepEqual(await focusLook(), [true, true, "none", true], "the 0- mark's chosen side, focused, is filled, with no ring");
-    ok("files popover: the 0- mark is off by default and says where the takes go; with the add-on missing one line links to it and says how to add it; Plain says it leaves marks in place; focus shows as a fill");
+    ok("files popover: the 0- mark is off by default and says where the takes go; with the add-on missing the status links to it; focus shows as a fill");
 
     await page.locator('.obs-mark label:has(input[value="on"])').click();
     assert.equal((await row(page)).on, true);

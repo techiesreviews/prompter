@@ -4,8 +4,8 @@ Prompter features a user can notice, in plain words: how to try them and what go
 this file: it picks the entries whose Files a change touches and has a reviewer judge them against the kit's house
 style. Only what is built is listed; this list started with TOOLS-555, and a feature joins when a card that changes it lands.
 
-Screenshots come from `kit specs page` (`test/browser/page.mjs`, desktop and phone). This repo has no `kit shots`
-command yet, so no entry has a scripted try (Steps).
+An entry with a Steps file (`test/ux/`) is tried by `kit shots`, which takes the pictures `kit ux` judges. For the
+others, screenshots come from the browser suite its Spec names.
 
 Each entry:
 
@@ -27,23 +27,23 @@ Each entry:
 - Files: `src/app.js`, `src/camframe.mjs`, `src/camframe-download.mjs`, `src/camframe-latest.mjs`, `src/page.html`
 - Phone: no
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-rec-02 Star a take: the OBS add-on puts 0- on its files
 - Try: Add the OBS add-on once (OBS > Tools > Scripts > +, the file `obs/techies-prompter-favourite.lua`). Turn the OBS link on, open the Files popover from the saves line and pick "0- in front" under "Best take's files". Record two takes of a scene and star one with the star button (or in the Files popover); press Stop. Then star the other take. Close OBS, star the first take again, and open OBS.
-- Good: A few seconds after Stop, the starred take's files in the recordings folder start with `0-`; starring another take moves the `0-` to it. best-takes.md in the project's folder lists each scene's starred take. A star given while OBS was closed reaches it once the link is back. Under the choice, one line says where takes save, and one says "Plain leaves any 0- already given in place." Only while OBS says the add-on is not running, one more line links to the add-on file with the install step. No Allow folder or Pick folder button, nothing pops up, and the star looks as before. With "Plain name", nothing is sent and no file is renamed.
+- Good: A few seconds after Stop, the starred take's files in the recordings folder start with `0-`; starring another take moves the `0-` to it. best-takes.md in the project's folder lists each scene's starred take. A star given while OBS was closed reaches it once the link is back. The choice shows where takes save. An OBS add-on link appears only when OBS reports it is missing. No Allow folder or Pick folder button, nothing pops up, and the star looks as before. With "Plain name", nothing is sent and no file is renamed.
 - Files: `src/app.js`, `src/obs.mjs`, `src/page.html`, `src/settings.mjs`, `obs/techies-prompter-favourite.lua`
 - Phone: yes
 - Spec: `test/browser/best-mark.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: `test/ux/rec-02.steps.mjs`
 
 ### F-rec-03 The script stays during a take
 - Try: Turn the OBS link on, open a script and start a take. While OBS records, choose another video in Studio, open a script file, or let your agent show a script. Stop the take. Then record again, and paste a script during that take. Last, turn OBS off during a take, turn it on again and stop the recording in OBS; open the Files popover.
-- Good: Nothing changes on the prompter during the take. The newest file or video opens by itself once OBS has stopped; the agent hears that it can try again after the take. A script you paste yourself opens at once. After OBS was off, the take says "OBS still writing…" only until OBS is back and has stopped; then it can get its star. No pop-up or note covers the script.
+- Good: Nothing changes on the prompter during the take. The newest file, or video picked in Prompter, opens by itself once OBS has stopped. A switch in Studio itself opens then too, but never instead of a file you opened; the agent hears that it can try again after the take. A script you paste yourself opens at once. After OBS was off, the take says "OBS still writing…" only until OBS is back and has stopped; then it can get its star. No pop-up or note covers the script.
 - Files: `src/app.js`, `src/open-script.mjs`, `src/obs.mjs`
 - Phone: no
 - Spec: `test/browser/take-script.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Control bar
 
@@ -53,7 +53,15 @@ Each entry:
 - Files: `src/page.html`, `src/app.js`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
+
+### F-bar-02 Quiet reading controls
+- Try: Open Paste a script and the demo. Hover the section, clock and playback buttons. Reach a link without a main screen, then open the main screen.
+- Good: The picker says "No video selected" until a video is chosen. The start screen keeps its privacy line. Paste shows the CamFrame state. Link buttons show the page name and the host on hover. Number keys and Space work without reminders. A missed link leaves the script clear. The waiting window shows Main screen and any pending permission or connection problem.
+- Files: `src/page.html`, `src/app.js`, `src/main-screen.mjs`, `src/prompter-suite.mjs`, `helper/waiting.html`, `helper/waiting.js`
+- Phone: yes
+- Spec: `test/browser/page.mjs`
+- Steps: `test/ux/bar-02.steps.mjs`
 
 ## Reading
 
@@ -63,7 +71,7 @@ Each entry:
 - Files: `src/stay-awake.mjs`, `src/app.js`
 - Phone: yes
 - Spec: `test/browser/hand-scroll.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-read-02 Say “again” to retake a sentence
 - Try: Open the demo, go to INTRO and turn on Follow my voice. Read “I keep missing this line.” Pause for a second and say “again” on its own. Read on through “Every time I start again, those words trip me up.” Open the folder menu and choose Download retakes.
@@ -71,7 +79,7 @@ Each entry:
 - Files: `src/follow.mjs`, `src/app.js`, `src/page.html`, `src/settings.mjs`, `src/core.mjs`
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-read-01 The yellow question stays in the script
 - Try: Open a script with `[Your words: Why did I switch?]` between two spoken lines. Turn Follow my voice on, read up to it, talk freely, then say the first three words of the next line. Do it again and go on with Space, arrow down or a tap. Try it with auto-scroll on, with two such reminders in a row, with one as the last line, and with Text only.
@@ -79,7 +87,7 @@ Each entry:
 - Files: `src/own-words.mjs`, `src/follow.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/own-words.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Editing
 
@@ -89,7 +97,7 @@ Each entry:
 - Files: `src/core.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ## Start screen
 
@@ -99,7 +107,7 @@ Each entry:
 - Files: `src/core.mjs`, `src/app.js`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/page.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
 
 ### F-start-01 The test version says Preview
 - Try: Open https://preview-prompter.techies.tools and look at the last line of the start screen; open the demo. Then open https://prompter.techies.tools.
@@ -107,4 +115,14 @@ Each entry:
 - Files: `scripts/build.mjs`, `src/page.html`
 - Phone: yes
 - Spec: `test/browser/preview-label.mjs`
-- Steps: none yet (no kit shots command)
+- Steps: none yet (not written)
+
+## Studio
+
+### F-studio-01 Choose a video
+- Try: The Studio browser test makes the helper refuse a choice, then lets the next attempt succeed. It also restarts the helper with another video active and saves its script.
+- Good: Only the open menu shows the refusal. The picker returns to the saved video. The reader keeps a file you opened yourself, whatever Studio does, until you open or pick something else in Prompter. Otherwise it follows the saved Studio script. Picking a video whose script is missing or has no sections changes nothing on screen, and corrections of the script on screen still show. After Back the start screen stays until you open or pick something, or switch videos in Studio. After a restart it follows the active video's latest script. On a phone, also on its side, the whole menu stays on the screen and scrolls when it is too tall.
+- Files: `src/prompter-suite.mjs`, `src/open-script.mjs`
+- Phone: yes
+- Spec: `test/browser/studio.mjs`
+- Steps: `test/ux/studio-01.steps.mjs`

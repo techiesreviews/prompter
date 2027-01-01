@@ -1,15 +1,3 @@
-// The main screen's waiting page: it asks for full screen (F11) while the window is not full screen,
-// the same test as the Prompter's own waiting page (isFullScreen in the Prompter's src/main-screen.mjs).
-const line = document.querySelector(".full");
-const full = matchMedia("(display-mode: fullscreen)");
-function draw() {
-  line.hidden = full.matches || Boolean(document.fullscreenElement)
-    || (innerWidth >= screen.width && innerHeight >= screen.height && outerWidth >= screen.width && outerHeight >= screen.height);
-}
-addEventListener("resize", draw);
-full.addEventListener("change", draw);
-draw();
-
 // The spotlight's site question (TOOLS-491 step 5; Lex, 2026-12-03: "once per site, and only for that
 // script's sites"): one site at a time, from the helper's list of questions (screen.js). Allow asks the
 // browser for that one site (its own question follows); Block keeps the no. Either way the helper hears.

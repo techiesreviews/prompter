@@ -33,10 +33,10 @@ export async function run({ browser, base, out }) {
       const { color, fontSize, fontWeight } = getComputedStyle(p);
       return `${color} ${fontSize} ${fontWeight}`;
     }));
-    assert.equal(looks.length, 3);
+    assert.equal(looks.length, 2);
     assert.equal(new Set(looks).size, 1, looks.join(" | "));
     await shot("start");
-    ok(`${name}: the start screen ends with Preview and the version, as quiet as the lines above it`);
+    ok(`${name}: the start screen ends with Preview and the version, as quiet as the privacy line above it`);
 
     await page.locator('.empty [data-action="demo"]').click();
     await page.locator(".section").first().waitFor();

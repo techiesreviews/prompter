@@ -523,6 +523,7 @@ export async function run({ browser, base, out, part }) {
   // A scrollbar press whose release the page never hears: a press on the script, a mouse move with no
   // button down, the window losing focus or a wheel turn (also over Reading look) lets go of it, and Follow my voice moves the
   // page again.
+  const overLook = "a wheel turn over the open Reading look";
   const letGo = {
     // A press on the script (already read, no link there), with no release or move heard either.
     "a press on the script": (page) => page.evaluate(() => document.querySelector(".script").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 683, clientY: 200, button: 0, buttons: 1 }))),
@@ -530,7 +531,7 @@ export async function run({ browser, base, out, part }) {
     "the window losing focus": (page) => page.evaluate(() => window.dispatchEvent(new Event("blur"))),
     "a wheel turn with no button down": async (page) => { await page.mouse.wheel(0, 40); await waitForScrollStop(page); await page.waitForTimeout(700); }, // fixed wait on purpose: past the half second a scroll by hand waits for its end
     // Reading look scrolls itself, so the turn never scrolls the script, yet it still says no button is held.
-    "a wheel turn over the open Reading look": (page) => page.evaluate(() => {
+    [overLook]: (page) => page.evaluate(() => {
       const pop = document.querySelector("#look-pop");
       pop.showPopover();
       pop.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40, buttons: 0 }));
@@ -542,16 +543,25 @@ export async function run({ browser, base, out, part }) {
     try {
       await readTo(page, 4);
       await waitForScrollStop(page);
-      await page.evaluate(() => {
+      await page.evaluate(target => {
         const root = document.documentElement;
         root.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: root.clientWidth + 4, clientY: 300, button: 0 }));
-        window.scrollBy(0, 2 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
-      });
+        if (target) {
+          // Land on a whole row. A partial row can still snap into place after the wheel lets go.
+          const row = [...document.querySelectorAll(".script [data-k]")].find(el => el.textContent === target);
+          window.scrollBy(0, row.getBoundingClientRect().top - document.querySelector(".reading-line").getBoundingClientRect().top + 2);
+        } else window.scrollBy(0, 2 * parseFloat(getComputedStyle(document.querySelector("[data-k]")).lineHeight));
+      }, how === overLook ? LINES[7] : null);
       await waitForScrollStop(page);
+      const held = how === overLook ? await spokenAtLine(page) : null;
       await page.waitForTimeout(700); // held well past the half second a scroll by hand waits for its end
+      if (how === overLook) {
+        assert.equal(held, LINES[7], "the drag reached the intended line");
+        assert.equal(await spokenAtLine(page), held, "the line stayed put before the wheel turn");
+      }
       await release(page);
       await page.waitForTimeout(200);
-      const here = await spokenAtLine(page);
+      const here = held ?? await spokenAtLine(page);
       await marked(page, here, `a press never let go, then ${how}: the line at the reading line is the one being read`);
       await goesOnFromHere(page, here, `a press never let go, then ${how}`);
     } finally { await context.close(); }

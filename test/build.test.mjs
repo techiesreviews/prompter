@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build, FONTS, INLINED, LIVE_HOST, pageScript } from "../scripts/build.mjs";
+import { ANSWER_MS, studioFetch } from "../src/open-script.mjs";
 
 const PREVIEW_HOST = "preview-prompter.techies.tools";
 const dist = process.env.PROMPTER_DIST || build(resolve(import.meta.dirname, "../.scratch/test-dist")).dir;
@@ -18,9 +19,11 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   // Its only calls go to its own site, for the live connection to your agent: a token and the relay,
   // Studio Helper and CamFrame on this computer (127.0.0.1 only).
   assert.deepEqual(html.match(/fetch\([^,)]*/g), [
+    "fetch(...call", // only Studio Helper's, with its time limit (studioSend)
     "fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`",
     "fetch(`${base}/api/health`", "fetch(`${base}/api/events/poll`",
-    "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`", "fetch(`${this._helperBaseUrl(",
+    "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`",
+    "fetch(`${this._helperBaseUrl(", "fetch(`${this._helperBaseUrl(", // Check the saved video after a lost reply, and save a pick.
   ]);
   assert.deepEqual(html.match(/fetchImpl\([^,)]*/g), ["fetchImpl(`${root}${path}`"]);
   for (const key of ["DEFAULT_HELPER_URL", "DEFAULT_SUITE_HELPER_URL"]) {
@@ -49,6 +52,48 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   assert.ok(html.includes("function rangeField(field"), "the range field's script is inlined");
   assert.ok(html.includes('.range-field > input[type="range"]::-webkit-slider-thumb') && !html.includes("/*@UI-CSS@*/"), "and its styles, at the marker");
   assert.ok(html.includes("<!--SCRIPT-START-->") && html.includes("<!--SCRIPT-END-->"));
+});
+
+test("the shared menu uses the theme cookie without reading or writing device storage", () => {
+  const file = "src/prompter-suite.mjs";
+  const suite = readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+  // techies-suite 05fa19b, as generated.
+  assert.equal(createHash("sha256").update(suite).digest("hex"), "778dc689c31a949e87cf2718f5a7f7a8fc1d15c86d7c40ac49f03762284951aa");
+  const script = pageScript([file], path => path === file ? suite : "return { suiteGetTheme, suiteSetTheme };");
+  const calls = [];
+  const storage = { getItem(key) { calls.push(key); return "dark"; }, setItem(key) { calls.push(key); } };
+  const { suiteGetTheme, suiteSetTheme } = new Function("localStorage", "studioSend", `return ${script.trim()}`)(storage);
+  const documentObj = { cookie: "" };
+  assert.equal(suiteGetTheme({ documentObj }), "system");
+  suiteSetTheme("light", { documentObj, hostname: LIVE_HOST });
+  assert.match(documentObj.cookie, /^techies_theme=light;.*Domain=\.techies\.tools/);
+  assert.equal(suiteGetTheme({ documentObj }), "light");
+  assert.deepEqual(calls, []);
+});
+
+test("everything the page asks Studio Helper, a file, a folder or a link has a time limit", () => {
+  const page = (file) => readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+  // The menu knows no other fetch than the one the page hands it, which breaks off a silent helper.
+  const suite = page("src/prompter-suite.mjs");
+  const file = "src/prompter-suite.mjs";
+  const script = pageScript([file], path => path === file ? suite : "return { suiteCreateHelperClient };");
+  assert.ok(script.includes("((localStorage, fetch) => {\n") && script.includes("})(null, studioSend);"));
+  assert.equal(pageScript().match(/const studioSend = studioFetch\(/g)?.length, 1);
+  assert.doesNotMatch(suite, /(window|self)\.fetch/);
+  assert.deepEqual(suite.match(/.*globalThis\.fetch.*/g), ["    fetchImpl = globalThis.fetch,"], "only the client's default, which the page replaces");
+  // The client's own calls, those for a script too.
+  const limits = [], sent = [];
+  const made = studioFetch(async (url, { signal }) => { sent.push(signal); return new Response(null, { status: 404 }); }, { setTimeout: (_, ms) => { limits.push(ms); } });
+  const { suiteCreateHelperClient } = new Function("studioSend", `return ${script.trim()}`)(made);
+  suiteCreateHelperClient({ fetchImpl: made }).readRole("a", "prompter");
+  assert.deepEqual(limits, [ANSWER_MS]);
+  assert.ok(sent[0] instanceof AbortSignal);
+  // app.js: what comes from outside is asked for through inTime, or through that fetch.
+  const app = page("src/app.js");
+  const untimed = app.split("\n").filter((line) => /\b(decodeScript|encodeScript|suiteOpenBrowserVideoFolder)\(|\bfile\.(text|arrayBuffer)\(/.test(line) && !line.includes("scripts.inTime("));
+  assert.deepEqual(untimed.map((line) => line.trim()), ["const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(preset, saved, name)}`;"], "only Copy link, which nothing waits for");
+  assert.deepEqual(app.match(/suiteCreateHelperClient\([^)]*\)/g), ["suiteCreateHelperClient({ fetchImpl: studioSend })"]);
+  assert.deepEqual(app.match(/await window\.show\w+\(/g), ["await window.showDirectoryPicker("], "a person's own choice has no limit");
 });
 
 test("the CSP pins the hash of the inline script", () => {
@@ -88,8 +133,9 @@ test("the start screen of a preview build says Preview and its version; the live
   const version = "0123456789abcdef0123456789abcdef01234567";
   const preview = (v) => build(resolve(import.meta.dirname, "../.scratch/test-dist-preview"), { host: PREVIEW_HOST, version: v }).html;
   const label = `      <p data-version="${version}">Preview 0123456</p>\n`;
-  assert.ok(preview(version).includes(`${label}    </div>`), "the last line of the start screen's foot");
-  assert.equal(preview(version).replace(label, ""), html, "and the only difference from the live page");
+  const clean = preview(version);
+  assert.ok(clean.includes(`${label}    </div>`), "the last line of the start screen's foot");
+  assert.equal(clean.replace(label, ""), html, "and the only difference from the live page");
   assert.ok(preview(`${version}+`).includes(`<p data-version="${version}+">Preview 0123456+</p>`), "a build with uncommitted changes says so");
   assert.ok(preview("").includes('<p data-version="">Preview</p>'), "a copy without Git has no version to name");
   assert.doesNotMatch(html, /data-version|@PREVIEW@/);
