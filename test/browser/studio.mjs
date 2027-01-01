@@ -411,6 +411,50 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
 
+  { // Studio saves the script while its reloaded link still unpacks.
+    const { page, save, context } = await start();
+    await shows(page, "Alpha reads");
+    await page.waitForFunction(() => location.hash.startsWith("#s="));
+    await context.addInitScript(SLOW_UNPACKING);
+    const helper = page.waitForRequest((request) => request.url().endsWith("/api/events/poll"));
+    await page.reload();
+    await helper;
+    save("a", scriptOf(["Corrected while it unpacked.", ...lines("video one")]));
+    await never(page, "Corrected while");
+    await page.evaluate(() => window.__unpack());
+    await shows(page, "Corrected while it unpacked");
+    ok("a script saved in Studio while its reloaded link still unpacks shows the correction");
+    await context.close();
+  }
+
+  { // Drafts with no section in the menu, then Back to the start screen.
+    const { page, files, studio, save, restart, choose, context } = await start();
+    await shows(page, "Alpha reads");
+    for (const [i, draft] of ["Only some notes for a draft.", " \n \n"].entries()) {
+      files.b = draft;
+      if (i) { choose("a"); await page.waitForFunction(() => document.querySelector("techies-suite").shadowRoot.querySelector(".video-select").value === "a"); }
+      else await page.locator("techies-suite .trigger").click();
+      const answered = await watchPick(page, false);
+      await page.locator("techies-suite .video-select").selectOption("b");
+      await answered();
+      save("a", scriptOf([`Correction ${i + 1} after the draft.`, ...lines("video one")]));
+      await shows(page, `Correction ${i + 1} after the draft`);
+    }
+    ok("after picking a draft without sections, the corrections of the script still on screen show");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => { location.hash = ""; });
+    await page.locator('html[data-view="empty"]').waitFor({ timeout: 5000 });
+    const again = page.waitForResponse((response) => response.url().endsWith("/api/videos"));
+    for (const id of Object.keys(files)) delete files[id];
+    restart("");
+    await again;
+    await page.waitForTimeout(700); // long enough for a script to be read and drawn
+    assert.equal(await page.locator("html").getAttribute("data-view"), "empty");
+    assert.equal(studio.active, "");
+    ok("after Back the start screen stays when Studio reconnects with no videos");
+    await context.close();
+  }
+
   for (const broken of [false, true]) { // The video Studio has active, while the reloaded link still unpacks.
     const { page, studio, context } = await start();
     await shows(page, "Alpha reads");

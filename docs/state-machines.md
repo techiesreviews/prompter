@@ -151,7 +151,7 @@ Type: implicit. Risk: high. Tests: `test/studio-bar.test.mjs`; `test/studio-orde
 
 **Kept in**
 
-- `linkStudio` in `src/open-script.mjs`: target (the Studio video to show), told (the video Studio last said it has), taken (the one of those already dealt with), due (there is something to show), pick (the place of the newest pick in the menu here), chosen (the request of a saved pick), seen, shows, reading, started and batch.
+- `linkStudio` in `src/open-script.mjs`: target (the Studio video to show, "" for none), told (the video Studio last said it has), taken (the one of those already dealt with), due (there is something to show), pick (the place of the newest pick in the menu here), chosen (the request of a saved pick, with its own video), seen, shows, reading, started and batch.
 
 **States**
 
@@ -165,12 +165,32 @@ Type: implicit. Risk: high. Tests: `test/studio-bar.test.mjs`; `test/studio-orde
 
 Busy means the page scrolls, follows the voice, or the script is held (The script stays during a take).
 
+**Every request against every event**
+
+A request is something a person asked for here: a file, a link or a pick. "Studio's video" is no request, only the target. A script opens nothing when it is missing, cannot be read, has no section or is too large: all four are treated alike. "Ends" means the request leaves the list, and the one asked for before it is the newest again.
+
+| Event | Pick not answered yet | File or link being read, or waiting | Saved pick, waiting or being read | Studio's video due or being read, no request |
+| --- | --- | --- | --- | --- |
+| A take begins, or the page scrolls | stays | waits; a scroll alone does not hold it | waits, read again afterwards | waits, read again afterwards |
+| The take ends, nothing newer is out | stays | opens | opens | opens, unless a script opened by hand is on screen |
+| Its script opens nothing | not read yet | ends | ends; the video on screen stays and is followed | the video on screen stays and is followed |
+| A newer file or link is asked for | its place is before it | waits for the newer one | waits for the newer one | waits for it |
+| The newer one opens nothing | stays | its turn again | its turn again | its turn again |
+| A newer request opens | its answer comes too late for a turn | ends | ends | gone with a script opened by hand; a link's own Studio video is the new target |
+| A pick is saved | the newest pick only | waits; ends when the pick opens | the older pick ends | the picked video is the new target |
+| A pick is refused or fails | leaves nothing | keeps its turn | keeps its turn | stays; it follows Studio when Studio has another video |
+| Studio switches to another video | stays | keeps its turn | keeps its turn. When it comes, a pick that can open ends what was asked for before it, and the newer video opens in its place. If that one opens nothing, the pick opens | the new video is the target |
+| Studio saves the script | nothing | nothing; a link's own video is read again once it opens | read at its turn, so always the newest text | read again |
+| Studio Helper restarts | the menu never answers it | keeps its turn | keeps its turn, as with a switch | the target is the video Studio has, if that is another one |
+| Back to the start screen | its answer comes too late for a turn; Studio then has the video, so it opens | ends | ends | gone: nothing opens until Studio switches or something is asked for here |
+| A paste or the agent's script opens | its answer comes too late for a turn | ends | ends | gone |
+
 **Must always hold**
 
 - Only something a person does in Prompter gets a turn: a file, a link, or a pick in the menu here. Nothing Studio says gets one, so it can never replace a script opened by hand or take the turn of a file that waits, however late or out of order it comes. See “a file asked for here opens, also when Studio switches to another video after it” in `test/studio-bar.test.mjs`.
 - A script opened by hand stays until the person opens or picks something else in Prompter.
 - The reader follows one video: the one Studio named last. Nothing waits in a list, so an older one cannot come back. See “a switch back to the video on screen ends a late saved pick that waits for a take” in `test/studio-bar.test.mjs`.
-- `test/studio-orders.test.mjs` plays 1000 random orders of picks, files, saves, takes, restarts and lists that fail to load. It checks that the newest file or pick wins, that the menu, the reader and Studio agree at the end, that no request stays, and that later switches in Studio never replace a file.
+- `test/studio-orders.test.mjs` plays 1000 random orders of the events in the table above, with videos that open nothing, links that unpack late, Back, and lists that fail to load. It checks that the newest file, link or pick that can open wins, also over a pick that was refused or opens nothing, that the newest text is on screen, that the menu, the reader and Studio agree at the end, that no request stays, and that later saves, restarts and switches in Studio never replace a file or the start screen by themselves.
 - The script never changes while a take keeps it, or while the page scrolls.
 - A pick takes its place at the click, and only the menu's answer that it was saved turns that place into a request. The menu answers for its newest pick only. Until then a file opens as if nothing was picked. See “an early Studio echo waits for the save and keeps a later file's turn” and “a late success cannot replace a newer video or a dropped file” in `test/studio-bar.test.mjs`.
 - A pick that was refused, failed, or lost in a restart leaves nothing behind. See “a pick refused once and tried again leaves nothing behind when Studio switches back” and “a pick whose answer a restart discarded leaves nothing behind” in `test/studio-bar.test.mjs`.
@@ -180,11 +200,13 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 - If the event number fell, an older helper may replay several switches from zero. Follow only the video in the list. See “a restart ignores older switches in the replay and waits for a pending file” and “after a helper restart at zero the reader hears of the active video once” in `test/studio-bar.test.mjs`.
 - Once the replay ends, follow the next Studio switch even if the video list fails to load. The picker can show the old video until the next Studio change or reconnect loads the list. See “after a restart a new switch survives a failed list refresh, an empty poll and a reconnect” and “after an empty replay a new Studio switch with no list waits for the take to end” in `test/studio-bar.test.mjs`.
 - A pick that opens, or is on screen already, ends everything asked for before it, including a file still being read.
-- A video with no script of its own changes nothing on screen. A file asked for before it may open, and the saves of the video on screen still come through. An earlier pick does not come back. See “three in a row during a take …” in `test/open-script.test.mjs`.
+- A video whose script is missing or opens nothing changes nothing on screen. A file asked for before it may open, and the saves of the video on screen still come through. An earlier pick does not come back. See “three in a row during a take …” in `test/open-script.test.mjs`.
 - A video whose script could not be read is tried again after a lost connection (`test/open-script.test.mjs`).
 - A save of the video on screen never overtakes another video that waits or is being read. See “a save of the old video in a replay never takes the place of the video Studio switched to” in `test/studio-bar.test.mjs`.
 - After a reload the script from the address opens first. The video Studio has at that moment stays away, unless the link is broken. A switch in Studio meanwhile opens after it (`test/browser/studio.mjs`, "a video chosen in Studio while a reloaded link still unpacks opens after it").
-- What Studio sent for a script that is gone does not open on the start screen.
+- A Studio script opened by a link, a reload or Continue is read again from Studio as soon as it opens, so a save that came while the link unpacked is not lost. See “a save while the video's own link still unpacks is shown once it opens” in `test/studio-bar.test.mjs`.
+- What Studio sent for a script that is gone does not open on the start screen. After Back there is no target: a reconnect, a save or a refused pick opens nothing, only a switch or something asked for here does. See “after Back the start screen stays …” in `test/studio-bar.test.mjs`.
+- A pick keeps its own video, so a switch in Studio never takes its turn for a video the person did not pick while the pick itself opens nothing. See “a pick with … gives a waiting file its turn back …” in `test/studio-bar.test.mjs`.
 - The picker shows the saved video after a refusal. After a server error or lost reply, the menu checks which video Studio saved. If the helper cannot answer either request, the choice stays local. See “a lost reply still opens a video Studio saved” and “a server error restores the saved picker without replacing a local file, then a retry works” in `test/studio-bar.test.mjs`.
 - Only the menu in which the choice was made shows the refusal, while it remains open. A retry or a change in Studio clears it. See “a late refusal leaves the file open and the reopened menu clear for a retry” in `test/browser/studio.mjs` and “switching videos in Studio clears an old refusal in the open menu” in `test/studio-bar.test.mjs`.
 - The open Studio menu keeps the wheel and its keys. They do not move the script or tell Follow my voice that the reader scrolled. See "the open Studio menu keeps the wheel and its keys, and the script stays in its place" and "moving through the Studio menu leaves Follow my voice alone" in `test/browser/studio.mjs`.
@@ -195,7 +217,7 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | --- | --- | --- | --- | --- |
 | any | a click in the menu here | picked | none | `src/open-script.mjs` linkStudio, change |
 | picked | the menu says it was saved | due, with a request at the click's place | nothing newer has opened | `src/open-script.mjs` videoselect |
-| picked | the menu says it was refused | due, for the video Studio has | not with an own script on screen | `src/open-script.mjs` videorefused |
+| picked | the menu says it was refused | due, for the video Studio has | not with an own script or after Back, unless Studio switched | `src/open-script.mjs` videorefused |
 | picked | the helper restarts, or another pick | the menu never answers the earlier pick | none | `src/prompter-suite.mjs` _saveVideoPick |
 | following | Studio switches, or has another video after a restart | due | none | `src/open-script.mjs` aim, helperready |
 | following | the target or the video on screen is saved | due | none | `src/open-script.mjs` helperevent |
@@ -203,7 +225,10 @@ Busy means the page scrolls, follows the voice, or the script is held (The scrip
 | due | a script is opened by hand | own script | none | `src/open-script.mjs` follow |
 | loading | text read | following | still free, the same script on screen | `src/open-script.mjs` show |
 | loading | the reader became busy, or something else came | due, and read again afterwards | none | `src/open-script.mjs` show |
-| loading | no script, or Studio does not answer | following; a pick gives its turn back | none | `src/open-script.mjs` show |
+| loading | no script, one that opens nothing, or Studio does not answer | following; a pick gives its turn back | none | `src/open-script.mjs` show |
+| loading | a saved pick can open, but Studio has switched since | following the newer video, or the pick if that one opens nothing | none | `src/open-script.mjs` show |
+| following | a Studio script opens by a link or Continue | due, to read its newest text | none | `src/open-script.mjs` follow |
+| any | Back to the start screen | following, with no target | none | `src/open-script.mjs` follow |
 | own script | Studio switches or saves | own script | none | `src/open-script.mjs` show |
 | own script | a pick here was saved | due | nothing newer has opened | `src/open-script.mjs` videoselect |
 

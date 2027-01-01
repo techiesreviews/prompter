@@ -4440,6 +4440,5 @@ const MENU_CSS = `
 }
 studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
   () => autoOn || voiceOn || scripts.held(),
-  (text, studioId, request) => {
-    if (new Blob([text]).size <= MAX_DECODED_BYTES) return openScript(text, { studioId, request, quiet: !request });
-  });
+  (text, studioId, request) => openScript(text, { studioId, request, quiet: !request }),
+  (text) => new Blob([text]).size <= MAX_DECODED_BYTES && parse(text).length > 0);

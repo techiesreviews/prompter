@@ -9,6 +9,8 @@ globalThis.HTMLElement = class extends EventTarget {};
 globalThis.customElements = { get: () => Bar, define: (_, element) => { Bar = element; } };
 await import("../src/prompter-suite.mjs");
 
+const hasSection = text => !text.startsWith("notes");
+
 async function studio(t) {
   const bar = new Bar();
   let capture, change;
@@ -42,8 +44,9 @@ async function studio(t) {
     return Response.json({ id: helper.activeId });
   });
   const client = { readRole: async id => ({ text: "script " + id }) };
-  const reader = linkStudio(bar, client, scripts, scripts.held, (text, studioId, request) =>
-    scripts.open({ text, studioId }, { request, quiet: !request }));
+  // As in app.js: a script with no section does not open.
+  const reader = linkStudio(bar, client, scripts, scripts.held, async (text, studioId, request) =>
+    hasSection(text) && scripts.open({ text, studioId }, { request, quiet: !request }), hasSection);
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
   assert.equal(scripts.now.studioId, "a");
@@ -739,4 +742,151 @@ test("a pick made while the menu reconnects keeps its place behind a newer file"
   reader.idle();
   await setImmediate();
   assert.equal(scripts.now.text, "local file");
+});
+
+// What Studio has for the video picked here: no script at all, or one that opens nothing.
+const NOTHING = [["no script", null], ["only spaces", "notes  "], ["notes without a section", "notes of a draft"]];
+/** Each video's script can be changed; `save` lets Studio tell of it. */
+const files = (at) => {
+  const texts = { a: "script a", b: "script b", c: "script c", d: "script d" };
+  at.client.readRole = async id => ({ text: texts[id] });
+  return { texts, async save(id, text) {
+    texts[id] = text;
+    at.bar._sendHelperEvent({ type: "file-changed", videoId: id, role: "prompter" });
+    await setImmediate();
+  } };
+};
+
+for (const [what, text] of NOTHING) {
+  test(`a pick with ${what} gives a waiting file its turn back, also when Studio switched to another video since`, async t => {
+    for (const since of [null, "c"]) {
+      const at = await studio(t), { pick, scripts, helper, select, reader, requests } = at, tell = teller(at);
+      files(at).texts.b = text;
+      helper.taking = true;
+      const file = scripts.ask();
+      const opens = scripts.turn(file);
+      helper.post = id => Response.json({ id, seq: 1 });
+      await pick("b");
+      if (since) await tell(2, since);
+      assert.equal(scripts.now.text, "script a", "never during the take");
+      helper.taking = false;
+      scripts.idle();
+      reader.idle();
+      await setImmediate();
+      assert.equal(scripts.now.text, "script a", "the file has the next turn");
+      assert.deepEqual(requests.filter(request => request.out()), [file]);
+      assert.equal(await opens, true);
+      scripts.open({ text: "local file" }, { request: file });
+      reader.idle();
+      await setImmediate();
+      assert.equal(scripts.now.text, "local file");
+      assert.equal(select.value, since ?? "b");
+      assert.equal(requests.some(request => request.out()), false);
+      t.mock.restoreAll();
+    }
+  });
+
+  test(`after a pick with ${what} the saves of the video still on screen come through`, async t => {
+    const at = await studio(t), { pick, scripts, helper } = at, { texts, save } = files(at);
+    texts.b = text;
+    helper.post = id => Response.json({ id });
+    await pick("b");
+    assert.equal(scripts.now.text, "script a");
+    await save("a", "a corrected");
+    assert.equal(scripts.now.text, "a corrected");
+    await save("a", "a corrected again");
+    assert.equal(scripts.now.text, "a corrected again");
+    await save("b", "b written");
+    assert.equal(scripts.now.text, "b written", "and the one picked opens once it has a script");
+  });
+}
+
+test("a pick that waits for a take, then a switch in Studio: the newer video opens once, or the pick when that one has nothing", async t => {
+  for (const [text, want] of [["script c", "script c"], [null, "script b"], ["notes", "script b"]]) {
+    const at = await studio(t), { pick, scripts, helper, reader, requests } = at, tell = teller(at);
+    files(at).texts.c = text;
+    helper.taking = true;
+    const file = scripts.ask();
+    helper.post = id => Response.json({ id, seq: 1 });
+    await pick("b");
+    await tell(2, "c");
+    helper.taking = false;
+    const { open } = scripts, opened = [];
+    scripts.open = (fields, how) => { opened.push(fields.text); return open(fields, how); };
+    scripts.idle();
+    reader.idle();
+    await setImmediate();
+    assert.deepEqual(opened, [want]);
+    assert.equal(file.out(), false, "the pick came after the file");
+    assert.equal(requests.some(request => request.out()), false);
+    t.mock.restoreAll();
+  }
+});
+
+test("a save of a pick while it is being read is not lost, also when Studio has switched to a video with nothing", async t => {
+  const at = await studio(t), { pick, scripts, helper, client, reader } = at, tell = teller(at);
+  const { texts, save } = files(at);
+  texts.c = null;
+  helper.taking = true;
+  helper.post = id => Response.json({ id, seq: 1 });
+  await pick("b");
+  await tell(2, "c");
+  const { readRole } = client, slow = Promise.withResolvers();
+  client.readRole = async id => { const answer = await readRole(id); if (id === "b") await slow.promise; return answer; };
+  helper.taking = false;
+  scripts.idle();
+  reader.idle();
+  await setImmediate();
+  await save("b", "b corrected");
+  slow.resolve();
+  await setImmediate();
+  assert.equal(scripts.now.text, "b corrected");
+  assert.equal(scripts.asking, false);
+});
+
+test("a save while the video's own link still unpacks is shown once it opens", async t => {
+  for (const active of ["a", "b"]) { // the page was reloaded, and Studio may have another video by then
+    const at = await studio(t), { bar, client, helper, signal } = at;
+    const { save } = files(at);
+    const scripts = openScripts();
+    const again = linkStudio(bar, client, scripts, scripts.held, (text, studioId, request) =>
+      scripts.open({ text, studioId }, { request, quiet: !request }), hasSection);
+    const link = scripts.ask();
+    helper.activeId = active;
+    await bar._refreshHelperLibrary({ signal });
+    await save("a", "a corrected");
+    assert.equal(scripts.now.text, "", "the link comes first");
+    scripts.open({ text: "script a", studioId: "a" }, { request: link });
+    again.idle();
+    await setImmediate();
+    assert.equal(scripts.now.text, "a corrected");
+    assert.equal(scripts.asking, false);
+    t.mock.restoreAll();
+  }
+});
+
+test("after Back the start screen stays, whatever a reconnect, a save or a refused pick brings, until Studio switches", async t => {
+  for (const active of ["", "a"]) {
+    const at = await studio(t), { bar, pick, scripts, helper, signal, reader } = at, tell = teller(at);
+    const { save } = files(at);
+    scripts.close();
+    reader.idle();
+    const videos = helper.videos;
+    if (!active) helper.videos = [];
+    helper.activeId = active;
+    const replies = [{ reset: true, seq: 9, events: [] }];
+    bar._fetchEvents = async () => replies.shift() ?? null;
+    await bar._pollHelper(8, signal);
+    await setImmediate();
+    assert.equal(scripts.now.text, "", `reconnected with ${active || "no video"}`);
+    await save("a", "a corrected");
+    assert.equal(scripts.now.text, "", "a save");
+    helper.videos = videos;
+    helper.post = refused;
+    await pick("b");
+    assert.equal(scripts.now.text, "", "a refused pick");
+    await tell(10, "c");
+    assert.equal(scripts.now.text, "script c", "a switch in Studio is followed");
+    t.mock.restoreAll();
+  }
 });

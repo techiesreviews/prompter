@@ -12,23 +12,50 @@ await import("../src/prompter-suite.mjs");
 
 const quiet = async () => { for (let i = 0; i < 80; i++) await tick(); };
 
-/** Plays one random story and returns what is wrong at its end. `inStudio`: videos are also chosen in Studio itself. */
-async function story(t, seed, inStudio) {
+const NEVER_OPEN = { d: null, e: "notes without a section" }; // what these videos have for a script
+const hasSection = (text) => text !== NEVER_OPEN.e;
+
+/**
+ * What may be on screen once everything has come to rest: the newest choice made here that can open. Gives the texts
+ * of files, "" for the start screen, "Studio" for a script from Studio, and "link" when that may be a link's own video.
+ */
+function mayBeOpen(choices) {
+  const may = [];
+  let ended = false; // a saved pick that opens nothing ended the pick before it, unless that one was open by then
+  for (const { name, works, studioId, back, pick, saved } of choices.toReversed()) {
+    if (back) return [...may, "", "Studio"]; // Studio may have switched since
+    if (studioId) return [...may, "Studio", "link"];
+    if (works) return [...may, name];
+    if (!saved) continue;
+    if (pick in NEVER_OPEN) { ended = true; continue; }
+    may.push("Studio");
+    if (!ended) return may;
+  }
+  return [...may, "Studio"];
+}
+
+/**
+ * Plays one random story and returns what is wrong at its end. `inStudio`: videos are also chosen in Studio itself.
+ * `all`: also videos that open nothing, Back to the start screen, and links that take long to unpack, one of them as
+ * the page loads. The orders that once went wrong were found without those, and only go the same way without them.
+ */
+async function story(t, seed, inStudio, all = true) {
   let x = seed * 2654435761 >>> 0;
   const dice = (sides) => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x % sides; };
   const lag = async (most = 6) => { for (let i = dice(most); i > 0; i--) await tick(); };
-  const log = [];
-  const helper = { active: "a", first: 100, seq: 100, events: [], saves: { a: 0, b: 0, c: 0 }, over: false };
+  const log = [], ids = all ? "abcde" : "abc";
+  const helper = { active: "a", first: 100, seq: 100, events: [], saves: { a: 0, b: 0, c: 0, d: 0, e: 0 }, over: false };
   const emit = (event) => helper.events.push({ seq: ++helper.seq, ...event });
   const switchTo = (id) => { helper.active = id; emit({ type: "active-changed", videoId: id }); };
   const save = (id) => { helper.saves[id]++; emit({ type: "file-changed", videoId: id, role: "prompter" }); };
+  const restart = () => { helper.first = helper.seq = helper.seq + 1000; helper.events = []; };
   const unknown = (since) => since < helper.first || since > helper.seq;
 
   const listFails = seed % 2 === 0; // now and then, in half of the stories: the menu may then show an older video
   async function answer(url, body) {
     if (url.endsWith("/api/health")) return Response.json({ ok: true });
     if (url.endsWith("/api/videos") && listFails && started && !dice(5)) return new Response(null, { status: 503 });
-    if (url.endsWith("/api/videos")) return Response.json({ videos: ["a", "b", "c"].map((id) => ({ id })), activeId: helper.active });
+    if (url.endsWith("/api/videos")) return Response.json({ videos: [...ids].map((id) => ({ id })), activeId: helper.active });
     if (url.endsWith("/api/events/poll")) {
       while (!helper.over && body.since && helper.seq === body.since) await tick();
       if (helper.over) return new Response(null, { status: 503 });
@@ -64,43 +91,54 @@ async function story(t, seed, inStudio) {
   bar._helperConnected = true;
 
   let take = false;
-  const scripts = openScripts({ held: () => take });
+  const scripts = openScripts({ held: () => take && Boolean(scripts.now.text) });
   const requests = [];
   const { ask } = scripts;
   scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
-  const client = { readRole: async (id) => { const text = `${id} saved ${helper.saves[id]}`; await lag(); return { text }; } };
-  const reader = linkStudio(bar, client, scripts, scripts.held, (text, studioId, request) => {
+  const saved = (id) => id in NEVER_OPEN ? NEVER_OPEN[id] : `${id} saved ${helper.saves[id]}`;
+  const client = { readRole: async (id) => { const text = saved(id); await lag(); return { text }; } };
+  const reader = linkStudio(bar, client, scripts, scripts.held, async (text, studioId, request) => {
+    if (!hasSection(text)) return;
     scripts.open({ text, studioId }, { request, quiet: !request });
     queueMicrotask(() => reader.idle());
-  });
+  }, hasSection);
   const free = () => { scripts.idle(); reader.idle(); };
   // The menu's own connection, which waits a second or more before it tries again.
   t.mock.method(globalThis, "setTimeout", (go) => { lag().then(go); });
   t.mock.method(globalThis, "clearTimeout", () => {});
-  let started = false;
-  const polling = bar._connectHelper();
-  while (!scripts.now.text) await tick();
-  started = true;
-
-  let files = 0, last = ""; // the file that must be on screen at the end, if any: only a newer pick here replaces it
-  async function file(name, works) {
+  let files = 0;
+  const choices = []; // what was asked for here, oldest first
+  /** A file, or with a `studioId` the link to a script of Studio. */
+  async function file(name, works, studioId = "") {
+    choices.push({ name, works, studioId });
     const request = scripts.ask();
     await lag(12);
-    if (works && await scripts.turn(request)) scripts.open({ text: name }, { request }); else request.undo();
+    if (works && await scripts.turn(request)) scripts.open({ text: name, studioId }, { request }); else request.undo();
     free();
   }
+  // The menu answers for its newest pick only.
+  bar.addEventListener("techies:videoselect", () => { choices.findLast((choice) => choice.pick).saved = true; });
+  let started = false; // the menu has its first list: from here there is something to pick, and a list may fail to load
+  bar.addEventListener("techies:helperready", () => { started = true; });
+  const reloads = all && !dice(3);
+  if (reloads) { log.push("the page loads with a link to a"); file(saved("a"), true, "a"); }
+  const polling = bar._connectHelper();
+  while (!reloads && !scripts.now.text) await tick();
+
   for (let steps = 3 + dice(5); steps > 0; steps--) {
     await lag(8);
-    const id = "abc"[dice(3)], what = dice(12);
-    if (what < 4 && menu.value !== id) { log.push(`pick ${id}`); last = ""; menu.value = id; capture(); change(); }
+    if (all) await tick(); // in a browser no click comes in the middle of other work
+    const id = ids[dice(ids.length)], what = dice(all ? 15 : 12);
+    if (what < 4 && started && menu.value !== id) { log.push(`pick ${id}`); choices.push({ pick: id }); menu.value = id; capture(); change(); }
     else if (what === 4 && inStudio) { log.push(`Studio switches to ${id}`); switchTo(id); }
     else if (what === 5 || what === 6) {
       const name = `file ${++files}`, works = dice(4) > 0;
       log.push(works ? name : `${name} cannot be read`);
-      if (works) last = name;
       file(name, works);
     } else if (what === 7) { log.push(`save ${id}`); save(id); }
-    else if (what === 8) { log.push("restart"); helper.first = helper.seq = helper.seq + 1000; helper.events = []; if (dice(2)) save("a"); }
+    else if (what === 8) { log.push("restart"); restart(); if (dice(2)) save("a"); }
+    else if (what === 12) { log.push("Back"); choices.push({ back: true }); scripts.close(); free(); }
+    else if (what === 13) { log.push("a link to a"); file(saved("a"), true, "a"); }
     else if (what > 9) { take = !take; log.push(take ? "take" : "the take ends"); free(); }
   }
   await quiet();
@@ -109,16 +147,30 @@ async function story(t, seed, inStudio) {
   await quiet();
 
   const { text, studioId } = scripts.now, wrong = [];
+  const may = mayBeOpen(choices);
   if (requests.some((request) => request.out())) wrong.push("a request never ends");
   if (!listFails && menu.value !== helper.active) wrong.push(`the menu shows ${menu.value}`);
-  if (studioId ? text !== `${helper.active} saved ${helper.saves[helper.active]}` : !text) wrong.push(`"${text}" is on screen`);
-  if (last && text !== last) wrong.push(`"${text}" took the place of ${last}`);
-  // Whatever is left over must not come back: a script opened by hand stays, and one from Studio is followed.
+  if (!may.includes(studioId ? "Studio" : text)) wrong.push(`"${text}" is on screen, not ${may.map((one) => one || "the start screen").join(" or ")}`);
+  if (studioId && text !== saved(studioId)) wrong.push(`"${text}" is on screen, not "${saved(studioId)}"`);
+  if (studioId && studioId !== helper.active && !(helper.active in NEVER_OPEN) && !may.includes("link")) wrong.push(`"${text}" is on screen, and Studio has ${helper.active}`);
+  // Whatever is left over must not come back: a script opened by hand stays, so does the start screen until Studio
+  // switches, and a script from Studio is followed.
+  const then = async (what, want) => {
+    await quiet();
+    if (!wrong.length && scripts.now.text !== want()) wrong.push(`then ${what} gives "${scripts.now.text}" after "${text}", not "${want()}"`);
+  };
+  if (all) {
+    save(studioId || helper.active);
+    await then("a save", () => studioId ? saved(studioId) : text);
+    const { active } = helper;
+    if (!text && dice(2)) helper.active = "";
+    restart();
+    await then("a restart", () => studioId ? saved(studioId) : text);
+    helper.active = active;
+  }
   for (const id of ["b", "c", "a"]) {
     switchTo(id);
-    await quiet();
-    const now = scripts.now;
-    if (studioId ? now.studioId !== id : now.text !== text) { wrong.push(`then a switch to ${id} in Studio gives "${now.text}" after "${text}"`); break; }
+    await then(`a switch to ${id} in Studio`, () => studioId || !text ? saved(id) : text);
   }
   helper.over = true;
   bar._stopHelper();
@@ -131,13 +183,13 @@ async function story(t, seed, inStudio) {
 const ORDERS = Number(process.env.ORDERS || 500), FROM = Number(process.env.FROM || 1);
 test("orders that once went wrong end right", async (t) => {
   const wrong = [];
-  for (const seed of [5016666, 1050416, 106329, 120865, 137855, 140274, 152545, 168186]) wrong.push(...await story(t, seed, true));
-  for (const seed of [4665, 7211, 11885]) wrong.push(...await story(t, seed, false), ...await story(t, seed, true));
+  for (const seed of [5016666, 1050416, 106329, 120865, 137855, 140274, 152545, 168186]) wrong.push(...await story(t, seed, true, false));
+  for (const seed of [4665, 7211, 11885]) wrong.push(...await story(t, seed, false, false), ...await story(t, seed, true, false));
   assert.deepEqual(wrong, []);
 });
 
 for (const inStudio of [true, false]) {
-  test(`picks, files, saves, takes and restarts in ${ORDERS} random orders${inStudio ? ", with switches in Studio itself" : ""}: menu, reader and Studio agree, and nothing stays waiting`, async (t) => {
+  test(`picks, files, links, saves, takes, restarts and Back in ${ORDERS} random orders${inStudio ? ", with switches in Studio itself" : ""}: menu, reader and Studio agree, and nothing stays waiting`, async (t) => {
     const wrong = [];
     for (let seed = FROM; seed < FROM + ORDERS; seed++) wrong.push(...await story(t, seed, inStudio));
     assert.equal(wrong.length, 0, `${wrong.length} wrong:\n${wrong.slice(0, 12).join("\n")}`);

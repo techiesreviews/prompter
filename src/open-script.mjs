@@ -92,8 +92,7 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
  *   - it is dropped: a newer one opened, or a script or the start screen came with no request of its own.
  * `turn(request, busy)` waits until the request may open and says so, or false when it is dropped. It waits while
  * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
- * Call `idle()` when one of those two may have ended. While `request.unsure` is true it keeps its place but holds nothing up:
- * nobody may ever say how it ends. `asking` says whether any other request is out.
+ * Call `idle()` when one of those two may have ended. `asking` says whether any other request is out.
  * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
  */
 export function openScripts({ clock = globalThis, held = () => false } = {}) {
@@ -250,19 +249,21 @@ export function videoScript(read) {
  * (openScripts). Studio's own messages get none, as they can come late or out of order and do not say which pick
  * they answer: they only name the video to show when nothing opened by hand is on screen or on its way.
  * `busy()`: the page scrolls, or a take keeps the script. `open(text, id, request)`: with a request for a pick.
+ * `opens(text)`: whether a script can open at all; one that cannot counts as no script.
  */
-export function linkStudio(suite, client, scripts, busy, open) {
-  let target = ""; // the Studio video to show
+export function linkStudio(suite, client, scripts, busy, open, opens = () => true) {
+  let target = ""; // the Studio video to show; "" after Back to the start screen
   let told = ""; // the video Studio last said it has
   let taken = ""; // the told video that was dealt with: shown, or a script opened by hand came instead
   let due = false; // the target, or its newest text, is not on screen yet
   let pick; // the place of the newest pick in the menu here
-  let chosen = null; // the request of a pick that was saved
+  let chosen = null; // the request of a pick that was saved, and its video (`id`)
   let seen = null; // the last script state looked at, so Continue and a reload are followed too
   let shows = 0; // counts the tries to show the target, so an older read that ends late changes nothing
   let reading = false;
 
   const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text)
+    .then((text) => (text && opens(text) ? text : null))
     .catch(() => null); // safe to drop: no answer counts as no script, and a reconnect tries again
   const ready = (turn) => !busy() && (turn ? turn() : !scripts.asking);
 
@@ -272,12 +273,11 @@ export function linkStudio(suite, client, scripts, busy, open) {
     const before = seen;
     seen = scripts.now;
     if (chosen?.out()) return;
-    if (seen.studioId) {
-      if (told !== taken) return; // Studio has switched since: that video comes next
-      target = seen.studioId;
-    } else if (!seen.text && !before?.text) return;
+    if (!seen.text && !before?.text) return;
+    due = Boolean(seen.studioId); // a link can hold an older text than Studio
+    if (due && told !== taken) return; // Studio has switched since: that video comes next
+    target = seen.studioId;
     taken = told;
-    due = false;
   }
 
   /** Shows the target once it may. Else `due` stays, and idle() tries again. */
@@ -291,10 +291,15 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (!due || !ready(turn)) return;
     reading = true;
     const news = told;
-    let id = target;
+    let id = turn ? turn.id : target;
     let text = id && await read(id);
-    // Nothing there: the script on screen stays, and may have been saved.
-    if (!text && !turn && over.studioId && over.studioId !== id) text = await read(id = over.studioId);
+    // A pick that can open makes way for the video Studio has switched to since. Nothing to open without a pick:
+    // the script on screen stays, and may have been saved.
+    const other = turn ? text && target : !text && over.studioId;
+    if (other && other !== id) {
+      const its = await read(other);
+      if (its) [id, text] = [other, its];
+    }
     if (mine !== shows) return;
     reading = false;
     if (over !== scripts.now || !ready(turn)) { show(); return; }
@@ -304,14 +309,23 @@ export function linkStudio(suite, client, scripts, busy, open) {
     if (!text) return;
     if (over.studioId === id && over.text === text) { turn?.done(); return; }
     const opened = open(text, id, turn ?? undefined);
-    if (scripts.now.studioId === id) seen = scripts.now;
-    turn?.undo(); // for a script that could not be opened
+    seen = scripts.now;
+    turn?.undo(); // should opening go wrong: no request may stay
     opened?.catch?.(() => {}); // safe to drop: the script on screen stays, and the next save or switch tries again
   }
 
   /** Call when the reader may have become free, or a request has ended. */
   function idle() {
+    follow();
     if (due && !reading) show();
+  }
+
+  /** Studio is found to have this video, after a lost connection or a refused pick. That alone is no switch. */
+  function find(id) {
+    follow();
+    if (id && id !== told) target = told = id;
+    due = true;
+    show();
   }
 
   /** Studio has this video now. */
@@ -336,14 +350,13 @@ export function linkStudio(suite, client, scripts, busy, open) {
     }));
     if (started && !detail.reconnected) return;
     const id = detail.activeId || "";
-    follow();
     if (!started) {
+      follow();
       told = taken = id; // nobody chose it just now
       if (!target && !scripts.now.text) target = id;
-    } else if (id && id !== told) target = told = id;
+    }
     started = true;
-    due = true;
-    show();
+    find(id);
   });
 
   // Take the place before the menu saves the pick, even when it answers immediately offline.
@@ -353,10 +366,10 @@ export function linkStudio(suite, client, scripts, busy, open) {
     const request = scripts.ask(pick);
     if (!detail.id) { request.undo(); return; }
     chosen?.undo();
-    chosen = request;
+    chosen = Object.assign(request, { id: detail.id });
     aim(detail.id);
   });
-  suite.addEventListener("techies:videorefused", ({ detail }) => aim(detail.restoredId));
+  suite.addEventListener("techies:videorefused", ({ detail }) => find(detail.restoredId));
   suite.addEventListener("techies:helperevent", ({ detail: event }) => {
     const id = event.videoId;
     if (event.type === "active-changed") {
@@ -365,7 +378,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
       return;
     }
     follow();
-    if (event.type === "file-changed" && id && (id === target || id === scripts.now.studioId) &&
+    if (event.type === "file-changed" && id && [target, chosen?.id, scripts.now.studioId].includes(id) &&
         (event.role === "prompter" || (!event.role && /(^|[\\/])prompter\.md$/.test(event.relPath)))) {
       due = true;
       show();
