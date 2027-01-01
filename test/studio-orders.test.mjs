@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as tick } from "node:timers/promises";
-import { linkStudio, openScripts } from "../src/open-script.mjs";
+import { ANSWER_MS, linkStudio, openScripts, studioFetch } from "../src/open-script.mjs";
 
 let Bar;
 globalThis.HTMLElement = class extends EventTarget {};
@@ -54,7 +54,7 @@ async function story(t, seed, inStudio, all = true) {
   const unknown = (since) => since < helper.first || since > helper.seq;
 
   const listFails = seed % 2 === 0; // now and then, in half of the stories: the menu may then show an older video
-  async function answer(url, body) {
+  async function answer(url, body, signal) {
     if (url.endsWith("/api/health")) return Response.json({ ok: true });
     if (url.endsWith("/api/videos") && listFails && started && !dice(5)) return new Response(null, { status: 503 });
     if (url.endsWith("/api/videos")) return Response.json({ videos: [...ids].map((id) => ({ id })), activeId: helper.active });
@@ -65,20 +65,23 @@ async function story(t, seed, inStudio, all = true) {
         : { seq: helper.seq, events: helper.events.filter((event) => event.seq > body.since) });
     }
     if (!body) return Response.json({ id: helper.active });
-    const end = ["refused", "failed", "lost"][dice(6)] ?? "saved";
+    const end = ["refused", "failed", "lost", ...(all ? ["silent"] : [])][dice(all ? 7 : 6)] ?? "saved";
     log.push(`${body.id} ${end}`);
     if (end === "refused") return new Response(null, { status: 409 });
     if (end === "failed") return new Response(null, { status: 503 });
-    switchTo(body.id);
+    if (end !== "silent" || dice(2)) switchTo(body.id); // a helper that falls silent may have saved it first
+    if (end === "silent") return new Promise((_, fail) => { signal.addEventListener("abort", () => fail(signal.reason)); });
     return end === "lost" ? null : Response.json({ id: body.id, seq: helper.seq });
   }
-  t.mock.method(globalThis, "fetch", async (url, options) => {
+  // Only a silent helper runs out of time here: the wait for news, which may last, is not played.
+  const clock = { setTimeout: (go, ms) => { if (ms === ANSWER_MS) ticks(GIVES_UP).then(go); } };
+  t.mock.method(globalThis, "fetch", studioFetch(async (url, options) => {
     await lag();
-    const reply = await answer(url, options?.body && JSON.parse(options.body));
+    const reply = await answer(url, options?.body && JSON.parse(options.body), options?.signal);
     await lag();
     if (!reply) throw Error("connection lost");
     return reply;
-  });
+  }, clock));
 
   const bar = new Bar();
   let capture, change;

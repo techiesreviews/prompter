@@ -1,13 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { linkStudio, openScripts } from "../src/open-script.mjs";
+import { ANSWER_MS, linkStudio, openScripts, studioFetch } from "../src/open-script.mjs";
 
 // Exercise the bundled element and the real script queue without a browser.
 let Bar;
 globalThis.HTMLElement = class extends EventTarget {};
 globalThis.customElements = { get: () => Bar, define: (_, element) => { Bar = element; } };
 await import("../src/prompter-suite.mjs");
+
+/** A helper that never answers, or (`body`) whose answer stops halfway. As in a browser, only the signal ends it. */
+const silence = (signal, body) => body
+  ? new Response(new ReadableStream({ start(stream) { signal?.addEventListener("abort", () => stream.error(signal.reason)); } }))
+  : new Promise((_, fail) => { signal?.addEventListener("abort", () => fail(signal.reason)); });
 
 const hasSection = text => !text.startsWith("notes");
 
@@ -38,13 +43,19 @@ async function studio(t) {
   const { ask } = scripts;
   scripts.ask = (...place) => { requests.push(ask(...place)); return requests.at(-1); };
   const signal = new AbortController().signal;
-  t.mock.method(globalThis, "fetch", async (url, opts) => {
+  // The page gives the menu its own fetch, which breaks off a helper that stays silent (scripts/build.mjs).
+  const calls = new Set(); // the time each helper call still has
+  const callClock = { setTimeout: (fn, ms) => { const call = { fn, ms }; calls.add(call); return call; } };
+  const menuFetch = studioFetch(async (url, opts) => {
+    const silent = helper.silent?.[`${opts?.method ?? "GET"} ${new URL(url).pathname}`];
+    if (silent) return silence(opts?.signal, silent === "body");
     if (url.endsWith("/api/videos")) await helper.listWaits;
     if (url.endsWith("/api/videos")) return helper.listFails ? failed() : Response.json(helper);
     if (opts?.method === "POST") return helper.post(JSON.parse(opts.body).id);
     if (helper.offline) throw new Error("offline");
     return Response.json({ id: helper.activeId });
-  });
+  }, callClock);
+  t.mock.method(globalThis, "fetch", (...call) => menuFetch(...call));
   const client = { readRole: async id => ({ text: "script " + id }) };
   // As in app.js: a script with no section does not open.
   const reader = linkStudio(bar, client, scripts, scripts.held, async (text, studioId, request) =>
@@ -52,7 +63,10 @@ async function studio(t) {
   await bar._refreshHelperLibrary({ signal });
   await setImmediate();
   assert.equal(scripts.now.studioId, "a");
-  return { bar, reader, client, scripts, helper, signal, select, requests, timers, async late() {
+  return { bar, reader, client, scripts, helper, signal, select, requests, timers, async silenceEnds(ms = ANSWER_MS) {
+    for (const call of calls) if (call.ms <= ms) { calls.delete(call); call.fn(); }
+    for (let i = 0; i < 5; i++) await setImmediate();
+  }, async late() {
     const due = [...timers];
     timers.clear();
     for (const { fn } of due) fn();
@@ -1027,3 +1041,67 @@ test("after Back an old switch in the replay of a reconnect opens nothing, a fre
   await tell(10, "a");
   assert.equal(scripts.now.text, "script a", "chosen again in Studio");
 });
+
+for (const silent of ["answer", "body"]) {
+  const what = silent === "body" ? "stops halfway its answer" : "never answers";
+  for (const [found, want] of [["b", "b"], ["a", "a"], ["nothing", "b"]]) {
+    if (silent === "body" && found === "a") continue; // it began with "200 OK": Studio did save it
+    test(`a save in the menu that ${what} ends: ${{ b: "Studio did save it", a: "Studio did not save it", nothing: "Studio does not say, so the choice stays here" }[found]}, and a retry works`, async t => {
+      const at = await studio(t), { bar, scripts, helper, select, requests, silenceEnds } = at;
+      const refusals = [];
+      bar.addEventListener("techies:videorefused", ({ detail }) => refusals.push(detail.id));
+      helper.silent = { "POST /api/active": silent };
+      if (found === "nothing") helper.silent["GET /api/active"] = silent; else helper.activeId = found;
+      const saving = at.pick("b");
+      await setImmediate();
+      assert.equal(scripts.now.text, "script a");
+      await silenceEnds(); // of the save
+      await silenceEnds(); // of the question which video Studio has
+      await saving;
+      assert.equal(select.value, want);
+      assert.equal(scripts.now.text, `script ${want}`);
+      assert.deepEqual(refusals, found === "a" ? ["b"] : []);
+      assert.equal(requests.some(request => request.out()), false);
+      helper.silent = null;
+      helper.post = id => { helper.activeId = id; return Response.json({ id }); };
+      await at.pick("c");
+      assert.equal(select.value, "c");
+      assert.equal(scripts.now.text, "script c");
+    });
+  }
+
+  test(`a refusal is told, also when the list after it ${silent === "body" ? "stops halfway" : "never comes"}`, async t => {
+    const at = await studio(t), { bar, scripts, helper, select, silenceEnds } = at;
+    helper.post = refused;
+    helper.silent = { "GET /api/videos": silent };
+    const saving = at.pick("b");
+    await setImmediate();
+    await silenceEnds();
+    await saving;
+    assert.equal(bar._videoNote.textContent, notice);
+    assert.equal(select.value, "a");
+    assert.equal(scripts.now.text, "script a");
+  });
+
+  for (const path of ["GET /api/videos", "GET /api/active", "POST /api/events/poll"]) {
+    test(`Studio is followed again after ${path} ${silent === "body" ? "stopped halfway" : "was not answered"}`, async t => {
+      const at = await studio(t), { bar, scripts, helper, signal, silenceEnds } = at, tell = teller(at);
+      const fetchEvents = bar._fetchEvents;
+      helper.activeId = "b";
+      helper.silent = { [path]: silent };
+      if (!path.includes("poll")) bar._fetchEvents = async since => since === 0 ? { seq: 1, events: [switched(1, "b")] } : null;
+      let ended = false;
+      const polling = bar._pollHelper(0, signal).then(() => { ended = true; });
+      await setImmediate();
+      await silenceEnds();
+      if (path.includes("poll")) assert.equal(ended, false, "Studio may be quiet for 25 seconds: that is no silence");
+      await silenceEnds(25_000 + ANSWER_MS);
+      assert.equal(ended, true, "the menu can connect again");
+      await polling;
+      helper.silent = null;
+      bar._fetchEvents = fetchEvents;
+      await tell(2, "c");
+      assert.equal(scripts.now.text, "script c");
+    });
+  }
+}

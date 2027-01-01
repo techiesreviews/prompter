@@ -293,7 +293,7 @@ async function openScript(text, { fromLink = false, remember = true, label = "",
     script.pushOwed = fromStart;
     let url;
     try {
-      url = `#s=${await encodeScript(text)}${linkExtras(preset, script.saved, script.name)}`;
+      url = `#s=${await scripts.inTime(encodeScript(text), FILE_MS)}${linkExtras(preset, script.saved, script.name)}`;
     } catch {
       // The link is a convenience; the prompter works without it. But the address must not keep another script's link.
       url = plainAddress();
@@ -4446,7 +4446,7 @@ const MENU_CSS = `
   sheet.replaceSync(MENU_CSS);
   shadowRoot.adoptedStyleSheets = [...shadowRoot.adoptedStyleSheets, sheet];
 }
-studio = linkStudio($("techies-suite"), suiteCreateHelperClient(), scripts,
+studio = linkStudio($("techies-suite"), suiteCreateHelperClient({ fetchImpl: studioSend }), scripts,
   () => autoOn || voiceOn || scripts.held(),
   (text, studioId, request) => openScript(text, { studioId, request, quiet: !request }),
   (text) => new Blob([text]).size <= MAX_DECODED_BYTES && parse(text).length > 0);

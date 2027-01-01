@@ -76,10 +76,31 @@ export function scriptState({ text = "", saved = null, sections = [], name = "",
   };
 }
 
-/** How long Studio Helper, on this computer, has to give a script. */
+/** How long Studio Helper, on this computer, has for each answer. */
 export const ANSWER_MS = 10_000;
 /** How long a file, a folder or a link has: a file may first have to come from the cloud. */
 export const FILE_MS = 30_000;
+
+/**
+ * A `fetch` for Studio Helper that breaks off a call after ANSWER_MS, also halfway its answer, so it ends as a lost
+ * connection does. Asking for news (/api/events/poll) may take the time it asks for on top: the helper waits that long.
+ */
+export function studioFetch(send, { setTimeout: later } = globalThis) {
+  return (url, options = {}) => {
+    const { signal } = options;
+    const stop = new AbortController();
+    const end = () => stop.abort(signal.reason);
+    if (signal?.aborted) end(); else signal?.addEventListener("abort", end, { once: true });
+    const waits = String(url).endsWith("/api/events/poll") ? JSON.parse(options.body).timeoutMs : 0;
+    later(() => {
+      signal?.removeEventListener("abort", end);
+      stop.abort(new Error("Studio Helper did not answer."));
+    }, waits + ANSWER_MS);
+    return send(url, { ...options, signal: stop.signal });
+  };
+}
+/** The only way from this page to Studio Helper: for the scripts, and for the menu (scripts/build.mjs). */
+export const studioSend = studioFetch((...call) => globalThis.fetch(...call));
 
 /**
  * The page's one open script. `clock` ({ setTimeout, clearTimeout }) is the browser's, or a stand-in in tests.

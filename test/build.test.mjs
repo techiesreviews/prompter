@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { build, FONTS, INLINED, LIVE_HOST, pageScript } from "../scripts/build.mjs";
+import { ANSWER_MS, studioFetch } from "../src/open-script.mjs";
 
 const PREVIEW_HOST = "preview-prompter.techies.tools";
 const dist = process.env.PROMPTER_DIST || build(resolve(import.meta.dirname, "../.scratch/test-dist")).dir;
@@ -18,6 +19,7 @@ test("the page is one self-contained file: no external scripts, styles or fetche
   // Its only calls go to its own site, for the live connection to your agent: a token and the relay,
   // Studio Helper and CamFrame on this computer (127.0.0.1 only).
   assert.deepEqual(html.match(/fetch\([^,)]*/g), [
+    "fetch(...call", // only Studio Helper's, with its time limit (studioSend)
     "fetch(TOKEN_PATH", "fetch(`${CAMFRAME_ORIGIN}/camframe/${path}`",
     "fetch(`${base}/api/health`", "fetch(`${base}/api/events/poll`",
     "fetch(`${base}/api/videos`", "fetch(`${base}/api/active`",
@@ -60,13 +62,38 @@ test("the shared menu uses the theme cookie without reading or writing device st
   const script = pageScript([file], path => path === file ? suite : "return { suiteGetTheme, suiteSetTheme };");
   const calls = [];
   const storage = { getItem(key) { calls.push(key); return "dark"; }, setItem(key) { calls.push(key); } };
-  const { suiteGetTheme, suiteSetTheme } = new Function("localStorage", `return ${script.trim()}`)(storage);
+  const { suiteGetTheme, suiteSetTheme } = new Function("localStorage", "studioSend", `return ${script.trim()}`)(storage);
   const documentObj = { cookie: "" };
   assert.equal(suiteGetTheme({ documentObj }), "system");
   suiteSetTheme("light", { documentObj, hostname: LIVE_HOST });
   assert.match(documentObj.cookie, /^techies_theme=light;.*Domain=\.techies\.tools/);
   assert.equal(suiteGetTheme({ documentObj }), "light");
   assert.deepEqual(calls, []);
+});
+
+test("everything the page asks Studio Helper, a file, a folder or a link has a time limit", () => {
+  const page = (file) => readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+  // The menu knows no other fetch than the one the page hands it, which breaks off a silent helper.
+  const suite = page("src/prompter-suite.mjs");
+  const file = "src/prompter-suite.mjs";
+  const script = pageScript([file], path => path === file ? suite : "return { suiteCreateHelperClient };");
+  assert.ok(script.includes("((localStorage, fetch) => {\n") && script.includes("})(null, studioSend);"));
+  assert.equal(pageScript().match(/const studioSend = studioFetch\(/g)?.length, 1);
+  assert.doesNotMatch(suite, /(window|self)\.fetch/);
+  assert.deepEqual(suite.match(/.*globalThis\.fetch.*/g), ["    fetchImpl = globalThis.fetch,"], "only the client's default, which the page replaces");
+  // The client's own calls, those for a script too.
+  const limits = [], sent = [];
+  const made = studioFetch(async (url, { signal }) => { sent.push(signal); return new Response(null, { status: 404 }); }, { setTimeout: (_, ms) => { limits.push(ms); } });
+  const { suiteCreateHelperClient } = new Function("studioSend", `return ${script.trim()}`)(made);
+  suiteCreateHelperClient({ fetchImpl: made }).readRole("a", "prompter");
+  assert.deepEqual(limits, [ANSWER_MS]);
+  assert.ok(sent[0] instanceof AbortSignal);
+  // app.js: what comes from outside is asked for through inTime, or through that fetch.
+  const app = page("src/app.js");
+  const untimed = app.split("\n").filter((line) => /\b(decodeScript|encodeScript|suiteOpenBrowserVideoFolder)\(|\bfile\.(text|arrayBuffer)\(/.test(line) && !line.includes("scripts.inTime("));
+  assert.deepEqual(untimed.map((line) => line.trim()), ["const link = `${publicBase()}#s=${await encodeScript(text)}${linkExtras(preset, saved, name)}`;"], "only Copy link, which nothing waits for");
+  assert.deepEqual(app.match(/suiteCreateHelperClient\([^)]*\)/g), ["suiteCreateHelperClient({ fetchImpl: studioSend })"]);
+  assert.deepEqual(app.match(/await window\.show\w+\(/g), ["await window.showDirectoryPicker("], "a person's own choice has no limit");
 });
 
 test("the CSP pins the hash of the inline script", () => {

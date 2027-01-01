@@ -470,6 +470,16 @@ export async function run({ browser, base, out }) {
     await shows(page, "Alpha reads one calm line of video three");
     assert.ok(asked > 0);
     ok("a picked video that never answers makes way for the video Studio switched to since");
+    const silentSave = (route) => { if (route.request().method() !== "POST" && route.request().method() !== "GET") return route.fallback(); }; // no answer
+    await context.route(`${HELPER}/api/active`, silentSave);
+    const picker = page.locator("techies-suite .video-select");
+    await picker.selectOption("a");
+    await shows(page, "Alpha reads one calm line of video one");
+    assert.equal(await picker.inputValue(), "a");
+    await context.unroute(`${HELPER}/api/active`, silentSave);
+    await picker.selectOption("c");
+    await shows(page, "Alpha reads one calm line of video three");
+    ok("a pick whose save Studio Helper never answers opens here, and the next one is saved as usual");
     await context.close();
   }
 
