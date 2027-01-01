@@ -262,7 +262,8 @@ export function linkStudio(suite, client, scripts, busy, open) {
   let shows = 0; // counts the tries to show the target, so an older read that ends late changes nothing
   let reading = false;
 
-  const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text).catch(() => null);
+  const read = (id) => videoScript(async (role) => (await client.readRole(id, role))?.text)
+    .catch(() => null); // safe to drop: no answer counts as no script, and a reconnect tries again
   const ready = (turn) => !busy() && (turn ? turn() : !scripts.asking);
 
   /** Another script came on screen without this link: what Studio sent for the one before is gone. */
@@ -305,7 +306,7 @@ export function linkStudio(suite, client, scripts, busy, open) {
     const opened = open(text, id, turn ?? undefined);
     if (scripts.now.studioId === id) seen = scripts.now;
     turn?.undo(); // for a script that could not be opened
-    await opened?.catch?.(() => {}); // the current script stays
+    opened?.catch?.(() => {}); // safe to drop: the script on screen stays, and the next save or switch tries again
   }
 
   /** Call when the reader may have become free, or a request has ended. */
