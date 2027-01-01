@@ -1,8 +1,10 @@
 // `kit specs` and `kit shots` keep to one browser run at a time on this computer, with the shared Kit's own lock
-// (kitMachineLock). The project, its suite and its browser here are stand-ins, and so is the lock's folder.
+// (kitMachineLock). The project, its suite and its browser here are stand-ins, and so is the lock's folder. Nothing
+// here may ask for the real lock: inside `kit pr`, a run that waits for it would wait for this very test.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -35,7 +37,10 @@ function project(t) {
   writeFileSync(join(root, "playwright.mjs"), "export const chromium = { launch: async () => ({ close: async () => {} }) };\n");
   writeFileSync(join(root, "test/browser/standin.mjs"), `${RUN("specs")}export const needsServer = false;\nexport async function run() { await standin(); return { checks: ["one"], screenshots: [] }; }\n`);
   writeFileSync(join(root, "test/ux/pictures.mjs"), `${RUN("shots")}export async function takePictures() { await standin(); return []; }\n`);
-  const env = { ...process.env, KIT_ROOT: root, KIT_LIB_MJS: kitLib, KIT_PLAYWRIGHT_MODULE: join(root, "playwright.mjs"), XDG_STATE_HOME: join(root, "state"), STANDIN_LOG: join(root, "log") };
+  // `kit pr` names itself as the one to ask for this computer's lock (KIT_BROWSER_SOCKET), or as its holder. That goes
+  // before the lock's folder, so a stand-in must not know it.
+  const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("KIT_BROWSER_")));
+  const env = { ...outside, KIT_ROOT: root, KIT_LIB_MJS: kitLib, KIT_PLAYWRIGHT_MODULE: join(root, "playwright.mjs"), XDG_STATE_HOME: join(root, "state"), STANDIN_LOG: join(root, "log") };
   const lock = join(root, "state/agent-kit/browser-run.lock");
   return {
     root, env, lock,
@@ -44,8 +49,9 @@ function project(t) {
     start(command, extra = {}) {
       const args = command === "shots" ? ["shots", "--steps", "any.mjs", "--out", join(root, "pictures")] : [command];
       // Through a shell that stays in between, as kit's own launcher does.
-      const child = spawn("sh", ["-c", '"$@"; exit $?', "sh", process.execPath, join(root, "scripts/agents/prompter-kit.mjs"), ...args], { cwd: root, env: { ...env, ...extra } });
-      t.after(() => child.kill("SIGKILL"));
+      const child = spawn("sh", ["-c", '"$@"; exit $?', "sh", process.execPath, join(root, "scripts/agents/prompter-kit.mjs"), ...args], { cwd: root, env: { ...env, ...extra }, detached: true });
+      // The whole group: the run inside the shell would live on, and keep this test from ending.
+      t.after(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* it has ended by itself */ } });
       const job = { text: "" };
       for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => { job.text += d; });
       job.ended = new Promise((done) => child.once("close", done));
@@ -108,4 +114,21 @@ test("when the parents cannot be read, a run waits for the lock as usual instead
   await until(() => run.text.includes("specs: waiting for other's full browser run"), () => run.text);
   await held.release();
   assert.equal(await run.ended, 0, run.text);
+});
+
+test("inside a kit pr that hands out this computer's lock, the stand-ins never ask for it", { skip }, async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "prompter-kit-pr-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  let asked = 0;
+  const kitPr = createServer((socket) => { asked++; socket.destroy(); });
+  await new Promise((done) => kitPr.listen(join(folder, "run"), done));
+  t.after(() => kitPr.close());
+  const before = process.env.KIT_BROWSER_SOCKET;
+  process.env.KIT_BROWSER_SOCKET = join(folder, "run");
+  t.after(() => { if (before === undefined) delete process.env.KIT_BROWSER_SOCKET; else process.env.KIT_BROWSER_SOCKET = before; });
+  const p = project(t);
+  const run = p.start("specs");
+  assert.equal(await run.ended, 0, run.text);
+  assert.equal(asked, 0);
+  assert.equal(readFileSync(p.lock, "utf8"), "", "the stand-in folder's own lock was used, and let go");
 });
