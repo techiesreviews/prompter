@@ -174,7 +174,7 @@ A request is something a person asked for here: a file, a link or a pick. "Studi
 | A take begins, or the page scrolls | stays | waits; a scroll alone does not hold it | waits, read again afterwards | waits, read again afterwards |
 | The take ends, nothing newer is out | stays | opens | opens | opens, unless a script opened by hand is on screen |
 | Its script opens nothing | not read yet | ends | ends; the video on screen stays and is followed | the video on screen stays and is followed |
-| Its script never answers | nothing waits for it | ends after 30 seconds (`FILE_MS`: file, folder or link), with the same message as one that cannot be read | ends 10 seconds (`ANSWER_MS`) after its reading began; other events give it no more time | counts as no script after 10 seconds, until Studio tells of that video again or reconnects |
+| Its script never answers | nothing waits for it | ends after 30 seconds (`FILE_MS`: file, folder or link), with the same message as one that cannot be read | ends 10 seconds (`ANSWER_MS`) after its reading began; other events give it no more time, and an older read that answers does not take the limit away | counts as no script after 10 seconds, until Studio tells of that video again or reconnects |
 | A newer file or link is asked for | its place is before it | waits for the newer one | waits for the newer one | waits for it |
 | The newer one opens nothing | stays | its turn again | its turn again | its turn again |
 | A newer request opens | its answer comes too late for a turn | ends | ends | gone with a script opened by hand; a link's own Studio video is the new target |
@@ -210,7 +210,7 @@ A request is something a person asked for here: a file, a link or a pick. "Studi
 - A pick keeps its own video, so a switch in Studio never takes its turn for a video the person did not pick while the pick itself opens nothing. See “a pick with … gives a waiting file its turn back …” in `test/studio-bar.test.mjs`.
 - The picker shows the saved video after a refusal. After a server error or lost reply, the menu checks which video Studio saved. If the helper cannot answer either request, the choice stays local. See “a lost reply still opens a video Studio saved” and “a server error restores the saved picker without replacing a local file, then a retry works” in `test/studio-bar.test.mjs`.
 - Only the menu in which the choice was made shows the refusal, while it remains open. A retry or a change in Studio clears it. See “a late refusal leaves the file open and the reopened menu clear for a retry” in `test/browser/studio.mjs` and “switching videos in Studio clears an old refusal in the open menu” in `test/studio-bar.test.mjs`.
-- The open Studio menu keeps the wheel and its keys. They do not move the script or tell Follow my voice that the reader scrolled. See "the open Studio menu keeps the wheel and its keys, and the script stays in its place" and "moving through the Studio menu leaves Follow my voice alone" in `test/browser/studio.mjs`.
+- The open Studio menu keeps the wheel and its keys: the arrows, Home, End, Page Up, Page Down and Space. They do not move the script or tell Follow my voice that the reader scrolled. See "the open Studio menu keeps the wheel and its keys, and the script stays in its place" and "moving through the Studio menu leaves Follow my voice alone" in `test/browser/studio.mjs`.
 
 **Moves**
 

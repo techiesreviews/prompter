@@ -945,6 +945,30 @@ test("events that keep coming give a script that never answers no more time", as
   assert.equal(requests.some(request => request.out()), false);
 });
 
+for (const fileWaits of [false, true]) {
+  test(`an older read that answers leaves the newer one its limit${fileWaits ? ", so a file that waits opens" : ""}`, async t => {
+    const at = await studio(t), { pick, scripts, client, helper, reader, requests, late } = at, tell = teller(at);
+    const { save } = files(at), { readRole } = client, reads = [];
+    client.readRole = (id, role) => id === "b" ? new Promise(answer => { reads.push(answer); }) : readRole(id, role);
+    const file = fileWaits && scripts.ask();
+    helper.post = id => Response.json({ id, seq: 1 });
+    await pick("b");
+    await save("b", "b corrected"); // read again, while the first read is still out
+    assert.equal(reads.length, 2);
+    reads[0]({ text: "script b" });
+    await setImmediate();
+    assert.equal(scripts.now.text, "script a", "the older text is not shown");
+    await late();
+    assert.deepEqual(requests.filter(request => request.out()), fileWaits ? [file] : []);
+    if (fileWaits) { assert.ok(file(), "the file has its turn"); return; }
+    await tell(2, "c");
+    assert.equal(scripts.now.text, "script c", "and Studio is followed");
+    client.readRole = readRole;
+    await tell(3, "b");
+    assert.equal(scripts.now.text, "b corrected", "b opens once it answers");
+  });
+}
+
 test("Back, Forward and Back again leave nothing of a switch in Studio that came meanwhile", async t => {
   const at = await studio(t), { scripts, reader, requests } = at, tell = teller(at);
   const { save } = files(at);

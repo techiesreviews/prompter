@@ -14,6 +14,9 @@ const WORDS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", 
 const lines = (video) => WORDS.map((word) => `${word} reads one calm line of ${video}.`);
 const scriptOf = (list) => `### **INTRO · 00:00**\n\n${list.join("\n\n")}\n`;
 
+/** The same lines, with a section after them to jump to. */
+const twoSections = (list) => `${scriptOf(list)}\n### **OUTRO · 00:30**\n\n${lines("the end").join("\n\n")}\n`;
+
 /** Voice following without a microphone: it listens and hears nothing. */
 const SILENT_VOICE = () => {
   localStorage.setItem("prompter-voice-ok", "yes");
@@ -587,7 +590,7 @@ export async function run({ browser, base, out }) {
   }
 
   for (const height of [320, 900]) { // The open menu keeps the wheel and its keys, also in a window where all of it fits.
-    const { page, context } = await besideStudio({ browser, base, device: { viewport: { width: 1000, height } } })();
+    const { page, context } = await besideStudio({ browser, base, device: { viewport: { width: 1000, height } } })({ a: twoSections(lines("video one")) });
     await shows(page, "Alpha reads");
     await page.evaluate(() => document.fonts.ready);
     await readAt(page, "Delta");
@@ -619,6 +622,19 @@ export async function run({ browser, base, out }) {
     await menu.locator(".theme-btn").first().focus();
     await page.keyboard.press("Space");
     await stays("Space on a button in the menu");
+    for (const link of [".app", ".apps-link"]) for (const key of ["PageDown", "PageUp", "ArrowRight", "ArrowLeft", "Space"]) {
+      await menu.locator(link).first().focus();
+      await page.keyboard.press(key);
+      await stays(`${key} on ${link} in the menu`);
+    }
+    await menu.evaluate((el) => { el.scrollTop = 0; });
+    await menu.locator(".app").first().focus();
+    await page.keyboard.press("PageDown");
+    if (height === 320) await page.waitForFunction(() => document.querySelector("techies-suite").shadowRoot.querySelector(".pop").scrollTop > 0, null, { timeout: 3000 });
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("PageDown");
+    await page.waitForFunction((was) => window.scrollY > was, place, { timeout: 3000 }); // with the menu closed the key moves on a section
     await context.close();
   }
   ok("the open Studio menu keeps the wheel and its keys, and the script stays in its place");
@@ -627,9 +643,9 @@ export async function run({ browser, base, out }) {
     const { page, save, context } = await start();
     await context.addInitScript(() => localStorage.setItem("prompter-voice-ok", "yes"));
     await context.addInitScript(SPEECH_STUB);
-    const read = ["Alpha rivers cross the valley.", "Bravo mountains stand alone.", "Charlie forests hide small birds.", "Delta lakes reflect bright clouds.", "Echo canyons repeat every shout.", "Foxtrot meadows bloom each spring."];
+    const read = ["Alpha rivers cross the valley.", "Bravo mountains stand alone.", "Charlie forests hide small birds.", "Delta lakes reflect bright clouds.", "Echo canyons repeat every shout.", "Foxtrot meadows bloom each spring.", "Golf gardens welcome early visitors.", "Hotel windows face the harbour.", "India markets open before sunrise.", "Juliet towers watch the coast."];
     await shows(page, "Alpha reads");
-    save("a", scriptOf(read));
+    save("a", twoSections(read));
     await shows(page, "Alpha rivers");
     await page.reload();
     await shows(page, "Alpha rivers");
@@ -641,7 +657,7 @@ export async function run({ browser, base, out }) {
     await settled(page);
     await page.locator("techies-suite .trigger").click();
     await page.locator("techies-suite .app").first().focus();
-    for (const [i, key] of ["ArrowDown", "ArrowUp", "End"].entries()) {
+    for (const [i, key] of ["ArrowDown", "ArrowUp", "End", "PageDown", "PageUp", "ArrowRight", "ArrowLeft", " "].entries()) {
       await page.evaluate(([name, text]) => {
         const menu = document.querySelector("techies-suite").shadowRoot;
         menu.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, composed: true, cancelable: true }));

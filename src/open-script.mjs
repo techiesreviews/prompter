@@ -97,7 +97,7 @@ export const FILE_MS = 30_000;
  *   - it is dropped: a newer one opened, or a script or the start screen came with no request of its own.
  * `turn(request, busy)` waits until the request may open and says so, or false when it is dropped. It waits while
  * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
- * Call `idle()` when one of those two may have ended. `asking` says whether any other request is out.
+ * Call `idle()` when one of those two may have ended. `asking` says whether any request is out.
  * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
  * `left`: the person went to the start screen, so nothing from before may open there by itself.
  * `inTime(work, ms)` ends as `work` does, or fails after `ms`. Everything a request fetches goes through it, or through
@@ -296,8 +296,9 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
   async function read(id) {
     if (!limits.has(id)) limits.set(id, scripts.limit(ANSWER_MS));
     const limit = limits.get(id);
+    limit.out = (limit.out ?? 0) + 1;
     const work = videoScript(async (role) => (await client.readRole(id, role))?.text).then((text) => {
-      limit.end();
+      if (!--limit.out) limit.end(); // a newer read that still waits keeps the clock
       if (limits.get(id) === limit) limits.delete(id);
       return text;
     });

@@ -1052,6 +1052,7 @@ const LINE_STEPS = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }; // 
 const TAP_SLOP = 8; // px a finger or pen may drift and still tap
 const CLICK_SLOP = 2; // the same for a mouse, so it can still move the line a few px
 const LINE_KEYS = [...Object.keys(LINE_STEPS), "Home", "End"];
+const MENU_KEYS = [" ", "PageUp", "PageDown", "ArrowLeft", "ArrowRight"]; // the open Studio menu keeps these; it moves its own focus with the scrolling keys below
 const SCROLL_KEYS = ["ArrowUp", "ArrowDown", "Home", "End"]; // scrolling keys: up and down snap a line, Home and End the browser's own jump
 let lineFrac = LINE.fallback;
 // Scrolling asks for a look; the frame's one look moves the section, its link and the cues, and
@@ -4329,6 +4330,12 @@ document.addEventListener("keydown", (e) => {
   if (isEmpty() || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (at.closest("textarea, select, input:not([type=range])")) return;
   const k = e.key;
+  // In the open Studio menu the keys that move the script belong to the menu, also when it has nothing to scroll.
+  const studioMenu = at.getRootNode() !== document && at.closest(".pop");
+  if (studioMenu && MENU_KEYS.includes(k)) {
+    if (studioMenu.scrollHeight <= studioMenu.clientHeight && !(k === " " && at.closest("button"))) e.preventDefault();
+    return;
+  }
   // Esc also closes the rail the mouse alone opened (focus elsewhere), until the mouse leaves and comes back.
   if (k === "Escape" && !recRail.hidden && recRail.matches(":hover") && !recRail.hasAttribute("data-shut") && !document.querySelector(":popover-open")) { recRail.dataset.shut = ""; return; }
   // A focused slider keeps its arrow keys, Home and End (they change it, never scroll the page); every other shortcut still works.
