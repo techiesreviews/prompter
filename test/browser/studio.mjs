@@ -519,6 +519,66 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
 
+  { // What is still on its way when the person goes Back: Studio's first answer, a file, a folder and a link.
+    const { page: first, studio, choose, save, context } = await start({ more: { c: scriptOf(lines("video three")) } });
+    await first.close(); // the stand-in tells one page of its events
+    const answers = Promise.withResolvers();
+    await context.route(`${HELPER}/api/videos`, async (route) => { await answers.promise; await route.fallback(); });
+    const page = await context.newPage();
+    page.on("pageerror", (e) => { throw e; });
+    const empty = () => page.locator('html[data-view="empty"]').waitFor({ timeout: 5000 });
+    const backFrom = async (hash) => {
+      await page.evaluate((to) => { location.hash = to; }, hash);
+      if (hash === "#demo") await page.locator('html:not([data-view="empty"])').waitFor({ timeout: 5000 });
+      await page.goBack();
+      await empty();
+    };
+    const stays = async (what) => {
+      await page.waitForTimeout(700); // long enough for a script to be read and drawn
+      assert.equal(await page.locator("html").getAttribute("data-view"), "empty", what);
+      assert.equal(await page.evaluate(() => location.hash), "", what);
+    };
+    const asked = page.waitForRequest(`${HELPER}/api/videos`);
+    await page.goto(base);
+    await empty();
+    await asked;
+    await backFrom("#demo");
+    const heard = page.waitForRequest((request) => request.url().endsWith("/api/events/poll") && request.postDataJSON().since === studio.events.length);
+    answers.resolve();
+    await heard;
+    await stays("Studio's first answer");
+    ok("after the demo and Back the start screen stays when Studio answers for the first time");
+
+    await page.evaluate(async (text) => {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("late", { create: true });
+      const out = await (await folder.getFileHandle("prompter.md", { create: true })).createWritable();
+      await out.write(text);
+      await out.close();
+      window.showDirectoryPicker = async () => folder;
+      const read = File.prototype.text;
+      window.waiting = [];
+      File.prototype.text = async function () { await new Promise((go) => { window.waiting.push(go); }); return read.call(this); };
+    }, scriptOf(lines("the folder")));
+    for (const what of ["file", "folder"]) {
+      await page.evaluate(() => { location.hash = "#demo"; });
+      await page.locator('html:not([data-view="empty"])').waitFor({ timeout: 5000 });
+      if (what === "file") await page.locator(".file-input").setInputFiles({ name: "late.md", mimeType: "text/markdown", buffer: Buffer.from(scriptOf(lines("the file"))) });
+      else await page.evaluate(() => document.querySelector('#open-menu [data-action="open-folder"]').click());
+      await page.waitForFunction(() => window.waiting.length === 1);
+      await page.goBack();
+      await empty();
+      await page.evaluate(() => window.waiting.pop()());
+      await stays(`a ${what} read late`);
+    }
+    save("a", scriptOf(["Corrected after Back.", ...lines("video one")]));
+    await stays("a save in Studio");
+    ok("after Back the start screen stays when a file or a folder is read late, or Studio saves");
+    choose("c");
+    await shows(page, "Alpha reads one calm line of video three");
+    ok("a video switched to in Studio after Back opens");
+    await context.close();
+  }
+
   for (const broken of [false, true]) { // The video Studio has active, while the reloaded link still unpacks.
     const { page, studio, context } = await start();
     await shows(page, "Alpha reads");

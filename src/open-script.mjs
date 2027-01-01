@@ -121,7 +121,7 @@ export const studioSend = studioFetch((...call) => globalThis.fetch(...call));
  * a newer request may still open, while `held()` (a take keeps the open script, see takeHold), and while `busy()`.
  * Call `idle()` when one of those two may have ended. `asking` says whether any request is out.
  * `quiet`, for open and close, drops no request: Studio saved the script, or a link could not be opened.
- * `left`: the person went to the start screen, so nothing from before may open there by itself.
+ * `left`: the person went to the start screen, so nothing from before may open there by itself. Not so on the page's own first one.
  * `inTime(work, ms)` ends as `work` does, or fails after `ms`. Everything a request fetches goes through it, or through
  * `limit` when several tries share one time, so a fetch that never answers ends its request as a failed one does.
  */
@@ -175,8 +175,10 @@ export function openScripts({ clock = globalThis, held = () => false } = {}) {
   }
 
   function close(how) {
+    // The page's own first start screen is no leaving. Once left, Back again or a link that cannot open changes nothing.
+    const left = now === leftAt || (!how?.quiet && (Boolean(now.text) || asked > 0));
     const empty = replace(scriptState(), how);
-    if (!how?.quiet) leftAt = empty;
+    if (left) leftAt = empty;
     return empty;
   }
 
@@ -434,7 +436,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     if (!started && !detail.reconnected) {
       follow();
       told = taken = id; // nobody chose it just now
-      if (!target && !scripts.now.text) target = id;
+      if (!target && !scripts.now.text && !scripts.left) target = id;
     }
     started = true;
     find(id);

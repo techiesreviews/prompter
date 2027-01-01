@@ -23,8 +23,8 @@ const hasSection = (text) => text !== NEVER_OPEN.e;
 function mayBeOpen(choices) {
   const may = [];
   let ended = false; // a saved pick that opens nothing ended the pick before it, unless that one was open by then
-  for (const { name, works, studioId, back, pick, saved } of choices.toReversed()) {
-    if (back) return [...may, "", "Studio"]; // Studio may have switched since
+  for (const { name, works, studioId, back, switched, pick, saved } of choices.toReversed()) {
+    if (back) return [...may, "", ...(switched ? ["Studio"] : [])];
     if (studioId) return [...may, "Studio", "link"];
     if (works) return [...may, name];
     if (!saved) continue;
@@ -128,12 +128,23 @@ async function story(t, seed, inStudio, all = true) {
   }
   // The menu answers for its newest pick only.
   bar.addEventListener("techies:videoselect", () => { choices.findLast((choice) => choice.pick).saved = true; });
+  // Back holds until the page hears that Studio has another video, or the same one chosen afresh.
+  let has;
+  const switched = () => { const back = choices.findLast((choice) => choice.back); if (back) back.switched = true; };
+  bar.addEventListener("techies:videoselect", switched);
+  bar.addEventListener("techies:videorefused", ({ detail }) => { if (detail.restoredId !== has) switched(); });
+  bar.addEventListener("techies:helperevent", ({ detail }) => { if (detail.type === "active-changed") { has = detail.videoId; switched(); } });
+  bar.addEventListener("techies:helperready", ({ detail }) => { if (started && detail.reconnected && detail.activeId !== has) switched(); has = detail.activeId; });
   let started = false; // the menu has its first list: from here there is something to pick, and a list may fail to load
   bar.addEventListener("techies:helperready", () => { started = true; });
   const reloads = all && !dice(3);
   if (reloads) { log.push("the page loads with a link to a"); file(saved("a"), true, "a"); }
+  const early = all && !reloads && !dice(3); // a script opened by hand, and maybe Back, before Studio answers
+  if (!reloads) scripts.close(); // the page's first start screen
+  if (early) { log.push("opened before Studio answers"); choices.push({ name: "file 0", works: true }); scripts.open({ text: "file 0" }); free(); }
+  if (early && dice(2)) { log.push("Back"); choices.push({ back: true }); scripts.close(); free(); }
   const polling = bar._connectHelper();
-  while (!reloads && !scripts.now.text) await tick();
+  while (!reloads && !early && !scripts.now.text) await tick();
 
   for (let steps = 3 + dice(5); steps > 0; steps--) {
     await lag(8);

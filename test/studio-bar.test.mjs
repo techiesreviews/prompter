@@ -16,7 +16,8 @@ const silence = (signal, body) => body
 
 const hasSection = text => !text.startsWith("notes");
 
-async function studio(t) {
+/** `connect: false`: Studio Helper has not answered yet. The test lets it in with `connect()`. */
+async function studio(t, { connect: atOnce = true } = {}) {
   const bar = new Bar();
   let capture, change;
   const select = { addEventListener(type, fn, before) {
@@ -60,10 +61,10 @@ async function studio(t) {
   // As in app.js: a script with no section does not open.
   const reader = linkStudio(bar, client, scripts, scripts.held, async (text, studioId, request) =>
     hasSection(text) && scripts.open({ text, studioId }, { request, quiet: !request }), hasSection);
-  await bar._refreshHelperLibrary({ signal });
-  await setImmediate();
-  assert.equal(scripts.now.studioId, "a");
-  return { bar, reader, client, scripts, helper, signal, select, requests, timers, async silenceEnds(ms = ANSWER_MS) {
+  scripts.close(); // the page's first start screen, which nobody went back to
+  const connect = async () => { await bar._refreshHelperLibrary({ signal }); await setImmediate(); };
+  if (atOnce) { await connect(); assert.equal(scripts.now.studioId, "a"); }
+  return { connect, bar, reader, client, scripts, helper, signal, select, requests, timers, async silenceEnds(ms = ANSWER_MS) {
     for (const call of calls) if (call.ms <= ms) { calls.delete(call); call.fn(); }
     for (let i = 0; i < 5; i++) await setImmediate();
   }, async late() {
@@ -1065,6 +1066,84 @@ test("after Back an old switch in the replay of a reconnect opens nothing, a fre
   assert.equal(requests.some(request => request.out()), false);
   await tell(10, "a");
   assert.equal(scripts.now.text, "script a", "chosen again in Studio");
+});
+
+// Everything that can still be on its way when the person goes Back to the start screen. `before` sets it off and
+// returns how it arrives. `opens`: the one exception, a video picked here that Studio then has.
+const readLater = (at, done, text = "a local file") => { // as app.js reads a link, a file or a folder
+  const request = at.scripts.ask();
+  return async () => {
+    done?.();
+    if (await at.scripts.turn(request)) at.scripts.open({ text }, { request });
+  };
+};
+const AFTER_BACK = {
+  "the first answer of Studio, after a script opened by hand": { connect: false, before: at => { at.scripts.open({ text: "demo" }); return at.connect; } },
+  "the first answer of Studio, after a link that still unpacked": { connect: false, before: at => { const link = readLater(at); return async () => { await at.connect(); await link(); }; } },
+  "the first answer of Studio, after a broken link opened with Forward": { connect: false, before: at => {
+    at.scripts.open({ text: "demo" });
+    return async () => { const link = at.scripts.ask(); at.scripts.close({ quiet: true }); link.undo(); at.reader.idle(); await at.connect(); };
+  } },
+  "the first answer of Studio, after Back twice": { connect: false, before: at => { at.scripts.open({ text: "demo" }); at.scripts.close(); at.reader.idle(); return at.connect; } },
+  "the first answer of Studio, when the connection fails at first": { connect: false, before: at => {
+    at.scripts.open({ text: "demo" });
+    at.helper.listFails = true;
+    return async () => { await at.connect(); at.helper.listFails = false; await at.connect(); };
+  } },
+  "a reconnect": { before: at => () => teller(at)(20, "a", true) },
+  "an old switch in the replay of a reconnect": { before: at => async () => {
+    const replies = [{ reset: true, seq: 20, events: [switched(19, "b"), switched(20, "a")] }];
+    at.bar._fetchEvents = async () => replies.shift() ?? null;
+    await at.bar._pollHelper(30, at.signal);
+  } },
+  "a link, file or folder that is read late": { before: at => readLater(at) },
+  "a link, file or folder that is read late, then a save": { before: at => { const read = readLater(at); return async () => { await read(); await at.save("a", "a corrected"); }; } },
+  "a save of the script that was open": { before: at => () => at.save("a", "a corrected") },
+  "a save of a picked video": { before: async at => { at.helper.post = id => Response.json({ id, seq: 1 }); await at.pick("b"); return () => at.save("b", "b corrected"); } },
+  "the script of a picked video": { before: async at => {
+    const read = Promise.withResolvers(), { readRole } = at.client;
+    at.helper.post = id => Response.json({ id, seq: 1 });
+    at.client.readRole = async (id, role) => { if (id === "b") await read.promise; return readRole(id, role); };
+    await at.pick("b");
+    return read.resolve;
+  } },
+  "the script of a video Studio switched to": { before: async at => {
+    const read = Promise.withResolvers(), { readRole } = at.client;
+    at.client.readRole = async (id, role) => { if (id === "b") await read.promise; return readRole(id, role); };
+    await teller(at)(1, "b");
+    return read.resolve;
+  } },
+  "a pick that is refused": { before: at => { const save = Promise.withResolvers(); at.helper.post = () => save.promise; at.pick("b"); return () => save.resolve(refused()); } },
+  "a pick that fails": { before: at => { const save = Promise.withResolvers(); at.helper.post = () => save.promise; at.pick("b"); return () => save.resolve(failed()); } },
+  "a pick that is saved": { opens: "script b", before: at => { const save = Promise.withResolvers(); at.helper.post = () => save.promise; at.pick("b"); return () => save.resolve(Response.json({ id: "b", seq: 1 })); } },
+};
+for (const [what, { connect, before, opens = "" }] of Object.entries(AFTER_BACK)) {
+  test(`after Back comes ${what}: ${opens ? "it opens, as Studio has it now" : "the start screen stays"}, and a fresh switch in Studio opens`, async t => {
+    const at = await studio(t, { connect }), { scripts, reader, requests, timers } = at;
+    Object.assign(at, files(at));
+    const arrives = await before(at);
+    scripts.close();
+    reader.idle();
+    await arrives();
+    for (let i = 0; i < 5; i++) await setImmediate();
+    reader.idle();
+    await setImmediate();
+    assert.equal(scripts.now.text, opens);
+    assert.equal(requests.some(request => request.out()), false);
+    assert.equal(timers.size, 0);
+    await teller(at)(40, "c");
+    assert.equal(scripts.now.text, "script c");
+  });
+}
+
+test("a first start screen nobody went back to still shows the video Studio has, also after a link that could not be opened", async t => {
+  for (const broken of [false, true]) {
+    const { connect, scripts } = await studio(t, { connect: false });
+    if (broken) { const link = scripts.ask(); scripts.close({ quiet: true }); link.undo(); }
+    await connect();
+    assert.equal(scripts.now.text, "script a");
+    t.mock.restoreAll();
+  }
 });
 
 for (const silent of ["answer", "body"]) {
