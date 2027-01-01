@@ -4431,14 +4431,13 @@ if (navigator.wakeLock) {
 
 // The Studio menu comes from techies-suite as it is. On this page it opens above the bar, so it may not grow past the
 // top of a low window, and on touch screens its controls get the 44px of all others.
-// Bounded to the menu with @scope: a browser without it shows the menu as the other Techies apps do.
+// The menu's shadow root already bounds these rules to the menu. No `@scope` around them: a browser that does not know
+// it would drop them, and here that is not harmless (AGENTS.md, CSS). Plain class names and minimum sizes are enough.
 const MENU_CSS = `
-  @scope (.wrap) {
-    .pop { max-block-size: calc(100dvh - var(--menu-free)); overflow-y: auto; overscroll-behavior: contain; }
-    @media (pointer: coarse) {
-      .trigger, .theme-btn, .apps-link { min-inline-size: 44px; min-block-size: 44px; }
-      .video-select, .app { block-size: 44px; }
-    }
+  .pop { max-block-size: calc(100dvh - var(--menu-free)); overflow-y: auto; overscroll-behavior: contain; }
+  @media (pointer: coarse) {
+    .trigger, .theme-btn, .apps-link { min-inline-size: 44px; min-block-size: 44px; }
+    .video-select, .app { min-block-size: 44px; }
   }
 `;
 {

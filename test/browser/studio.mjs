@@ -14,6 +14,23 @@ const WORDS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", 
 const lines = (video) => WORDS.map((word) => `${word} reads one calm line of ${video}.`);
 const scriptOf = (list) => `### **INTRO · 00:00**\n\n${list.join("\n\n")}\n`;
 
+/** A browser that does not know `@scope` drops each such rule with all that is in it. */
+const WITHOUT_SCOPE = () => {
+  const { replaceSync } = CSSStyleSheet.prototype;
+  CSSStyleSheet.prototype.replaceSync = function (css) {
+    let kept = "", from = 0;
+    for (let at; (at = css.indexOf("@scope", from)) >= 0;) {
+      kept += css.slice(from, at);
+      let open = 0;
+      for (from = at; from < css.length; from++) {
+        if (css[from] === "{") open++;
+        if (css[from] === "}" && !--open) { from++; break; }
+      }
+    }
+    return replaceSync.call(this, kept + css.slice(from));
+  };
+};
+
 /** The same lines, with a section after them to jump to. */
 const twoSections = (list) => `${scriptOf(list)}\n### **OUTRO · 00:30**\n\n${lines("the end").join("\n\n")}\n`;
 
@@ -40,7 +57,7 @@ const SLOW_UNPACKING = () => {
 
 /** Starts pages beside a stand-in Studio Helper (test/ux/ uses it too). `save` and `choose` do what Studio does. */
 export function besideStudio({ browser, base, device = { viewport: { width: 1366, height: 900 } } }) {
-  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null, titles = {}, more = {} } = {}) => {
+  return async ({ active = "a", a = scriptOf(lines("video one")), voice = false, obs = null, titles = {}, more = {}, scope = true } = {}) => {
     const context = await browser.newContext({ ...device, reducedMotion: "reduce" });
     const files = { a, b: scriptOf(lines("video two")), ...more };
     const studio = { active, events: [], waiting: null };
@@ -79,6 +96,7 @@ export function besideStudio({ browser, base, device = { viewport: { width: 1366
       return role === "prompter" && files[id] ? answer(route, { text: files[id] }) : answer(route, {}, 404);
     });
     if (voice) await context.addInitScript(SILENT_VOICE);
+    if (!scope) await context.addInitScript(WITHOUT_SCOPE);
     if (obs) await context.addInitScript((port) => {
       localStorage.setItem("prompter-obs", "on");
       localStorage.setItem("prompter-obs-address", `127.0.0.1:${port}`);
@@ -549,10 +567,10 @@ export async function run({ browser, base, out }) {
 
   { // Phones: the menu stays on the screen with its longest message, and every control in it fits a finger.
     const title = "Zo bouw je een website met AI \u05d0\u05d9\u05da \u05dc\u05d1\u05e0\u05d5\u05ea \u05d0\u05ea\u05e8 \u4f7f\u7528\u4eba\u5de5\u667a\u80fd\u5efa\u7acb\u7f51\u7ad9 and everything that went wrong along the way";
-    for (const [width, height] of [[568, 320], [844, 390], [320, 568], [390, 844], [430, 932]]) {
-      const size = `${width} x ${height}`;
+    for (const [width, height, scope = true] of [[568, 320], [844, 390], [320, 568], [390, 844], [430, 932], [568, 320, false], [390, 844, false]]) {
+      const size = `${width} x ${height}${scope ? "" : " without @scope"}`;
       const phone = besideStudio({ browser, base, device: { viewport: { width, height }, isMobile: true, hasTouch: true } });
-      const { page, studio, context } = await phone({ titles: { b: title } });
+      const { page, studio, context } = await phone({ titles: { b: title }, scope });
       await shows(page, "Alpha reads");
       const inside = (what) => onScreen(what, size);
       await inside(page.locator(".dock"));
@@ -564,7 +582,7 @@ export async function run({ browser, base, out }) {
       await picker.selectOption("b");
       await refused();
       await page.locator("techies-suite .video-note").filter({ hasText: "could not open" }).waitFor();
-      const file = join(out, `studio-refused-${width}x${height}.png`);
+      const file = join(out, `studio-refused-${width}x${height}${scope ? "" : "-no-scope"}.png`);
       await page.screenshot({ path: file });
       screenshots.push(file);
       await inside(page.locator("techies-suite .pop"));
@@ -586,9 +604,9 @@ export async function run({ browser, base, out }) {
       await picker.selectOption("b");
       await shows(page, "video two");
       // The check itself sees a control that is too small inside the menu.
-      await picker.evaluate((el) => { el.style.blockSize = "30px"; });
+      await picker.evaluate((el) => { el.style.minBlockSize = "0"; el.style.blockSize = "30px"; });
       assert.match((await small()).join(), /^Active video: \d+ x 30$/);
-      await picker.evaluate((el) => { el.style.blockSize = ""; });
+      await picker.evaluate((el) => { el.style.minBlockSize = el.style.blockSize = ""; });
       await page.locator("techies-suite .trigger").evaluate((el) => { el.style.minInlineSize = el.style.minBlockSize = "0"; el.style.inlineSize = el.style.blockSize = "34px"; });
       assert.deepEqual(await small(), ["Techies apps: 34 x 34"]);
       await context.close();
@@ -596,8 +614,8 @@ export async function run({ browser, base, out }) {
     ok("on a phone, upright or on its side, the menu stays on the screen after a refusal and its controls fit a finger");
   }
 
-  for (const height of [320, 900]) { // The open menu keeps the wheel and its keys, also in a window where all of it fits.
-    const { page, context } = await besideStudio({ browser, base, device: { viewport: { width: 1000, height } } })({ a: twoSections(lines("video one")) });
+  for (const [height, scope = true] of [[320], [900], [320, false]]) { // The open menu keeps the wheel and its keys, also in a window where all of it fits.
+    const { page, context } = await besideStudio({ browser, base, device: { viewport: { width: 1000, height } } })({ a: twoSections(lines("video one")), scope });
     await shows(page, "Alpha reads");
     await page.evaluate(() => document.fonts.ready);
     await readAt(page, "Delta");
@@ -616,7 +634,7 @@ export async function run({ browser, base, out }) {
     await page.mouse.wheel(0, 100);
     await stays("the wheel over the menu");
     if (height === 320) assert.ok(await menu.evaluate((el) => el.scrollTop > 0), "the menu scrolls");
-    const file = join(out, `studio-menu-wheel-${height}.png`);
+    const file = join(out, `studio-menu-wheel-${height}${scope ? "" : "-no-scope"}.png`);
     await page.screenshot({ path: file });
     screenshots.push(file);
     const size = () => page.evaluate(() => getComputedStyle(document.querySelector(".script [data-k]")).fontSize);
