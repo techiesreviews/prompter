@@ -4431,11 +4431,14 @@ if (navigator.wakeLock) {
 
 // The Studio menu comes from techies-suite as it is. On this page it opens above the bar, so it may not grow past the
 // top of a low window, and on touch screens its controls get the 44px of all others.
+// Bounded to the menu with @scope: a browser without it shows the menu as the other Techies apps do.
 const MENU_CSS = `
-  .pop { max-block-size: calc(100dvh - var(--menu-free)); overflow-y: auto; overscroll-behavior: contain; }
-  @media (pointer: coarse) {
-    :host([placement="dock"]) .trigger, .theme-btn, .apps-link { inline-size: 44px; block-size: 44px; }
-    .video-select, .app { block-size: 44px; }
+  @scope (.wrap) {
+    .pop { max-block-size: calc(100dvh - var(--menu-free)); overflow-y: auto; overscroll-behavior: contain; }
+    @media (pointer: coarse) {
+      .trigger, .theme-btn, .apps-link { min-inline-size: 44px; min-block-size: 44px; }
+      .video-select, .app { block-size: 44px; }
+    }
   }
 `;
 {

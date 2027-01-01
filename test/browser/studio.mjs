@@ -542,6 +542,11 @@ export async function run({ browser, base, out }) {
     await context.close();
   }
 
+  const onScreen = async (what, size) => assert.deepEqual(await what.evaluate((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect();
+    return [left, top, innerWidth - right, innerHeight - bottom].map(Math.round).filter((room) => room < 0);
+  }), [], `${what} is on the screen at ${size}`);
+
   { // Phones: the menu stays on the screen with its longest message, and every control in it fits a finger.
     const title = "Zo bouw je een website met AI \u05d0\u05d9\u05da \u05dc\u05d1\u05e0\u05d5\u05ea \u05d0\u05ea\u05e8 \u4f7f\u7528\u4eba\u5de5\u667a\u80fd\u5efa\u7acb\u7f51\u7ad9 and everything that went wrong along the way";
     for (const [width, height] of [[568, 320], [844, 390], [320, 568], [390, 844], [430, 932]]) {
@@ -549,10 +554,7 @@ export async function run({ browser, base, out }) {
       const phone = besideStudio({ browser, base, device: { viewport: { width, height }, isMobile: true, hasTouch: true } });
       const { page, studio, context } = await phone({ titles: { b: title } });
       await shows(page, "Alpha reads");
-      const inside = async (what) => assert.deepEqual(await what.evaluate((el) => {
-        const { left, top, right, bottom } = el.getBoundingClientRect();
-        return [left, top, innerWidth - right, innerHeight - bottom].map(Math.round).filter((room) => room < 0);
-      }), [], `${what} is on the screen at ${size}`);
+      const inside = (what) => onScreen(what, size);
       await inside(page.locator(".dock"));
       await page.locator("techies-suite .trigger").tap();
       const picker = page.locator("techies-suite .video-select");
@@ -567,6 +569,11 @@ export async function run({ browser, base, out }) {
       screenshots.push(file);
       await inside(page.locator("techies-suite .pop"));
       await inside(picker);
+      const note = await page.locator("techies-suite .video-note").evaluate((el) => {
+        const menu = el.closest(".pop");
+        return { title: el.title, lines: Math.round(el.offsetHeight / parseFloat(getComputedStyle(el).lineHeight)), sideways: menu.scrollWidth > menu.clientWidth };
+      });
+      assert.deepEqual(note, { title, lines: 2, sideways: false }, `the long title is cut to two lines at ${size}, and its whole name is in the tooltip`);
       // The bar's own buttons are narrower below 375px, so that all of them fit.
       const small = async () => (await page.evaluate(measure, true)).filter(({ kind, selector }) => kind === "tap-target" && !selector.startsWith("button.dock-btn")).map(({ detail }) => detail);
       assert.deepEqual(await small(), [], `every control in reach fits a finger at ${size}`);
@@ -582,7 +589,7 @@ export async function run({ browser, base, out }) {
       await picker.evaluate((el) => { el.style.blockSize = "30px"; });
       assert.match((await small()).join(), /^Active video: \d+ x 30$/);
       await picker.evaluate((el) => { el.style.blockSize = ""; });
-      await page.locator("techies-suite .trigger").evaluate((el) => { el.style.inlineSize = el.style.blockSize = "34px"; });
+      await page.locator("techies-suite .trigger").evaluate((el) => { el.style.minInlineSize = el.style.minBlockSize = "0"; el.style.inlineSize = el.style.blockSize = "34px"; });
       assert.deepEqual(await small(), ["Techies apps: 34 x 34"]);
       await context.close();
     }
@@ -604,6 +611,7 @@ export async function run({ browser, base, out }) {
     await page.locator('.dock:not([data-tucked="true"])').waitFor();
     await page.locator("techies-suite .trigger").click();
     const menu = page.locator("techies-suite .pop");
+    await onScreen(menu, `1000 x ${height}`);
     await menu.locator(".app").first().hover();
     await page.mouse.wheel(0, 100);
     await stays("the wheel over the menu");

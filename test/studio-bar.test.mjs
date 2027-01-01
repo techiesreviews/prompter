@@ -969,6 +969,32 @@ for (const fileWaits of [false, true]) {
   });
 }
 
+test("reads of one video share one clock until the last has answered, and a video that did answer is asked again later", async t => {
+  const at = await studio(t), { pick, scripts, client, helper, reader, timers, late } = at;
+  const { texts, save } = files(at), { readRole } = client, reads = [];
+  client.readRole = (id, role) => id === "b" ? new Promise(answer => { reads.push(answer); }) : readRole(id, role);
+  helper.post = id => Response.json({ id });
+  await pick("b");
+  const [clock] = timers;
+  await save("b", "b corrected");
+  reads[0]({ text: "script b" });
+  await setImmediate();
+  await save("b", "b corrected again");
+  assert.deepEqual([...timers], [clock], "no new time for the third read");
+  reads[2]({ text: texts.b }); // the second never answers
+  await setImmediate();
+  assert.equal(scripts.now.text, "b corrected again");
+  await late();
+  client.readRole = readRole;
+  texts.b = "b corrected while it was closed";
+  scripts.close();
+  reader.idle();
+  scripts.open({ text: "script b", studioId: "b" }); // Continue
+  reader.idle();
+  await setImmediate();
+  assert.equal(scripts.now.text, "b corrected while it was closed");
+});
+
 test("Back, Forward and Back again leave nothing of a switch in Studio that came meanwhile", async t => {
   const at = await studio(t), { scripts, reader, requests } = at, tell = teller(at);
   const { save } = files(at);

@@ -297,16 +297,18 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
     if (!limits.has(id)) limits.set(id, scripts.limit(ANSWER_MS));
     const limit = limits.get(id);
     limit.out = (limit.out ?? 0) + 1;
+    const forget = () => { if (limits.get(id) === limit) limits.delete(id); };
     const work = videoScript(async (role) => (await client.readRole(id, role))?.text).then((text) => {
-      if (!--limit.out) limit.end(); // a newer read that still waits keeps the clock
-      if (limits.get(id) === limit) limits.delete(id);
+      limit.answered = true;
+      if (!--limit.out) { limit.end(); forget(); } // a newer read that still waits keeps the clock
       return text;
     });
     try {
       const text = await limit.race(work);
       return text && opens(text) ? text : null;
     } catch {
-      limit.over = true; // also when the read failed at once: news of the video lets it try again
+      // Also when the read failed at once: news of the video lets it try again. One that did answer is asked again anyway.
+      if (limit.answered) forget(); else limit.over = true;
       return null; // safe to drop: no answer counts as no script, and a reconnect tries again
     }
   }

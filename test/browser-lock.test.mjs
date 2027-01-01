@@ -103,17 +103,17 @@ test("a run started by the lock's holder, as kit pr does, goes on without waitin
   }
 });
 
-test("when the parents cannot be read, a run waits for the lock as usual instead of failing", { skip }, async (t) => {
+test("without a working ps, a run started by the lock's holder still goes on without waiting", { skip: skip || (!existsSync("/proc/self/status") && "no /proc here") }, async (t) => {
   const p = project(t);
   mkdirSync(join(p.root, "bin"));
   writeFileSync(join(p.root, "bin/ps"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const { kitMachineLock } = await import(pathToFileURL(kitLib));
-  const held = await kitMachineLock("browser-run", { owner: "other", env: p.env });
+  const held = await kitMachineLock("browser-run", { owner: "landing", env: p.env });
   t.after(() => held.release());
   const run = p.start("specs", { PATH: `${join(p.root, "bin")}:${process.env.PATH}` });
-  await until(() => run.text.includes("specs: waiting for other's full browser run"), () => run.text);
-  await held.release();
+  await until(() => p.log().includes("end specs"), () => `it runs inside the holder's lock: ${run.text}`);
   assert.equal(await run.ended, 0, run.text);
+  assert.doesNotMatch(run.text, /waiting for/);
 });
 
 test("inside a kit pr that hands out this computer's lock, the stand-ins never ask for it", { skip }, async (t) => {
