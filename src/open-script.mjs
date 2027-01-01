@@ -333,7 +333,7 @@ export function linkStudio(suite, client, scripts, busy, open, opens = () => tru
       const text = await limit.race(work);
       return text && opens(text) ? text : null;
     } catch {
-      // Out of time: only news of the video lets it try again. One that did answer is asked again anyway.
+      // Out of time: news of the video, or a late answer, lets it try again.
       if (!ended) { if (limit.answered) forget(); else limit.over = true; }
       return null; // safe to drop: no answer counts as no script, and a reconnect tries again
     }
